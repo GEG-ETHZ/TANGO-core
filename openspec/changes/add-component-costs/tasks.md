@@ -2,26 +2,43 @@
 
 ## 1. Pin today's behavior
 
-- [ ] 1.1 Add unit tests that call each cost function in `doublet.py` with fixed inputs and pin its output: drilling per role, permitting, exploration, surface pipe, turbine, pump, cooler/condenser grouping, cooling parasitic power, production pump parasitic power, CRF, LCOE, specific investment cost, OPEX. Verify they pass on unchanged code.
-- [ ] 1.2 Confirm every template records node detail, so D7's `ConfigError` changes no golden. Verify with a test over `templates/`.
-- [ ] 1.3 Record the gaps listed in design D7 in `.agent/FINDINGS.md`, linking #99 and other issues where they exist; open issues for the rest after asking the person.
+- [x] 1.1 Add unit tests that call each cost function in `doublet.py` with fixed inputs and pin its output: drilling per role, permitting, exploration, surface pipe, turbine, pump, cooler/condenser grouping, cooling parasitic power, production pump parasitic power, CRF, LCOE, specific investment cost, OPEX. Verify they pass on unchanged code.
+- [x] 1.2 Confirm every template records node detail, so D7's `ConfigError` changes no golden. Verify with a test over `templates/`.
+- [ ] 1.3 Record the gaps listed in design D7 in `.agent/FINDINGS.md` (F23 to F29), linking #84, #99 and other issues where they exist; open issues for the rest after asking the person.
 
 ## 2. Interface
 
-- [ ] 2.1 Add `CostItem`, `CostCategory`, `SizingBasis` and `DrillingQuantity` in `core/`, and `FlowComponent.cost_items` raising `NotImplementedError`. Verify with unit tests, including the registry test that every flow type implements it (expected to fail until task 3 is done; mark it `xfail` with a reason and remove the mark in 3.4).
-- [ ] 2.2 Change `EconomicComponent.solve` to take the components and the lifetime (D5); update `finalize()` and `workflow.py`. Verify `just check` and the template goldens.
+- [ ] 2.0 Add the abstract `net_output(basis)` to the surface base class and implement it in every surface (D3a); the economic component reads net output only through it. Verify the "surface without the method" scenario and the goldens.
+- [ ] 2.1 Add `CostItem` (with `om_basis: OmBasis` and `fixed_om_usd_per_year`, D10), `OmBasis`, `CostCategory`, `SizingBasis` and `DrillingQuantity` in `core/`, and `FlowComponent.cost_items` raising `NotImplementedError`. Verify with unit tests, including the registry test that every flow type implements it (expected to fail until task 3 is done; mark it `xfail` with a reason and remove the mark in 3.4).
+- [ ] 2.2 Change `EconomicComponent.solve` to take the components and the lifetime in seconds (D5); `Workflow` passes the lifetime to the orchestrator, and `finalize()` passes both. Remove `_components` and `_lifetime`. Verify `just check` and the template goldens.
 
 ## 3. Move each formula into its owner
 
 One commit per step; after each, `just check`, the task-1 tests and the template goldens pass.
 
 - [ ] 3.1 Reservoirs: return `[]`.
-- [ ] 3.2 Wells and grouped subsurface: `drilling_quantities()` with default asset groups (D2) and production pump parasitic power as cost items; the economic component prices drilling per group. Verify the split-well scenario.
+- [ ] 3.2 Wells and grouped subsurface (numerical and RAFT): `drilling_quantities()` with default asset groups (D2) and production pump parasitic power as cost items, each on the component's own time grid; the economic component prices drilling per group. Remove `well_sections()`, `WellSection` and `HasWellSections` if open question 3 is answered yes, and rewrite their two tests. Verify the split-well and different-time-grids scenarios.
 - [ ] 3.3 `GraphSurface`: turbine, pump, cooler/condenser cost items and cooling parasitic power, moving the BAC coefficients with them; surface pipe item; `ConfigError` without node detail. Verify the plant CAPEX scenario on every ORC and flash template.
-- [ ] 3.4 Economic component: sum items by category into `EconomicState`; delete the moved code; remove the `xfail` from 2.1. Verify the "unchanged results" scenario with `just test --all`.
+- [ ] 3.4 Economic component: sum items by category into `EconomicState`; O&M per D10; delete the moved code; remove the `xfail` from 2.1. Verify with a stand-in surface that is not a `GraphSurface` (the non-TESPy scenario), a stand-in item with its own fixed O&M (D10), and the "unchanged results" scenario with `just test --all`.
 
-## 4. Docs and release
+## 4. Results-neutral fixes
 
-- [ ] 4.1 Update `docs/components/economics.md`, `docs/architecture/components.md`, `src/tango_core/README.md`, `src/tango_core/components/README.md` and `components/AGENTS.md` (how to cost a new component), and the roadmap note that recorded keeping the central component. Run `just docs-gen` and `just docs-build`.
-- [ ] 4.2 Add a `CHANGELOG.md` entry under `[In Development]` (internal change, no change in results).
-- [ ] 4.3 Run one template for real and compare `.econ.csv` with a run on `main`.
+One commit each; every golden unchanged.
+
+- [ ] 4.1 F26: `ConfigError` for CO2 with an open tower at config load (D15). Verify the scenario.
+- [ ] 4.2 F24: heat-exchanger cost items, `HxCostBasis`, coefficients defaulting to 0 (D14). Verify both scenarios and the goldens.
+- [ ] 4.3 F27: `SizingAccumulators` updated in `record_step` and the held-step path, `_sizing_quantities()` on every component, and cost sizing and `net_output` read from them (D13). Verify the `save_interval: 3` and `None` scenarios, a sub-stepped run counting each step once, and the goldens.
+
+## 5. Result-changing fixes
+
+One commit each. Update only the goldens each changes, from runs Chad has checked, and name them in the commit message.
+
+- [ ] 5.1 F23, running cost: `PumpOrValve` costed as a pump on its mean pump-mode power (D12, item 1).
+- [ ] 5.2 F23, startup sizing: `delta_p_friction` history on numerical and grouped wells; `startup_friction_loss_Pa()` on every flow component; `CostContext.loop_friction_loss_Pa`; startup power (D12, item 2). Verify both D12 scenarios.
+
+## 6. Docs and release
+
+- [ ] 6.1 Cite each moved formula's source in its docstring; add a GETEM entry to `docs/SOURCES.md` and list the cost formulas under Adams2020genGEO (D16). Update `docs/components/economics.md`, `docs/architecture/components.md`, `src/tango_core/README.md`, `src/tango_core/components/README.md` and `components/AGENTS.md` (how to cost a new component, including one that wraps an external model), and the roadmap note that recorded keeping the central component. Run `just docs-gen` and `just docs-build`.
+- [ ] 6.2 Add `CHANGELOG.md` entries under `[In Development]`: the internal change, the fixes, and the LCOE changes from 5.1 and 5.2.
+- [ ] 6.3 Run one template for real and compare `.econ.csv` with a run on `main`.
+- [ ] 6.4 Update `add-revorc-coupling` D8 and open question 11 (and the RevORC tasks) to use `cost_items` directly, once open question 4 is answered.

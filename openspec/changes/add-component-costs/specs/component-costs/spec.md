@@ -8,7 +8,7 @@ Lets each TANGO component report its own costs, and the economic component combi
 
 ### Requirement: Every flow component reports its costs
 
-Every registered flow component SHALL implement `cost_items(basis)`, returning a list of cost items. The base class SHALL raise `NotImplementedError`. A component without costs SHALL return an empty list.
+Every registered flow component SHALL implement `cost_items(basis, context)`, returning a list of cost items. The base class SHALL raise `NotImplementedError`. A component without costs SHALL return an empty list.
 
 #### Scenario: Component without an implementation
 
@@ -22,8 +22,60 @@ Every registered flow component SHALL implement `cost_items(basis)`, returning a
 
 #### Scenario: Every registered type implements it
 
-- **WHEN** the test suite iterates over every flow type in the component registry
+- **WHEN** the test suite iterates over every flow type in the component registry, including grouped components and components that wrap an external model
 - **THEN** each class implements `cost_items`, or the test fails naming it
+
+#### Scenario: A surface that is not a TESPy network is costed
+
+- **WHEN** a surface component other than `GraphSurface` reports a cost item of category `SURFACE_PLANT`
+- **THEN** its `capex_usd` is counted in `CAPEX_surface_plant` and `CAPEX_total`, without any change to the economic component
+
+### Requirement: Each component sizes its costs on its own time grid
+
+A component SHALL compute its cost items for a sizing basis from sizing accumulators that it updates on every accepted step on its own time grid, whatever its `save_interval`. For `SizingBasis.AVERAGE` this SHALL be the time integral divided by the elapsed time. A step that the convergence loop solves again SHALL be counted once.
+
+#### Scenario: Components on different time grids
+
+- **WHEN** the surface and a production well with a pump record on different time grids
+- **THEN** each one's cost items and parasitic power are averaged over its own steps, and the results equal today's
+
+#### Scenario: Recording every n-th step does not change costs
+
+- **WHEN** a run with `save_interval: 3` is compared with the same run at `save_interval: 1`
+- **THEN** every cost item and the LCOE agree to within floating-point summation error
+
+#### Scenario: Recording turned off
+
+- **WHEN** a component has `save_interval: None`
+- **THEN** its cost items are still computed from its accumulators
+
+### Requirement: Surfaces report their net output
+
+The surface base class SHALL declare an abstract `net_output(basis)` returning net electric and net thermal power. The economic component SHALL read net output only through it.
+
+#### Scenario: A surface without the method
+
+- **WHEN** a surface class that does not implement `net_output` is instantiated
+- **THEN** a `TypeError` is raised, instead of an `AttributeError` at the end of the run
+
+### Requirement: Each item's O&M comes from exactly one basis
+
+Every cost item SHALL name its O&M basis with `OmBasis`: `CAPEX_FRACTION` or `FIXED`. The economic component SHALL compute annual O&M as the O&M fraction times the CAPEX of the `CAPEX_FRACTION` items, plus the `fixed_om_usd_per_year` of the `FIXED` items, less the by-product credit.
+
+#### Scenario: Every item uses the CAPEX fraction
+
+- **WHEN** every reported item has `OmBasis.CAPEX_FRACTION`
+- **THEN** `OPEX` and `LCOE` equal today's values
+
+#### Scenario: An item with its own O&M
+
+- **WHEN** one item has `OmBasis.FIXED`, a CAPEX `C` and a fixed O&M `F`
+- **THEN** `OPEX` includes `F` and not the O&M fraction of `C`
+
+#### Scenario: Both bases on one item
+
+- **WHEN** an item is constructed with `OmBasis.CAPEX_FRACTION` and a nonzero `fixed_om_usd_per_year`
+- **THEN** a `ValueError` is raised instead of ignoring one of the two
 
 ### Requirement: Surface plant costs come from the surface
 
@@ -38,6 +90,52 @@ Every registered flow component SHALL implement `cost_items(basis)`, returning a
 
 - **WHEN** a `GraphSurface` with `record_node_detail` off is asked for its cost items
 - **THEN** a `ConfigError` states that plant costing needs node detail, instead of returning a plant CAPEX of 0
+
+### Requirement: A `PumpOrValve` is costed as a pump
+
+A `PumpOrValve` node SHALL report one pump cost item, sized on the larger of its mean power over its pump-mode steps and its startup power.
+
+#### Scenario: A thermosiphon that never needs a pump
+
+- **WHEN** a `PumpOrValve` resolves to a valve on every step, in a circuit without a production-well pump
+- **THEN** its cost item is priced on the startup power, which is greater than 0
+
+#### Scenario: A production-well pump starts the flow
+
+- **WHEN** the circuit has a production well with a pump
+- **THEN** the `PumpOrValve`'s startup power is 0, and it is priced on its running power only
+
+### Requirement: Startup power comes from the loop's friction
+
+Startup power SHALL be the loop's total frictional pressure loss at the first accepted step, times the mass rate, divided by the `PumpOrValve`'s inlet density and its efficiency. The loop friction SHALL exclude the turbines' pressure drop and the `PumpOrValve`'s own.
+
+#### Scenario: The turbine is not part of startup
+
+- **WHEN** the loop friction for `CPG_electric` is computed
+- **THEN** it excludes the turbine's pressure drop
+
+### Requirement: Plant heat exchangers report a cost item
+
+Every `HeatExchanger` and `SimpleHeatExchanger` node SHALL report a `SURFACE_PLANT` cost item, priced on area when its `cost_basis` is `AREA` and on heat duty otherwise. The cost coefficients SHALL default to 0.
+
+#### Scenario: Default coefficients
+
+- **WHEN** a template with heat exchangers runs with default economic config
+- **THEN** each exchanger appears as a cost item with `capex_usd` 0, and LCOE equals its golden
+
+#### Scenario: Area basis without a second side
+
+- **WHEN** a `SimpleHeatExchanger` node sets `cost_basis: AREA`
+- **THEN** a `ConfigError` is raised when the config loads
+
+### Requirement: CO2 with an open cooling tower is rejected at load
+
+A `GraphSurface` whose fluid is CO2 and that has a cooler or condenser node with `design: OPEN` SHALL raise `ConfigError` when the config loads.
+
+#### Scenario: CO2 plant configured with an open tower
+
+- **WHEN** such a config is loaded
+- **THEN** a `ConfigError` names the node and suggests `design: CLOSED`, instead of a `KeyError` from the economic component at the end of the run
 
 ### Requirement: Drilling is priced per asset group
 
@@ -54,7 +152,7 @@ The economic component SHALL compute permitting, exploration, drilling prices, C
 
 #### Scenario: Unchanged results
 
-- **WHEN** the template regression suite runs after this change
+- **WHEN** the template regression suite runs after the refactor and the results-neutral fixes (design D17, steps 1 to 4)
 - **THEN** every template's LCOE matches its golden value at `rel=1e-6` without any golden being changed, and every `EconomicState` field and `.econ.csv` column is present with the same meaning
 
 ### Requirement: The economic component gets its inputs as arguments
