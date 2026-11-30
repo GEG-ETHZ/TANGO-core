@@ -737,10 +737,10 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
           of hot brine at an overall efficiency of 0.55).
     """
 
-    pump_efficiency: float = 1.0
+    pump_efficiency: float = Field(default=0.55, gt=0.0, lt=1.0)
     """Pump efficiency (dimensionless): the isentropic enthalpy rise divided by
-    the actual one, which is also the electricity drawn per unit mass. Defaults
-    to 1.0 (ideal pump). The templates use **0.55**, the overall
+    the actual one, which is also the electricity drawn per unit mass. Strictly
+    between 0 and 1. Defaults to **0.55**, the overall
     electric submersible pump (ESP) string efficiency of van 't Spijker &
     Ungemach (2016) (see ``docs/SOURCES.md#vantspijker2016``): pump 70% ×
     motor 90% × cable 97% × transformer 99% × frequency converter 94%. The

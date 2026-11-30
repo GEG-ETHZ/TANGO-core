@@ -17,6 +17,7 @@ From `1.1.0` on, version numbers follow [Effort-based Versioning (EffVer)](https
 
 ### Breaking
 
+- Pump and turbine efficiencies must be strictly between 0 and 1: a surface node's `efficiency` outside that range raises `ConfigError` when the plant is built, and a production well's `pump_efficiency` outside it raises when the config loads. An efficiency of 1 describes an ideal machine, which understates parasitic power. A production well with a pump that leaves out `pump_efficiency` now gets **0.55** (the overall downhole pump string efficiency the templates already use) instead of 1.0, so its pump power and LCOE rise. Set `pump_efficiency` explicitly to keep a different value. No template changes results.
 - The per-step results CSV (`<stem>.smry.csv`) has one row per step end time, with a `time [s]` column in place of `timestep [-]` and `year [yr]` (which gave each step's start in years). Each component's values sit in the rows of its own step ends, so components on different grids, or with different `save_interval`s, line up by time. The phase-diagram slider is labeled the same way.
 - For code that calls components directly: `FlowComponent.solve(inlet)` is `solve(inlet, step)`, taking a `TimeStep`; components no longer have a `dt_years` field; `SystemDirect`/`SystemBCIteration` take a `TimeStepping` (from `SimConfig.time_stepping_for()`) in place of `n_tsteps`/`dt_years`; and `Orchestrator.run_timestep(t)` is `run_interval(i)`, one sync interval.
 

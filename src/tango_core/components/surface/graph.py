@@ -53,7 +53,7 @@ Example YAML (AGS direct-heat — the topology that motivated this class):
         nodes:
           inlet: {type: Source}
           district_heating_hx: {type: SimpleHeatExchanger, role: net_thermal, T_out: 323.15, pressure_ratio: 0.99}
-          circulation_control: {type: PumpOrValve, role: net_electric, efficiency: 1.0}
+          circulation_control: {type: PumpOrValve, role: net_electric, efficiency: 0.75}
           outlet: {type: Sink}
         edges:
           1: {source: inlet, target: district_heating_hx}
@@ -199,6 +199,24 @@ def _check_node_keys(name: str, cfg: dict[str, Any]) -> None:
         raise ConfigError(
             f"power_plant.nodes.{name}: unknown key(s) {sorted(unknown)}{hint}. Allowed: "
             f"{sorted(_NODE_KEYS)}, plus {sorted(p + '{N}' for p in _PORT_SUFFIXED_ATTRS)}.",
+        )
+
+
+def _check_node_efficiency(name: str, cfg: dict[str, Any]) -> None:
+    """Raise ``ConfigError`` unless node ``name``'s ``efficiency`` is strictly between 0 and 1.
+
+    An efficiency of 1 describes an ideal machine: it hides the power a real
+    pump or turbine loses, and so the parasitic load and the equipment size
+    that follow from it. One of 0 or less has no physical meaning.
+    """
+    if "efficiency" not in cfg:
+        return
+    efficiency = cfg["efficiency"]
+    if isinstance(efficiency, bool) or not isinstance(efficiency, int | float) or not 0.0 < efficiency < 1.0:
+        raise ConfigError(
+            f"power_plant.nodes.{name}: efficiency must be a number strictly between 0 and 1, "
+            f"got {efficiency!r}. The templates use 0.75 for pumps and 0.85 for turbines "
+            "(DiPippo 2016, see docs/SOURCES.md#dipippo2016).",
         )
 
 
@@ -623,6 +641,7 @@ class GraphSurface(SurfaceComponent):
         # ---- Per-node fixed attributes (efficiency, T_out, p_out, ...) ----
         for name, cfg in node_cfgs.items():
             _check_node_keys(name, cfg)
+            _check_node_efficiency(name, cfg)
             GraphSurface._apply_node_config(nodes[name], conns, cfg, backend)
 
         # ---- Role-tagged nodes, for net power/thermal aggregation ----

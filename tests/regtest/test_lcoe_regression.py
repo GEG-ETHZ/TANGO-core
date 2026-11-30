@@ -338,7 +338,7 @@ def test_compressor_circulation_control_rejects_design_that_only_needs_a_valve(
     anywhere" entry for why this matters).
     """
     nodes = ags_direct_heat_config["components"]["surface"]["power_plant"]["nodes"]
-    nodes["circulation_control"] = {"type": "Compressor", "role": "net_electric", "efficiency": 1.0}
+    nodes["circulation_control"] = {"type": "Compressor", "role": "net_electric", "efficiency": 0.75}
     ags_direct_heat_config["sim_config"]["mass_rate"] = 10.0  # valve-sufficient -- see YAML comment
     ags_direct_heat_config["sim_config"]["num_tsteps"] = N_TSTEPS_FAST
 
@@ -827,6 +827,30 @@ def test_removed_injection_modes_point_to_the_opt_apps(sf_manual_config: dict[st
     """A config asking for a removed automatic mode gets an explanation, not a bare enum error."""
     sf_manual_config["sim_config"]["injection_mode"] = mode
     with pytest.raises(ConfigError, match=r"was removed.*applications/opt_"):
+        Workflow(sf_manual_config)
+
+
+@pytest.mark.parametrize("node", ["brine_pump", "turbine"])
+@pytest.mark.parametrize("efficiency", [1.0, 0.0, 1.2, -0.5])
+def test_surface_node_efficiency_must_be_between_zero_and_one(
+    sf_manual_config: dict[str, Any],
+    node: str,
+    efficiency: float,
+) -> None:
+    """A pump or turbine efficiency of 1 or more, or 0 or less, is rejected with ``ConfigError``."""
+    sf_manual_config["components"]["surface"]["power_plant"]["nodes"][node]["efficiency"] = efficiency
+    with pytest.raises(ConfigError, match=rf"{node}: efficiency must be a number strictly between 0 and 1"):
+        Workflow(sf_manual_config).run()
+
+
+@pytest.mark.parametrize("efficiency", [1.0, 0.0])
+def test_well_pump_efficiency_must_be_between_zero_and_one(
+    sf_manual_config: dict[str, Any],
+    efficiency: float,
+) -> None:
+    """A production-well pump efficiency of 1 or 0 is rejected when the config loads."""
+    sf_manual_config["components"]["production_well_upper"]["pump_efficiency"] = efficiency
+    with pytest.raises(ConfigError, match="pump_efficiency"):
         Workflow(sf_manual_config)
 
 

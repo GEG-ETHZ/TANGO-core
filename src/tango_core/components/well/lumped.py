@@ -375,10 +375,10 @@ class LumpedProductionWellWithPump(WellComponent):
     """Shared fluid/rock parameters — a reference to the SAME Common
     instance every other component in the Workflow holds, not an
     independent copy. See core/specs.py."""
-    pump_efficiency: float = Field(default=1.0, frozen=True)
+    pump_efficiency: float = Field(default=0.55, gt=0.0, lt=1.0, frozen=True)
     """Pump efficiency (dimensionless): the isentropic enthalpy rise divided by
-    the actual one, which is also the electricity drawn per unit mass. Defaults
-    to 1.0 (ideal pump). The templates use **0.55**, the overall
+    the actual one, which is also the electricity drawn per unit mass. Strictly
+    between 0 and 1. Defaults to **0.55**, the overall
     electric submersible pump (ESP) string efficiency of van 't Spijker &
     Ungemach (2016) (see ``docs/SOURCES.md#vantspijker2016``): pump 70% ×
     motor 90% × cable 97% × transformer 99% × frequency converter 94%. The
