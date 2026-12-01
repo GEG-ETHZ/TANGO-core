@@ -6,6 +6,9 @@ config differs from the first in one line, ``raft.server_url``. The runs go one 
 other, so neither slows the other down; with real RAFT each takes about a minute and a half
 per simulated year. Every process the demo starts is stopped when it ends, however it ends.
 
+The summary also says where each run's time went (``time_breakdown``): in TANGO's process,
+between the processes, and on RAFT's side; ``timings.json`` holds the same numbers.
+
 Usage, from this project: ``uv run python demo/run_raft_demo.py [--years 3] [--port 8765]``
 """
 
@@ -13,13 +16,15 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
+import os
 import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +32,9 @@ import httpx
 import tango_core
 import yaml
 from compare_results import result_differences
+from time_breakdown import TimeBreakdown, breakdown_in_process, breakdown_over_http, markdown
+
+from tango_connector.timing import TIMINGS_FILE_ENV
 
 DESCRIPTION = "Run TANGO's RAFT example with RAFT in process and over HTTP, and compare the results."
 """The command's description."""
@@ -52,6 +60,10 @@ POLL_SECONDS = 0.5
 """How often to check whether the server listens."""
 LISTED_DIFFERENCES = 20
 """How many differences the summary lists."""
+SOLVE_SECONDS_COLUMN = "grouped_subsurface.raft_solve_seconds [s]"
+"""TANGO's wall time of each step's RAFT trials, in the run's summary CSV."""
+HTTP_TIMINGS = "http_timings.jsonl"
+"""The file, in the over-HTTP run's folder, its backend writes its call timings to."""
 
 
 @dataclass(frozen=True)
@@ -95,25 +107,38 @@ def stop(process: subprocess.Popen[bytes]) -> None:
 
 @contextmanager
 def started(
-    command: Sequence[str], log_path: Path, cwd: Path | None = None
+    command: Sequence[str],
+    log_path: Path,
+    cwd: Path | None = None,
+    env: Mapping[str, str] | None = None,
 ) -> Iterator[subprocess.Popen[bytes]]:
     """Start ``command``, its output in ``log_path``; stop it when the context closes, however it closes."""
     with log_path.open("wb") as log:
-        process = subprocess.Popen(list(command), cwd=cwd, stdout=log, stderr=subprocess.STDOUT)
+        environment = None if env is None else {**os.environ, **env}
+        process = subprocess.Popen(
+            list(command), cwd=cwd, env=environment, stdout=log, stderr=subprocess.STDOUT
+        )
     try:
         yield process
     finally:
         stop(process)
 
 
-def run_timed(command: Sequence[str], log_path: Path, cwd: Path) -> float:
+def run_timed(
+    command: Sequence[str],
+    log_path: Path,
+    cwd: Path,
+    env: Mapping[str, str] | None = None,
+) -> float:
     """Run ``command`` from ``cwd`` to its end, with its output in ``log_path``; return its wall time (s).
+
+    ``env`` adds to the environment the command inherits.
 
     Raises:
         RuntimeError: The command failed.
     """
     begun = time.monotonic()
-    with started(command, log_path, cwd) as process:
+    with started(command, log_path, cwd, env) as process:
         exit_code = process.wait()
     if exit_code != 0:
         raise RuntimeError(f"{Path(command[0]).name} failed with code {exit_code}; see {log_path}.")
@@ -208,6 +233,13 @@ def summary(runs: Sequence[Run], wall_times: dict[str, float], found: list[str])
     return "\n".join(lines + [f"- {line}" for line in found[:LISTED_DIFFERENCES]])
 
 
+def write_timings(path: Path, breakdowns: Mapping[str, TimeBreakdown], timings_file: Path) -> None:
+    """Write the runs' time breakdowns, and the over-HTTP run's call timings by route, as JSON."""
+    routes = [json.loads(line)["routes"] for line in timings_file.read_text(encoding="utf-8").splitlines()]
+    content = {"breakdowns": {name: asdict(split) for name, split in breakdowns.items()}, "routes": routes}
+    path.write_text(json.dumps(content, indent=1) + "\n", encoding="utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the demo; print the comparison and return 1 if the results differ."""
     parser = argparse.ArgumentParser(description=DESCRIPTION)
@@ -224,13 +256,29 @@ def main(argv: Sequence[str] | None = None) -> int:
             prepared_run(out_dir, "in_process", arguments.years, None),
             prepared_run(out_dir, "over_http", arguments.years, server_url),
         ]
+        timings_file = out_dir / "over_http" / HTTP_TIMINGS
+        timings_file.unlink(missing_ok=True)
+        environments = {"in_process": None, "over_http": {TIMINGS_FILE_ENV: str(timings_file)}}
         wall_times = {
-            run.name: run_timed(tango_run_command(run), out_dir / f"{run.name}.log", TANGO_ROOT)
+            run.name: run_timed(
+                tango_run_command(run), out_dir / f"{run.name}.log", TANGO_ROOT, environments[run.name]
+            )
             for run in runs
         }
+    breakdowns = {
+        "in_process": breakdown_in_process(
+            wall_times["in_process"],
+            [float(value) for value in column(runs[0].save_dir, "smry.csv", SOLVE_SECONDS_COLUMN)],
+        ),
+        "over_http": breakdown_over_http(
+            wall_times["over_http"],
+            timings_file.read_text(encoding="utf-8").splitlines(),
+        ),
+    }
     found = result_differences(runs[0].save_dir, runs[1].save_dir, STEM, CONFIG_DIFFERENCE)
-    report = summary(runs, wall_times, found)
+    report = summary(runs, wall_times, found) + "\n\nWhere the time went:\n\n" + markdown(breakdowns)
     (out_dir / "summary.md").write_text(report + "\n", encoding="utf-8")
+    write_timings(out_dir / "timings.json", breakdowns, timings_file)
     print(report)
     return 1 if found else 0
 
