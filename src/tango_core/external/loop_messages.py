@@ -21,7 +21,9 @@ model's wrapper uses them.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from enum import StrEnum
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -150,20 +152,29 @@ class LoopTrialResult(BaseModel):
     """The fluid leaving the loop."""
 
 
-def loop_settings_mismatches(common: Common, geometry: LoopGeometry, settings: LoopSettings) -> list[str]:
-    """Describe every way a loop model's settings disagree with TANGO's config; empty when they agree.
+def loop_site_mismatches(
+    common: Common,
+    settings: LoopSettings,
+    setting_names: Mapping[str, str] | None = None,
+) -> list[str]:
+    """Describe every way a loop model's fluid, rock and initial temperature disagree with ``common``.
 
     Args:
         common: TANGO's shared site parameters.
-        geometry: The loop TANGO described to the model.
         settings: What the model reported.
+        setting_names: The model's own name for a ``LoopSettings`` field, used in the
+            description so its user knows which key to change (RAFT: ``"rock_density"``
+            is ``"material.solid.density"``). A field not in it keeps its own name.
 
     Returns:
         One sentence fragment per disagreement, naming both values.
     """
+    names = setting_names or {}
     mismatches = []
     if settings.fluid != common.fluid_name:
-        mismatches.append(f"fluid {settings.fluid!r} vs common.fluid_name {common.fluid_name!r}")
+        mismatches.append(
+            f"{names.get('fluid', 'fluid')} {settings.fluid!r} vs common.fluid_name {common.fluid_name!r}",
+        )
     site = (
         ("rock_density", settings.rock_density, "common.rock_density", common.rock_density),
         ("rock_specific_heat", settings.rock_specific_heat, "common.rock_cp", common.rock_cp),
@@ -177,10 +188,25 @@ def loop_settings_mismatches(common: Common, geometry: LoopGeometry, settings: L
         ("thermal_gradient", settings.thermal_gradient, "common.thermal_gradient", common.thermal_gradient),
     )
     mismatches += [
-        f"{model_name} = {given:g} vs {tango_name} = {expected:g}"
-        for model_name, given, tango_name, expected in site
+        f"{names.get(field, field)} = {given:g} vs {tango_name} = {expected:g}"
+        for field, given, tango_name, expected in site
         if not math.isclose(given, expected, rel_tol=SETTINGS_REL_TOL)
     ]
+    return mismatches
+
+
+def loop_settings_mismatches(common: Common, geometry: LoopGeometry, settings: LoopSettings) -> list[str]:
+    """Describe every way a loop model's settings disagree with TANGO's config; empty when they agree.
+
+    Args:
+        common: TANGO's shared site parameters.
+        geometry: The loop TANGO described to the model.
+        settings: What the model reported.
+
+    Returns:
+        One sentence fragment per disagreement, naming both values.
+    """
+    mismatches = loop_site_mismatches(common, settings)
     if not all(
         math.isclose(given, expected, rel_tol=SETTINGS_REL_TOL)
         for given, expected in zip(settings.segment_lengths, geometry.segment_lengths, strict=True)
@@ -199,23 +225,36 @@ def loop_settings_mismatches(common: Common, geometry: LoopGeometry, settings: L
     return mismatches
 
 
-def loop_mass_rate_mismatches(inputs: LoopTrialInputs, result: LoopTrialResult, rel_tol: float) -> list[str]:
-    """Describe each wellhead whose mass rate differs from the one TANGO sent; empty when the loop conserves mass.
+class MassRateMismatch(NamedTuple):
+    """A wellhead whose mass rate differs from the one TANGO sent."""
+
+    wellhead: Literal["injection", "production"]
+    """Which wellhead."""
+    mass_rate: float
+    """The mass rate the model returned there (kg/s)."""
+
+
+def loop_mass_rate_mismatches(
+    inputs: LoopTrialInputs,
+    result: LoopTrialResult,
+    rel_tol: float,
+) -> list[MassRateMismatch]:
+    """Return each wellhead whose mass rate differs from the one TANGO sent; empty when the loop conserves mass.
+
+    Each wrapper words the error itself, so its users read it in their model's terms.
 
     Args:
         inputs: The trial's inputs.
         result: The trial's result.
         rel_tol: Relative tolerance, which comes from the model: how closely its solver conserves mass.
-
-    Returns:
-        One sentence fragment per wellhead, naming both mass rates.
     """
     sent = inputs.injection_wellhead.mass_rate
+    ends: tuple[tuple[Literal["injection", "production"], WellheadValues], ...] = (
+        ("injection", result.injection_wellhead),
+        ("production", result.production_wellhead),
+    )
     return [
-        f"{values.mass_rate!r} kg/s at the {wellhead} wellhead, {sent!r} kg/s sent"
-        for wellhead, values in (
-            ("injection", result.injection_wellhead),
-            ("production", result.production_wellhead),
-        )
+        MassRateMismatch(wellhead, values.mass_rate)
+        for wellhead, values in ends
         if not math.isclose(values.mass_rate, sent, rel_tol=rel_tol)
     ]

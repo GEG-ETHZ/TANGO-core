@@ -108,11 +108,21 @@ class StandInWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialI
         if mismatches:
             raise ConfigError(f"The stand-in loop disagrees with the tango config: {'; '.join(mismatches)}.")
 
-    def _check_result(self, inputs: LoopTrialInputs, result: LoopTrialResult) -> None:
-        """Raise ``ConfigError`` if the loop lost or gained mass."""
+    def _check_result(
+        self,
+        t_start: float,
+        t_end: float,
+        inputs: LoopTrialInputs,
+        result: LoopTrialResult,
+    ) -> None:
+        """Raise ``ConfigError`` if the loop lost or gained mass between ``t_start`` and ``t_end`` (s)."""
         mismatches = loop_mass_rate_mismatches(inputs, result, MASS_RATE_REL_TOL)
         if mismatches:
-            raise ConfigError(f"The stand-in loop does not conserve mass: {'; '.join(mismatches)}.")
+            found = "; ".join(f"{m.mass_rate!r} kg/s at the {m.wellhead} wellhead" for m in mismatches)
+            raise ConfigError(
+                f"Between t = {t_start:.6g} s and {t_end:.6g} s, the stand-in loop does not conserve mass: "
+                f"{found}, {inputs.injection_wellhead.mass_rate!r} kg/s sent.",
+            )
 
     def _record_accepted_trial(self) -> None:
         """Record nothing beyond the work counters: the stand-in reports no diagnostics."""

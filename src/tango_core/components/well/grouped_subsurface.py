@@ -109,7 +109,8 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
-from tango_core.external.raft_wrapper import LoopGeometry, RaftWrapper
+from tango_core.external.loop_messages import LoopGeometry
+from tango_core.external.raft_wrapper import RaftWrapper
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
 """The loop's segment blocks, in flow order."""

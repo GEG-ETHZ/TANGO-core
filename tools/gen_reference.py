@@ -86,6 +86,11 @@ def attribute_docstrings(cls: type) -> dict[str, str]:
     for klass in reversed(cls.__mro__):
         if not klass.__module__.startswith("tango_core."):
             continue
+        # A parametrized pydantic generic (``Base[A, B]``) is created at runtime and has no
+        # source; its attributes are those of its origin, which the MRO also holds.
+        generic_metadata = getattr(klass, "__pydantic_generic_metadata__", None)
+        if generic_metadata and generic_metadata.get("origin") is not None:
+            continue
         tree = ast.parse(textwrap.dedent(inspect.getsource(klass)))
         body = tree.body[0].body if tree.body and isinstance(tree.body[0], ast.ClassDef) else []
         for node, nxt in zip(body, body[1:], strict=False):

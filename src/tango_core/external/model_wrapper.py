@@ -213,9 +213,19 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
         result = self._backend().trial(t_start, t_end, inputs)
         self._solve_seconds += time.perf_counter() - started
         self._trial_solves += 1
-        self._check_result(inputs, result)
+        self._check_result(t_start, t_end, inputs, result)
         self._pending_trial_end_seconds = t_end
         return result
+
+    def _shared_common(self) -> Common:
+        """Return the shared site parameters ``prepare`` received, for the wrapper's conversions.
+
+        Raises:
+            RuntimeError: ``prepare`` has not run.
+        """
+        if self._common is None:
+            raise RuntimeError(f"{type(self).__name__}: prepare() has not run.")
+        return self._common
 
     # ------------------------------------------------------------------
     # Hooks, written by each model's wrapper
@@ -232,8 +242,8 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
         raise NotImplementedError
 
     @abstractmethod
-    def _check_result(self, inputs: InputsT, result: ResultT) -> None:
-        """Raise a ``TangoError`` if a trial's result breaks what TANGO relies on."""
+    def _check_result(self, t_start: float, t_end: float, inputs: InputsT, result: ResultT) -> None:
+        """Raise a ``TangoError`` if a trial's result breaks what TANGO relies on; the error names the time window."""
         raise NotImplementedError
 
     @abstractmethod
