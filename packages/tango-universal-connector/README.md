@@ -32,22 +32,37 @@ tests and four of the HTTP tests here, so those tests do exercise the wire.
 ## RAFT in process and over HTTP
 
 TANGO's RAFT example (`templates/AGS_ORC_electric_raft.yml`), 3 simulated years with RAFT
-v0.2.1, run twice with `tango_core run --save-dir`: once with RAFT in TANGO's process, once
-with RAFT behind `tango-connector-serve-raft`. The two configs differ in one line,
-`raft.server_url`. Measured with `make demo` on 2026-12-01:
+v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on the same
+machine: once with RAFT in TANGO's process, once with RAFT behind
+`tango-connector-serve-raft`. The two configs differ in one line, `raft.server_url`.
+Measured with `make demo` on 2026-12-01:
 
 | Run | Production temperature per year (K) | RAFT trials per year | LCOE (USD/kWh) | Wall time (s) |
 |---|---|---|---|---|
-| RAFT in process | 436.793, 402.376, 401.409 | 4, 4, 3 | 4.641918 | 287 |
-| RAFT over HTTP | 436.793, 402.376, 401.409 | 4, 4, 3 | 4.641918 | 285 |
+| RAFT in process | 436.793, 402.376, 401.409 | 4, 4, 3 | 4.641918 | 259 |
+| RAFT over HTTP | 436.793, 402.376, 401.409 | 4, 4, 3 | 4.641918 | 263 |
 
 - `results.yml`, `smry.csv` and `econ.csv` agree exactly in every value, RAFT's step
   statistics and well profile included. Left out of the comparison: wall-time fields, and the
   `server_url` setting itself, which `results.yml` echoes.
 - The in-process run also matches the same run before step 5, which matched TANGO-core
   `main`: only the new `server_url` key differs.
-- HTTP adds no measurable time: the server answered 11 trials, 11 diagnostics requests and
-  3 commits.
+
+Where the time went, from the same two runs:
+
+| Run | Total (s) | TANGO process (s) | Between the processes (s) | RAFT (s) |
+|---|---|---|---|---|
+| RAFT in process | 258.9 | 4.4 | none | 254.5 |
+| RAFT over HTTP | 262.6 | 1.0 | 0.03 | 261.6 |
+
+- Over HTTP, the server reports its own time in each answer's `Server-Timing` header, and
+  the client times each call from sending the request to having the whole answer. The
+  difference is the time between the processes: 0.03 s for 27 calls (11 trials, 11
+  diagnostics requests, 3 commits, and opening the session), about 1 ms per call.
+- TANGO's share is the rest of the run: start-up, the plant model, the convergence loop and
+  writing the results. In process, it also holds RAFT's start-up, diagnostics and commits,
+  which TANGO's `solve_seconds` does not time; over HTTP those are part of the server's time.
+- The totals differ by 1.4 %, within the spread of earlier runs of the same example.
 
 ## Running RAFT over HTTP
 
@@ -70,7 +85,8 @@ uv run tango-connector-serve-raft --template ../tango-core-connector-prototype/t
 ../tango-connector-prototype/.venv/bin/tango_core run my_config.yml --save-dir results/
 ```
 
-`make demo` does both runs of the comparison above and writes `demo/out/summary.md`.
+`make demo` does both runs of the comparison above and writes `demo/out/summary.md` and
+`demo/out/timings.json`.
 RAFT's own output files (VTKs, flow logs) stay on the server; `--save-dir` says so in a
 warning and saves the rest as usual.
 
@@ -86,6 +102,9 @@ On the prototype branch, not pushed:
   project's `HttpBackend`, imported only then. TANGO-core gains no HTTP code; without the
   package installed, the setting is a `ConfigError` when the workflow is built.
 - **`results_export.keep_external_outputs`:** skips a RAFT that runs on a server, with a warning.
+- **`ExternalModelWrapper._record_trial`**, a fifth hook: the wrapper records a trial, RAFT's
+  diagnostics included, before the trial counts as pending, so a failed read leaves nothing to
+  accept (design rule D2.5).
 
 ## Layout
 
@@ -97,12 +116,16 @@ On the prototype branch, not pushed:
 | `src/tango_connector/server.py` | `create_app(model_factory, model_name)`: serves any in-process `ModelBackend` of the loop |
 | `src/tango_connector/serve_raft.py` | `tango-connector-serve-raft`: serves RAFT |
 | `src/tango_connector/errors.py` | Errors across the boundary, in both directions |
+| `src/tango_connector/timing.py` | The `Server-Timing` header, and each backend's call timings by route |
 | `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
 | `demo/compare_results.py` | Compares two result sets value by value, wall time skipped |
+| `demo/time_breakdown.py` | Splits each run's time into TANGO, between the processes, and RAFT |
 | `tests/test_http_raft.py` | RAFT's wrapper over real HTTP: TANGO's lifecycle tests and a whole workflow |
 | `tests/test_http_conformance.py` | TANGO's conformance tests, run over HTTP |
 | `tests/test_http_lifecycle.py` | TANGO's lifecycle tests with the stand-in, run over HTTP |
 | `tests/test_http_protocol.py` | What only a process boundary needs: sessions, trial ids, errors, lost answers |
+| `tests/test_timing.py` | The `Server-Timing` header and the backend's call timings |
+| `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The demo: its processes, its time breakdown, its comparison |
 
 ## The REST API
 
@@ -113,13 +136,14 @@ On the prototype branch, not pushed:
 | `trial(t_start, t_end, inputs)` | `POST /v1/sessions/{session_id}/trial` with a new trial id and `LoopTrialInputs`; answers `LoopTrialResult` |
 | `commit()` | `POST /v1/sessions/{session_id}/commit` naming that trial id |
 | (boundary only) `status()` | `GET /v1/sessions/{session_id}/status`: resolves a commit whose answer was lost |
-| (boundary only) `close()` | `DELETE /v1/sessions/{session_id}`: releases the model and its run directory; an unknown session changes nothing |
+| (boundary only) `close()` | `DELETE /v1/sessions/{session_id}`: releases the model and its run directory; also runs when the backend goes away or the process exits; an unknown session changes nothing |
 | (model-specific) `diagnostics()` | `GET /v1/sessions/{session_id}/diagnostics`: the model's own report on the pending trial (RAFT: `RaftTrialDiagnostics`) |
 
 The server enforces the lifecycle a wrapper follows in process: a trial must start at the
 committed time, trial ids must increase, and only the pending trial can be committed.
 Committing the last committed trial again changes nothing, so a lost answer is safe to
 resolve. An unexpected failure answers with its type only; the details go to the server's log.
+Every answer carries a `Server-Timing` header with the server's time for the request.
 
 | Error kind | HTTP | Raised in TANGO as |
 |---|---|---|
@@ -134,7 +158,7 @@ resolve. An unexpected failure answers with its type only; the details go to the
 ```sh
 make setup   # uv sync; RAFT comes from the private GEG-ETHZ/RAFT repository
 make check   # format check, lint, mypy strict, tests (RAFT runs as FakeRaftModel)
-make demo    # real RAFT, about 5 minutes
+make demo    # real RAFT, about 9 minutes: the two runs go one after the other
 ```
 
 ## Questions for review
@@ -151,8 +175,9 @@ Points where the prototype had to choose something PR #165 leaves open:
    `SaturationError` and `WellPressureCollapseError` keep their own kinds?
 4. **One request at a time.** One lock serialises the server, so `status` waits for a
    running trial. Enough for one TANGO run per server?
-5. **Sessions live in memory.** A server restart loses them, and nothing expires a session
-   a client abandoned, or one whose `POST /v1/sessions` answer was lost on the way back.
+5. **Sessions live in memory.** A server restart loses them. A backend releases its session
+   when it goes away or its process exits, but nothing expires a session whose client was
+   killed outright, or one whose `POST /v1/sessions` answer was lost on the way back.
 6. **The contract's name.** `subsurface-loop`, version `1`, names the physics rather than
    the model, which fits either answer to open question 3 of the design (one wrapper per
    contract or per model).
