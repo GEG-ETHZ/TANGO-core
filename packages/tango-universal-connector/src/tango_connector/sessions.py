@@ -15,7 +15,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, Protocol, runtime_checkable
 
+from pydantic import BaseModel
 from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
 from tango_core.external.model_wrapper import ModelBackend
 
@@ -28,6 +30,15 @@ ModelFactory = Callable[[], LoopBackend]
 
 RUN_DIR_PREFIX = "tango_connector_session_"
 """Prefix of each session's temporary run directory."""
+
+
+@runtime_checkable
+class ReportsDiagnostics(Protocol):
+    """A model that reports its own diagnostics of its last successful trial, as a message (RAFT does)."""
+
+    def diagnostics(self) -> BaseModel:
+        """Return the model's diagnostics of its last successful trial."""
+        ...
 
 
 class ProtocolViolationError(Exception):
@@ -147,6 +158,21 @@ class SessionRegistry:
                 "no trial is pending" if pending is None else f"trial {pending.trial_id} is pending"
             )
             raise ProtocolViolationError(409, f"Trial {trial_id} cannot be committed: {pending_text}.")
+
+    def diagnostics(self, session_id: str) -> dict[str, Any]:
+        """Return the model's own diagnostics of the pending trial, as JSON.
+
+        Raises:
+            ProtocolViolationError: The session is unknown (404), its model reports no
+                diagnostics (404), or no trial is pending (409).
+        """
+        with self._lock:
+            session = self._get(session_id)
+            if not isinstance(session.model, ReportsDiagnostics):
+                raise ProtocolViolationError(404, "This server's model reports no diagnostics.")
+            if session.pending is None:
+                raise ProtocolViolationError(409, "There are no diagnostics to report: no trial is pending.")
+            return session.model.diagnostics().model_dump(mode="json")
 
     def status(self, session_id: str) -> SessionStatus:
         """Return where the session stands.

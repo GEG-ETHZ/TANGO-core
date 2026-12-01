@@ -10,14 +10,16 @@ A wrapper reaches the model through the same four operations as in its own proce
 =============  ====================================================================
 
 ``status`` and ``close`` exist only across a process boundary: the first resolves a commit
-whose answer was lost, the second releases the session on the server.
+whose answer was lost, the second releases the session on the server. ``diagnostics``
+returns what the model reports about its last trial beyond the loop's result, as JSON for
+the model's wrapper to validate (RAFT: ``RaftTrialDiagnostics``).
 """
 
 from __future__ import annotations
 
 import math
 from pathlib import Path
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -38,6 +40,17 @@ from tango_connector.wire import (
 )
 
 AnswerT = TypeVar("AnswerT", bound=BaseModel)
+
+TRIAL_TIMEOUT_SECONDS = 3600.0
+"""How long ``connect``'s client waits for an answer: one trial of a model like RAFT takes minutes."""
+CONNECT_TIMEOUT_SECONDS = 10.0
+"""How long ``connect``'s client waits to reach the server."""
+
+
+def connect(server_url: str) -> HttpBackend:
+    """Return a backend to the model server at ``server_url``, waiting up to an hour for each answer."""
+    timeout = httpx.Timeout(TRIAL_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
+    return HttpBackend(httpx.Client(base_url=server_url, timeout=timeout))
 
 
 class HttpBackend:
@@ -61,6 +74,11 @@ class HttpBackend:
     def session_id(self) -> str | None:
         """The session on the server; ``None`` before ``describe`` and after ``close``."""
         return self._session_id
+
+    @property
+    def read_timeout_seconds(self) -> float | None:
+        """How long the client waits for an answer (s); ``None``: without limit."""
+        return self._client.timeout.read
 
     def describe(self, setup: LoopGeometry) -> LoopSettings:
         """Open a session on the server for ``setup`` and return the model's effective settings.
@@ -151,6 +169,24 @@ class HttpBackend:
             if self.status().last_committed_trial_id != trial_id:
                 raise
         self._pending_trial_id = None
+
+    def diagnostics(self) -> dict[str, Any]:
+        """Return the model's own diagnostics of the pending trial, as JSON; their meaning is the model's.
+
+        Raises:
+            ExternalProtocolError: The model reports no diagnostics, no trial is pending, or the
+                answer is not a JSON object.
+        """
+        session_id = self._require_session("diagnostics")
+        path = f"/v1/sessions/{session_id}/diagnostics"
+        answer = self._send("GET", path, None)
+        try:
+            body: object = answer.json()
+        except ValueError as error:
+            raise ExternalProtocolError(f"The answer to GET {path} is not JSON: {error}") from error
+        if not isinstance(body, dict):
+            raise ExternalProtocolError(f"The answer to GET {path} is not a JSON object.")
+        return body
 
     def status(self) -> SessionStatus:
         """Return where the session stands on the server."""

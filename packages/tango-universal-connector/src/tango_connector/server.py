@@ -136,6 +136,11 @@ def create_app(model_factory: ModelFactory, model_name: str) -> FastAPI:
         """Commit the pending trial; the commit of the last committed trial again changes nothing."""
         return sessions.commit(session_id, request.trial_id)
 
+    @app.get("/v1/sessions/{session_id}/diagnostics")
+    def trial_diagnostics(session_id: str) -> dict[str, Any]:
+        """Report the model's own diagnostics of the pending trial; their content is the model's."""
+        return sessions.diagnostics(session_id)
+
     @app.get("/v1/sessions/{session_id}/status")
     def session_status(session_id: str) -> SessionStatus:
         """Report where the session stands, for example after a commit whose answer was lost."""

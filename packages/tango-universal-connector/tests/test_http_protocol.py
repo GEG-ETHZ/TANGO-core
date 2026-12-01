@@ -359,3 +359,15 @@ def test_an_answer_that_cannot_be_decoded_is_an_execution_error() -> None:
     backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(garbled), base_url=SERVER_URL))
     with pytest.raises(ExternalExecutionError, match="DecodingError"):
         backend.describe(example_geometry())
+
+
+def test_a_model_that_reports_no_diagnostics_answers_with_a_protocol_error(
+    served_stand_in: ServedStandIn,
+    tmp_path: Path,
+) -> None:
+    """Diagnostics are model-specific; the stand-in loop has none, and the server says so."""
+    backend = started_backend(served_stand_in, tmp_path)
+    backend.trial(0.0, ONE_YEAR, example_trial_inputs())
+
+    with pytest.raises(ExternalProtocolError, match="diagnostics"):
+        backend.diagnostics()
