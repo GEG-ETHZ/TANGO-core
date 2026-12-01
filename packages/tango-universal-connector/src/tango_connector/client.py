@@ -10,14 +10,17 @@ A wrapper reaches the model through the same four operations as in its own proce
 =============  ====================================================================
 
 ``status`` and ``close`` exist only across a process boundary: the first resolves a commit
-whose answer was lost, the second releases the session on the server. ``diagnostics``
+whose answer was lost, the second releases the session on the server. A session is also
+released when nothing refers to its backend any more, or when the process exits. ``diagnostics``
 returns what the model reports about its last trial beyond the loop's result, as JSON for
 the model's wrapper to validate (RAFT: ``RaftTrialDiagnostics``).
 """
 
 from __future__ import annotations
 
+import logging
 import math
+import weakref
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -41,10 +44,29 @@ from tango_connector.wire import (
 
 AnswerT = TypeVar("AnswerT", bound=BaseModel)
 
+logger = logging.getLogger(__name__)
+
 TRIAL_TIMEOUT_SECONDS = 3600.0
 """How long ``connect``'s client waits for an answer: one trial of a model like RAFT takes minutes."""
 CONNECT_TIMEOUT_SECONDS = 10.0
 """How long ``connect``'s client waits to reach the server."""
+
+
+def release_session(client: httpx.Client, session_id: str) -> None:
+    """Release ``session_id`` on the server; a failure is logged, as this also runs when the process exits."""
+    try:
+        answer = client.delete(f"/v1/sessions/{session_id}")
+    except httpx.HTTPError as error:
+        logger.warning("Could not release session %s on %s: %s", session_id, client.base_url, error)
+        return
+    if answer.is_error:
+        logger.warning(
+            "Could not release session %s on %s: HTTP %d %s",
+            session_id,
+            client.base_url,
+            answer.status_code,
+            answer.text[:200],
+        )
 
 
 def connect(server_url: str) -> HttpBackend:
@@ -69,6 +91,8 @@ class HttpBackend:
         self._start_requested = False
         self._next_trial_id = 1
         self._pending_trial_id: int | None = None
+        # Releases the session on the server once, at close(), garbage collection or exit.
+        self._release: weakref.finalize[[httpx.Client, str], HttpBackend] | None = None
 
     @property
     def session_id(self) -> str | None:
@@ -95,10 +119,10 @@ class HttpBackend:
                 f"contract, version {info.contract_version!r}; this backend speaks {CONTRACT!r}, "
                 f"version {CONTRACT_VERSION!r}.",
             )
-        if self._session_id is not None:
-            self.close()
+        self.close()
         created = self._call("POST", "/v1/sessions", setup, SessionCreated)
         self._session_id = created.session_id
+        self._release = weakref.finalize(self, release_session, self._client, created.session_id)
         self._start_requested = False
         self._pending_trial_id = None
         return created.settings
@@ -194,18 +218,18 @@ class HttpBackend:
         return self._call("GET", f"/v1/sessions/{session_id}/status", None, SessionStatus)
 
     def close(self) -> None:
-        """Release the session on the server, with its model and run directory.
+        """Release the session on the server, with its model and run directory; without one, do nothing.
 
-        This backend forgets the session even if the release fails, so a later ``describe``
-        opens a new one.
+        The backend forgets the session even if the server cannot be reached; that failure is
+        logged (see ``release_session``), so ``close`` is safe in a ``finally`` block.
         """
-        session_id = self._require_session("close")
-        try:
-            self._send("DELETE", f"/v1/sessions/{session_id}", None)
-        finally:
-            self._session_id = None
-            self._start_requested = False
-            self._pending_trial_id = None
+        release = self._release
+        self._release = None
+        self._session_id = None
+        self._start_requested = False
+        self._pending_trial_id = None
+        if release is not None:
+            release()
 
     def _require_session(self, operation: str) -> str:
         """Return the session id, or raise ``RuntimeError`` naming ``operation`` if there is none."""

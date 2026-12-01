@@ -6,12 +6,14 @@ contract over HTTP. These cover what has no in-process counterpart.
 
 from __future__ import annotations
 
+import gc
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
 import httpx
 import pytest
-from external_model_examples import ONE_YEAR, example_geometry, example_trial_inputs
+from external_model_examples import ONE_YEAR, example_geometry, example_settings, example_trial_inputs
 from fastapi.testclient import TestClient
 from served import STAND_IN_NAME, ServedStandIn
 from tango_core.core.errors import ComponentSolveError, ConfigError, TangoError
@@ -371,3 +373,56 @@ def test_a_model_that_reports_no_diagnostics_answers_with_a_protocol_error(
 
     with pytest.raises(ExternalProtocolError, match="diagnostics"):
         backend.diagnostics()
+
+
+def test_a_backend_that_goes_away_releases_its_session(
+    served_stand_in: ServedStandIn, tmp_path: Path
+) -> None:
+    """When nothing refers to a backend any more, as when a TANGO run ends, its session is released."""
+    backend = started_backend(served_stand_in, tmp_path)
+    backend.trial(0.0, ONE_YEAR, example_trial_inputs())
+    session_id = backend.session_id
+
+    del backend
+    gc.collect()
+
+    assert served_stand_in.client().get(f"/v1/sessions/{session_id}/status").status_code == 404
+
+
+def test_close_is_safe_without_a_session_and_twice(served_stand_in: ServedStandIn) -> None:
+    """Closing never raises for a session that is not there, so it can sit in a finally block."""
+    backend = served_stand_in.backend()
+    backend.close()
+    backend.describe(example_geometry())
+
+    backend.close()
+    backend.close()
+
+    assert backend.session_id is None
+
+
+def test_a_release_the_server_cannot_answer_is_logged_not_raised(caplog: pytest.LogCaptureFixture) -> None:
+    """Releasing is best effort: it also runs when the process exits, where an exception has nowhere to go."""
+    info = {
+        "contract": CONTRACT,
+        "contract_version": CONTRACT_VERSION,
+        "model": "RAFT",
+        "trial_mode": "repeatable",
+    }
+    created = {"session_id": "s1", "settings": example_settings().model_dump(mode="json")}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            raise httpx.ConnectError("Connection refused", request=request)
+        if request.url.path == "/v1/info":
+            return httpx.Response(200, json=info)
+        return httpx.Response(201, json=created)
+
+    backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(answer), base_url=SERVER_URL))
+    backend.describe(example_geometry())
+
+    with caplog.at_level(logging.WARNING):
+        backend.close()
+
+    assert backend.session_id is None
+    assert "could not release session s1" in caplog.text.lower()
