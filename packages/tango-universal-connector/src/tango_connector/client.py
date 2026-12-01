@@ -14,13 +14,19 @@ whose answer was lost, the second releases the session on the server. A session 
 released when nothing refers to its backend any more, or when the process exits. ``diagnostics``
 returns what the model reports about its last trial beyond the loop's result, as JSON for
 the model's wrapper to validate (RAFT: ``RaftTrialDiagnostics``).
+
+Every call is timed, together with the server's own share of it (``timing``); ``timings``
+holds the totals by route, reported when the backend is released.
 """
 
 from __future__ import annotations
 
 import logging
 import math
+import re
+import time
 import weakref
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -30,6 +36,7 @@ from tango_core.core.errors import ConfigError
 from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
 
 from tango_connector.errors import ExternalExecutionError, ExternalProtocolError, error_from_answer
+from tango_connector.timing import SERVER_TIMING_HEADER, CallTimings, TimingLog, server_seconds
 from tango_connector.wire import (
     CONTRACT,
     CONTRACT_VERSION,
@@ -45,6 +52,10 @@ from tango_connector.wire import (
 AnswerT = TypeVar("AnswerT", bound=BaseModel)
 
 logger = logging.getLogger(__name__)
+
+SESSION_PATH = re.compile(r"^/v1/sessions/[^/]+")
+"""A path inside one session; the session's id is replaced in the routes timings are kept by."""
+SESSION_ROUTE = "/v1/sessions/{session_id}"
 
 TRIAL_TIMEOUT_SECONDS = 3600.0
 """How long ``connect``'s client waits for an answer: one trial of a model like RAFT takes minutes."""
@@ -93,11 +104,18 @@ class HttpBackend:
         self._pending_trial_id: int | None = None
         # Releases the session on the server once, at close(), garbage collection or exit.
         self._release: weakref.finalize[[httpx.Client, str], HttpBackend] | None = None
+        self._timing_log = TimingLog()
+        weakref.finalize(self, self._timing_log.report)
 
     @property
     def session_id(self) -> str | None:
         """The session on the server; ``None`` before ``describe`` and after ``close``."""
         return self._session_id
+
+    @property
+    def timings(self) -> Mapping[str, CallTimings]:
+        """Every call so far and the server's share of its time, by route; reported when released."""
+        return self._timing_log.by_route
 
     @property
     def read_timeout_seconds(self) -> float | None:
@@ -250,6 +268,7 @@ class HttpBackend:
     def _send(self, method: str, path: str, body: BaseModel | None) -> httpx.Response:
         """Send one request and return the answer, raising the matching error for an error answer."""
         content = None if body is None else body.model_dump(mode="json")
+        begun = time.perf_counter()
         try:
             answer = self._client.request(method, path, json=content)
         except httpx.HTTPError as error:
@@ -257,6 +276,11 @@ class HttpBackend:
                 f"{method} {path} failed on the way to or from the model's server "
                 f"({type(error).__name__}): {error}",
             ) from error
+        self._timing_log.record(
+            f"{method} {SESSION_PATH.sub(SESSION_ROUTE, path)}",
+            time.perf_counter() - begun,
+            server_seconds(answer.headers.get(SERVER_TIMING_HEADER)),
+        )
         if answer.is_error:
             raise error_from_answer(method, path, answer)
         return answer

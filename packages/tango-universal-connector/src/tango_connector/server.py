@@ -9,6 +9,8 @@ answers with an ``ErrorResponse``.
 from __future__ import annotations
 
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -20,6 +22,7 @@ from tango_core.external.model_wrapper import TrialMode
 
 from tango_connector.errors import error_kind
 from tango_connector.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
+from tango_connector.timing import SERVER_TIMING_HEADER, server_timing_value
 from tango_connector.wire import (
     CONTRACT,
     CONTRACT_VERSION,
@@ -115,6 +118,17 @@ def create_app(model_factory: ModelFactory, model_name: str) -> FastAPI:
         responses=ERROR_ANSWERS,
     )
     add_error_answers(app)
+
+    @app.middleware("http")
+    async def time_each_request(
+        request: Request,
+        call_next: Callable[[Request], Awaitable[Response]],
+    ) -> Response:
+        """Tell the client how long the server spent on the request, in the Server-Timing header."""
+        begun = time.perf_counter()
+        response = await call_next(request)
+        response.headers[SERVER_TIMING_HEADER] = server_timing_value(time.perf_counter() - begun)
+        return response
 
     @app.get("/v1/info")
     def service_info() -> ServiceInfo:
