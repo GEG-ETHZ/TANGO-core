@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 from pydantic import Field
@@ -49,6 +50,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 # ---------------------------------------------------------------------------
 # State dataclass
@@ -326,6 +330,18 @@ class LumpedReservoir(ReservoirComponent):
             rock_volume=volume - fluid_volume,
             rock_C_v=self.common.rock_density * self.common.rock_cp,
         )
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+        """Report no equipment costs: the reservoir is rock, and the wells that reach it are costed as wells.
+
+        Args:
+            basis: Unused.
+            context: Unused.
+
+        Returns:
+            An empty list.
+        """
+        return []
 
     def _recompute_depletion_coeffs(self, m_dot: float, rho_fluid: float, cp_fluid: float) -> None:
         """Update ``state``'s thermal-depletion curve-fit coefficients p1/p2/p3 from current fluid properties.

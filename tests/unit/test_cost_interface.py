@@ -10,6 +10,7 @@ import dataclasses
 import pytest
 
 from tango_core.components.registry import COMPONENT_REGISTRY
+from tango_core.components.reservoir.lumped import LumpedReservoir
 from tango_core.components.surface.base import SurfaceComponent
 from tango_core.core.component import FlowComponent
 from tango_core.core.costs import CostCategory, CostContext, CostItem, OmBasis, SizingBasis
@@ -56,13 +57,38 @@ _FLOW_TYPES = sorted(
     {cls for cls in COMPONENT_REGISTRY.values() if issubclass(cls, FlowComponent)},
     key=lambda cls: cls.__name__,
 )
+# Flow types whose costs have not moved into them yet (tasks 3.2 and 3.3); each one leaves this set with its move.
+_NOT_YET_COSTED = {
+    "GraphSurface",
+    "LumpedInjectionWell",
+    "LumpedProductionWell",
+    "LumpedProductionWellWithPump",
+    "NumericalGroupedSubsurface",
+    "NumericalInjectionWell",
+    "NumericalProductionWell",
+    "NumericalProductionWellWithPump",
+    "NumericalWell",
+    "RaftGroupedSubsurface",
+}
+_NOT_YET = pytest.mark.xfail(strict=True, reason="Its cost formulas have not moved into it yet.")
 
 
-@pytest.mark.xfail(strict=True, reason="The cost formulas move into the components in tasks 3.1-3.3.")
-@pytest.mark.parametrize("cls", _FLOW_TYPES, ids=lambda cls: cls.__name__)
+@pytest.mark.parametrize(
+    "cls",
+    [
+        pytest.param(cls, marks=_NOT_YET if cls.__name__ in _NOT_YET_COSTED else (), id=cls.__name__)
+        for cls in _FLOW_TYPES
+    ],
+)
 def test_every_registered_flow_type_implements_cost_items(cls: type[FlowComponent]) -> None:
     """Every flow type in the registry, grouped and external-model ones included, implements ``cost_items``."""
     assert cls.cost_items is not FlowComponent.cost_items, f"{cls.__name__} does not implement cost_items()"
+
+
+def test_reservoir_has_no_costs() -> None:
+    """The reservoir reports no equipment; the wells that reach it are costed as wells."""
+    reservoir = LumpedReservoir.model_construct()
+    assert reservoir.cost_items(SizingBasis.AVERAGE, CostContext()) == []
 
 
 def test_cost_item_defaults_to_the_capex_fraction() -> None:
