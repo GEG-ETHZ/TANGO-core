@@ -151,12 +151,6 @@ class Workflow:
         except ValidationError as exc:
             raise ConfigError(f"Invalid config:\n{exc}") from exc
 
-        if self._economic is not None:
-            # Total project lifetime (s) — DoubletEconomicComponent needs
-            # this for its discount-rate/CRF term but has no sim_config
-            # access of its own (see its _total_project_years property).
-            self._economic._lifetime = self._sim_config.end  # noqa: SLF001
-
         components = _build_components(
             config["components"],
             self._common,

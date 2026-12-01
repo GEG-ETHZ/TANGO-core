@@ -88,7 +88,7 @@ The economic component today reads `surface.history.net_power_W` and `net_therma
 
 ### D5: The economic component gets its inputs as arguments
 
-`EconomicComponent.solve(components, lifetime)`, with the lifetime in seconds (SI, no suffix), called by `finalize()`; `Workflow` passes the lifetime to the orchestrator instead of setting it on the economic component. The private `_components` and `_lifetime` and their assignment from outside go away.
+`EconomicComponent.solve(components, lifetime)`, with the lifetime in seconds (SI, no suffix), called by `finalize()`. The orchestrator takes the lifetime from the `TimeStepping` it is built with (`end`, the same value as `SimConfig.end`), so `Workflow` no longer sets anything on the economic component. The private `_components` and `_lifetime` and their assignment from outside go away. `solve` raises `ValueError` for a lifetime that is not positive and finite.
 
 ### D6: Pin the formulas before moving them
 

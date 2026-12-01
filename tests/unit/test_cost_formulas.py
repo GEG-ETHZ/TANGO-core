@@ -23,7 +23,6 @@ import yaml
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.base import WellRole, WellSection
-from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.economic_constants import PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
 from tango_core.core.time_stepping import TimeHistory
 
@@ -37,11 +36,10 @@ _NET_THERMAL_W = 4.0e5
 
 
 def _economic(**overrides: Any) -> DoubletEconomicComponent:
-    """A green-field economic component with a 30-year lifetime and default coefficients."""
+    """A green-field economic component with default coefficients."""
     cfg = {"component_idx": -1, "project_maturity": "green_field", "discount_rate": 0.095, **overrides}
     economic = DoubletEconomicComponent.from_dict(cfg)
     assert isinstance(economic, DoubletEconomicComponent)
-    economic._lifetime = _LIFETIME_YEARS * YEAR_TO_SECOND  # noqa: SLF001
     return economic
 
 
@@ -235,9 +233,11 @@ def test_net_power() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_project_years_from_lifetime() -> None:
-    """The lifetime in seconds, converted to years for discounting."""
-    assert _economic()._total_project_years == pytest.approx(_LIFETIME_YEARS, rel=_REL)  # noqa: SLF001
+@pytest.mark.parametrize("lifetime", [0.0, -1.0, float("nan"), float("inf")])
+def test_solve_rejects_a_lifetime_that_cannot_be_discounted_over(lifetime: float) -> None:
+    """A zero, negative, or non-finite lifetime is an error, not a NaN LCOE."""
+    with pytest.raises(ValueError, match="lifetime"):
+        _economic().solve({}, lifetime)
 
 
 @pytest.mark.parametrize(
@@ -257,7 +257,7 @@ def test_levelized_cost_investment_cost_and_opex(
     economic = _economic(main_product=main_product)
     args = (_CAPEX_TOTAL_USD, _NET_POWER_W, _NET_THERMAL_W)
     computed = (
-        economic._compute_lcoe(*args),  # noqa: SLF001
+        economic._compute_lcoe(*args, _LIFETIME_YEARS),  # noqa: SLF001
         economic._compute_specific_investment_cost(*args),  # noqa: SLF001
         economic._compute_opex(*args),  # noqa: SLF001
     )
@@ -267,7 +267,7 @@ def test_levelized_cost_investment_cost_and_opex(
 @pytest.mark.parametrize(("capex_usd", "net_power_w"), [(0.0, _NET_POWER_W), (_CAPEX_TOTAL_USD, 0.0)])
 def test_levelized_cost_is_nan_without_capex_or_output(capex_usd: float, net_power_w: float) -> None:
     """No CAPEX or no main-product output gives NaN, not a meaningless number."""
-    assert math.isnan(_economic()._compute_lcoe(capex_usd, net_power_w, _NET_THERMAL_W))  # noqa: SLF001
+    assert math.isnan(_economic()._compute_lcoe(capex_usd, net_power_w, _NET_THERMAL_W, _LIFETIME_YEARS))  # noqa: SLF001
 
 
 # ---------------------------------------------------------------------------

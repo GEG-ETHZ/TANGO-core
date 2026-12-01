@@ -56,6 +56,7 @@ a bug):
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -89,6 +90,8 @@ from tango_core.core.state_methods import StateMethods
 from tango_core.core.time_stepping import time_weighted_mean
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from tango_core.core.component import FlowComponent
 
 # Default probability of success; not exposed as a tango config field
@@ -243,21 +246,23 @@ class DoubletEconomicComponent(EconomicComponent):
     state: EconomicState = Field(default_factory=EconomicState)
     """Final economic results, computed once after the last timestep."""
 
-    def solve(self) -> None:
-        """Compute CAPEX + LCOE from ``self._components`` (set by the orchestrator).
+    def solve(self, components: Mapping[str, FlowComponent], lifetime: float) -> None:
+        """Compute CAPEX and LCOE from the other components' results.
+
+        Args:
+            components: Every flow component in the run, keyed by YAML name.
+            lifetime: Project lifetime (s), where the run's time grid ends;
+                the discounting runs over it.
 
         Raises:
-            RuntimeError: If called without ``self._components`` having been
-                set first (i.e. called directly rather than via
-                ``SystemDirect.finalize()``).
+            ValueError: ``lifetime`` is not a positive finite number.
 
         """
-        components: dict[str, FlowComponent] | None = getattr(self, "_components", None)
-        if components is None:
-            raise RuntimeError(
-                "DoubletEconomicComponent.solve() requires self._components to be set "
-                "first — call via SystemDirect.finalize(), not directly.",
+        if not (math.isfinite(lifetime) and lifetime > 0.0):
+            raise ValueError(
+                f"The project lifetime must be a positive finite number of seconds, got {lifetime!r}.",
             )
+        project_years = lifetime / YEAR_TO_SECOND
         s = self.state
 
         wells = [
@@ -288,7 +293,7 @@ class DoubletEconomicComponent(EconomicComponent):
         s.CAPEX_total.update(capex_total)
         s.net_power_W.update(net_power_w)
         s.net_thermal_W.update(net_thermal_w)
-        s.LCOE.update(self._compute_lcoe(capex_total, net_power_w, net_thermal_w))
+        s.LCOE.update(self._compute_lcoe(capex_total, net_power_w, net_thermal_w, project_years))
         s.specific_investment_cost.update(
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),
         )
@@ -667,13 +672,17 @@ class DoubletEconomicComponent(EconomicComponent):
         power_w = surface_power_w - cooling_condensing_parasitic - production_pump_parasitic
         return power_w, thermal_w
 
-    def _compute_lcoe(self, capex_total: float, net_power_w: float, net_thermal_w: float) -> float:
+    def _compute_lcoe(
+        self,
+        capex_total: float,
+        net_power_w: float,
+        net_thermal_w: float,
+        project_years: float,
+    ) -> float:
         r"""``CAPEX*(CRF+F_OM) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``.
 
-        ``t`` (project lifetime, years) comes from the end of the run's time
-        grid, set on this component by ``Workflow.__init__``
-        (``_total_project_years``) since it has no ``sim_config`` access of
-        its own.
+        ``project_years`` is ``t`` in the capital recovery factor: the
+        project lifetime, where the run's time grid ends.
 
         Guards ``CAPEX <= 0`` and also ``main_power_w <= 0`` → NaN, since a
         negative net power (a real, observed case, ~53/500 designs in the
@@ -690,7 +699,7 @@ class DoubletEconomicComponent(EconomicComponent):
             return float("nan")
 
         d = self.discount_rate
-        t = self._total_project_years
+        t = project_years
         crf = d * (1.0 + d) ** t / ((1.0 + d) ** t - 1.0)
         f_om = self.opex_cost_fraction - (bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price) / capex_total
         return capex_total * (crf + f_om) / (main_power_w * W_TO_KW * self.capacity_factor * YEAR_TO_HOUR)
@@ -757,14 +766,3 @@ class DoubletEconomicComponent(EconomicComponent):
         _main_power_w, bi_power_w, bi_price = self._main_and_byproduct_power(net_power_w, net_thermal_w)
         f_om = self.opex_cost_fraction - (bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price) / capex_total
         return f_om * capex_total
-
-    @property
-    def _total_project_years(self) -> float:
-        """Total simulated project lifetime (years), for the discounting formulas.
-
-        Converted from ``_lifetime`` (s), which ``Workflow.__init__`` sets
-        from the end of the run's time grid, since this component itself
-        has no ``sim_config`` access.
-        """
-        lifetime: float = getattr(self, "_lifetime", float("nan"))
-        return lifetime / YEAR_TO_SECOND
