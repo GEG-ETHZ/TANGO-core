@@ -1,0 +1,15 @@
+# Environments and caches
+/.venv/
+__pycache__/
+/.pytest_cache/
+/.mypy_cache/
+/.ruff_cache/
+
+# Finder and editor clutter
+.DS_Store
+
+# Agent working notes, local only
+notes/
+TODO.md
+TODOs.md
+INSTRUCTIONS.md
