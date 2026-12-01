@@ -7,17 +7,21 @@ A local prototype of the process boundary proposed in TANGO-core PR #165 (OpenSp
 It depends on the TANGO-core prototype branch `exp/universal-connector-prototype`, checked
 out next to this folder as `tango-core-connector-prototype` (see `[tool.uv.sources]` in
 `pyproject.toml`). That branch adds `ExternalModelWrapper`, `ModelBackend` and the loop
-messages, and moves `RaftWrapper` onto them with unchanged results.
+messages, moves `RaftWrapper` onto them with unchanged results, and adds the prototype-only
+`raft.server_url` setting described below.
 
 ## What the prototype shows
 
-1. **A wrapper needs no change when its model moves to another process.** TANGO's own
+1. **RAFT behind a server gives the same results as RAFT in TANGO's process.** TANGO's RAFT
+   example, run with the real RAFT both ways, agrees in every value (table below).
+2. **A wrapper needs no change when its model moves to another process.** TANGO's own
    wrapper lifecycle tests (`tests/unit/test_model_wrapper_lifecycle.py` in TANGO-core) pass,
-   unchanged, with the stand-in wrapper's backend swapped for `HttpBackend`.
-2. **The HTTP path keeps the same contract as the in-process one.** TANGO's backend
+   unchanged, with RAFT's wrapper reaching RAFT (as `FakeRaftModel`) on a server over a real
+   socket, and with the stand-in wrapper's backend swapped for `HttpBackend`.
+3. **The HTTP path keeps the same contract as the in-process one.** TANGO's backend
    conformance tests (`tests/unit/test_model_backend_conformance.py`) pass, unchanged,
    against the stand-in loop behind the server.
-3. **The API is TANGO's message models.** Request and answer bodies are `LoopGeometry`,
+4. **The API is TANGO's message models.** Request and answer bodies are `LoopGeometry`,
    `LoopSettings`, `LoopTrialInputs` and `LoopTrialResult` inside a small envelope, so the
    OpenAPI document (`/openapi.json`, `/docs`) is generated from them, field docstrings
    included, and both sides validate with the same rules.
@@ -25,17 +29,79 @@ messages, and moves `RaftWrapper` onto them with unchanged results.
 A commit that never reaches the server, injected for a check, fails three of TANGO's own
 tests and four of the HTTP tests here, so those tests do exercise the wire.
 
+## RAFT in process and over HTTP
+
+TANGO's RAFT example (`templates/AGS_ORC_electric_raft.yml`), 3 simulated years with RAFT
+v0.2.1, run twice with `tango_core run --save-dir`: once with RAFT in TANGO's process, once
+with RAFT behind `tango-connector-serve-raft`. The two configs differ in one line,
+`raft.server_url`. Measured with `make demo` on 2026-12-01:
+
+| Run | Production temperature per year (K) | RAFT trials per year | LCOE (USD/kWh) | Wall time (s) |
+|---|---|---|---|---|
+| RAFT in process | 436.793, 402.376, 401.409 | 4, 4, 3 | 4.641918 | 287 |
+| RAFT over HTTP | 436.793, 402.376, 401.409 | 4, 4, 3 | 4.641918 | 285 |
+
+- `results.yml`, `smry.csv` and `econ.csv` agree exactly in every value, RAFT's step
+  statistics and well profile included. Left out of the comparison: wall-time fields, and the
+  `server_url` setting itself, which `results.yml` echoes.
+- The in-process run also matches the same run before step 5, which matched TANGO-core
+  `main`: only the new `server_url` key differs.
+- HTTP adds no measurable time: the server answered 11 trials, 11 diagnostics requests and
+  3 commits.
+
+## Running RAFT over HTTP
+
+A TANGO config reaches RAFT on a server with one more line in its `raft:` block:
+
+```yaml
+components:
+  grouped_subsurface:
+    variant: raft
+    raft:
+      template: templates/raft/config_example_AGS_coupled_single.yaml
+      server_url: http://127.0.0.1:8765   # prototype only
+```
+
+```sh
+# Serve RAFT; the server reads its own copy of the template, with its mesh.
+uv run tango-connector-serve-raft --template ../tango-core-connector-prototype/templates/raft/config_example_AGS_coupled_single.yaml
+
+# From TANGO-core's checkout, with this project's environment:
+../tango-connector-prototype/.venv/bin/tango_core run my_config.yml --save-dir results/
+```
+
+`make demo` does both runs of the comparison above and writes `demo/out/summary.md`.
+RAFT's own output files (VTKs, flow logs) stay on the server; `--save-dir` says so in a
+warning and saves the rest as usual.
+
+## What step 5 changed in TANGO-core
+
+On the prototype branch, not pushed:
+
+- **`raft_messages.py`:** RAFT's step statistics and well profile of a trial as one message,
+  `RaftTrialDiagnostics`. `RaftBackend.diagnostics()` returns it in process; over HTTP it
+  arrives as JSON and `RaftWrapper` validates it into the same message, so both record the
+  same values.
+- **`RaftWrapper.server_url`** (prototype only): with it set, the wrapper's backend is this
+  project's `HttpBackend`, imported only then. TANGO-core gains no HTTP code; without the
+  package installed, the setting is a `ConfigError` when the workflow is built.
+- **`results_export.keep_external_outputs`:** skips a RAFT that runs on a server, with a warning.
+
 ## Layout
 
 | File | What it holds |
 |---|---|
 | `src/tango_connector/wire.py` | The envelope: contract and version, session, trial id, status, error body |
-| `src/tango_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP |
+| `src/tango_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)` |
 | `src/tango_connector/sessions.py` | The server's sessions and the lifecycle rules it enforces; no HTTP |
 | `src/tango_connector/server.py` | `create_app(model_factory, model_name)`: serves any in-process `ModelBackend` of the loop |
+| `src/tango_connector/serve_raft.py` | `tango-connector-serve-raft`: serves RAFT |
 | `src/tango_connector/errors.py` | Errors across the boundary, in both directions |
+| `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
+| `demo/compare_results.py` | Compares two result sets value by value, wall time skipped |
+| `tests/test_http_raft.py` | RAFT's wrapper over real HTTP: TANGO's lifecycle tests and a whole workflow |
 | `tests/test_http_conformance.py` | TANGO's conformance tests, run over HTTP |
-| `tests/test_http_lifecycle.py` | TANGO's lifecycle tests, run over HTTP |
+| `tests/test_http_lifecycle.py` | TANGO's lifecycle tests with the stand-in, run over HTTP |
 | `tests/test_http_protocol.py` | What only a process boundary needs: sessions, trial ids, errors, lost answers |
 
 ## The REST API
@@ -48,6 +114,7 @@ tests and four of the HTTP tests here, so those tests do exercise the wire.
 | `commit()` | `POST /v1/sessions/{session_id}/commit` naming that trial id |
 | (boundary only) `status()` | `GET /v1/sessions/{session_id}/status`: resolves a commit whose answer was lost |
 | (boundary only) `close()` | `DELETE /v1/sessions/{session_id}`: releases the model and its run directory; an unknown session changes nothing |
+| (model-specific) `diagnostics()` | `GET /v1/sessions/{session_id}/diagnostics`: the model's own report on the pending trial (RAFT: `RaftTrialDiagnostics`) |
 
 The server enforces the lifecycle a wrapper follows in process: a trial must start at the
 committed time, trial ids must increase, and only the pending trial can be committed.
@@ -65,8 +132,9 @@ resolve. An unexpected failure answers with its type only; the details go to the
 ## Running the checks
 
 ```sh
-make setup   # uv sync
-make check   # format check, lint, mypy strict, tests
+make setup   # uv sync; RAFT comes from the private GEG-ETHZ/RAFT repository
+make check   # format check, lint, mypy strict, tests (RAFT runs as FakeRaftModel)
+make demo    # real RAFT, about 5 minutes
 ```
 
 ## Questions for review
@@ -76,8 +144,9 @@ Points where the prototype had to choose something PR #165 leaves open:
 1. **Boundary failures are not TANGO errors.** `ExternalExecutionError` and
    `ExternalProtocolError` derive from `RuntimeError`, so an optimizer never counts an
    unreachable server as an infeasible design. Is that the behaviour we want?
-2. **Output files stay on the server.** `start` refuses a local `output_dir` with
-   `ConfigError`. Should the server offer the model's files for download instead?
+2. **Output files stay on the server.** `start` refuses a local `output_dir`, and
+   `--save-dir` leaves RAFT's VTKs and flow logs on the server with a warning. Should the
+   server offer them for download instead?
 3. **Error kinds.** Is `configuration` / `convergence` / `physics` enough, or should
    `SaturationError` and `WellPressureCollapseError` keep their own kinds?
 4. **One request at a time.** One lock serialises the server, so `status` waits for a
@@ -87,8 +156,15 @@ Points where the prototype had to choose something PR #165 leaves open:
 6. **The contract's name.** `subsurface-loop`, version `1`, names the physics rather than
    the model, which fits either answer to open question 3 of the design (one wrapper per
    contract or per model).
+7. **Model diagnostics.** RAFT's statistics and well profile cross the wire through one
+   model-specific endpoint whose JSON the model's wrapper validates. Should diagnostics be
+   part of each contract instead, or optional?
+8. **Choosing the backend.** `raft.server_url` is one setting on RAFT's block that makes
+   TANGO import this package. Should the choice be a setting per component, a plugin entry
+   point, or something else?
 
 ## Not in this prototype
 
-RAFT behind the server (next step), timeouts and retries chosen per model, authentication,
-and running the server as its own process.
+Authentication and encryption (the server listens on the local machine only), timeouts
+and retries chosen per model (`connect` waits up to an hour per answer), several TANGO
+runs sharing one server, and a model in another language.

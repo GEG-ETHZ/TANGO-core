@@ -1,10 +1,10 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup fmt lint typecheck test check
+.PHONY: help setup fmt lint typecheck test check demo
 
 help: ## List the targets
 	@grep -E '^[a-z]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
 
-setup: ## Install the environment, with TANGO-core from the sibling checkout
+setup: ## Install the environment: TANGO-core from the sibling checkout, RAFT (needs GitHub access)
 	uv sync
 
 fmt: ## Check the formatting
@@ -20,3 +20,6 @@ test: ## Run the tests, TANGO-core's own conformance and lifecycle tests include
 	uv run pytest
 
 check: fmt lint typecheck test ## Format check, lint, type check, tests
+
+demo: ## Run TANGO's RAFT example in process and over HTTP, and compare (real RAFT, ~5 min)
+	uv run python demo/run_raft_demo.py --years 3
