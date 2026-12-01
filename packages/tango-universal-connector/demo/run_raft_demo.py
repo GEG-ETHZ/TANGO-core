@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import socket
 import subprocess
 import sys
 import time
@@ -119,8 +120,14 @@ def run_timed(command: Sequence[str], log_path: Path, cwd: Path) -> float:
     return time.monotonic() - begun
 
 
+def port_in_use(port: int) -> bool:
+    """Return whether something already listens on ``port`` of the local machine."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        return probe.connect_ex((LOCALHOST, port)) == 0
+
+
 def wait_until_listening(server: subprocess.Popen[bytes], url: str, log_path: Path) -> None:
-    """Wait until ``server`` answers at ``url``.
+    """Wait until ``server`` answers at ``url``, and check that it is still the one answering.
 
     Raises:
         RuntimeError: The server stopped, or did not listen within ``SERVER_START_SECONDS``.
@@ -134,13 +141,22 @@ def wait_until_listening(server: subprocess.Popen[bytes], url: str, log_path: Pa
         except httpx.TransportError:
             time.sleep(POLL_SECONDS)
             continue
+        if server.poll() is not None:
+            raise RuntimeError(f"The RAFT server stopped with code {server.returncode}; see {log_path}.")
         return
     raise RuntimeError(f"The RAFT server did not listen within {SERVER_START_SECONDS} s; see {log_path}.")
 
 
 @contextmanager
 def serving_raft(port: int, log_path: Path) -> Iterator[str]:
-    """Serve RAFT on ``port`` while the context is open, with its output in ``log_path``; yield its URL."""
+    """Serve RAFT on ``port`` while the context is open, with its output in ``log_path``; yield its URL.
+
+    Raises:
+        RuntimeError: Something already listens on ``port``, such as a server left from an earlier
+            run; the over-HTTP run would otherwise talk to it instead of the server started here.
+    """
+    if port_in_use(port):
+        raise RuntimeError(f"Port {port} is already in use; stop what listens there, or pass another --port.")
     command = [
         str(VENV_BIN / "tango-connector-serve-raft"),
         "--template",
