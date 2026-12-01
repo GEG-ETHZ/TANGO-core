@@ -9,7 +9,7 @@
 ## 2. Interface
 
 - [x] 2.0 Add the abstract `net_output(basis)` to the surface base class and implement it in every surface (D3a); the economic component reads net output only through it. Verify the "surface without the method" scenario and the goldens.
-- [ ] 2.1 Add `CostItem` (with `om_basis: OmBasis` and `fixed_om_usd_per_year`, D10), `OmBasis`, `CostCategory`, `SizingBasis` and `DrillingQuantity` in `core/`, and `FlowComponent.cost_items` raising `NotImplementedError`. Verify with unit tests, including the registry test that every flow type implements it (expected to fail until task 3 is done; mark it `xfail` with a reason and remove the mark in 3.4).
+- [x] 2.1 Add `CostItem` (with `om_basis: OmBasis` and `fixed_om_usd_per_year`, D10), `OmBasis`, `CostCategory`, `SizingBasis` and `DrillingQuantity` in `core/`, and `FlowComponent.cost_items` raising `NotImplementedError`. Verify with unit tests, including the registry test that every flow type implements it (expected to fail until task 3 is done; mark it `xfail` with a reason and remove the mark in 3.4).
 - [ ] 2.2 Change `EconomicComponent.solve` to take the components and the lifetime in seconds (D5); `Workflow` passes the lifetime to the orchestrator, and `finalize()` passes both. Remove `_components` and `_lifetime`. Verify `just check` and the template goldens.
 
 ## 3. Move each formula into its owner

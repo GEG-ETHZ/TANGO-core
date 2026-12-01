@@ -43,18 +43,22 @@ See `proposal.md` for the motivation. The current state that shapes the approach
 
 ### D1: One method, `cost_items(basis, context)`, on every flow component
 
-`FlowComponent.cost_items(basis: SizingBasis, context: CostContext) -> list[CostItem]`. `context` holds the cross-component inputs a cost needs (D12). The base raises `NotImplementedError`. A component with no costs (reservoirs) returns `[]`.
+`FlowComponent.cost_items(basis: SizingBasis, context: CostContext) -> list[CostItem]`. `context` (`CostContext`, a frozen dataclass) holds the cross-component inputs a cost needs; it has no fields until D12 adds the loop friction. The base raises `NotImplementedError`. A component with no costs (reservoirs) returns `[]`.
 
 `CostItem` is a frozen dataclass:
 
 | Field | Meaning |
 |---|---|
 | `name` | e.g. `"turbine:T1"`, unique within the component; the economic component qualifies it with the component's label (today its YAML key) |
-| `category` | `CostCategory`: `DRILLING`, `SURFACE_PLANT`, `SURFACE_PIPE`, ... (maps to today's `EconomicState` CAPEX fields) |
+| `category` | `CostCategory`: which `EconomicState` CAPEX field the item counts toward (below) |
 | `capex_usd` | installed capital cost |
 | `om_basis` | `OmBasis` (`StrEnum`, D10): `CAPEX_FRACTION` (default, every item today), O&M is the project fraction of `capex_usd`; `FIXED`, O&M is `fixed_om_usd_per_year` |
 | `fixed_om_usd_per_year` | the item's own fixed O&M; used only with `OmBasis.FIXED`, and must be 0 otherwise (checked at construction) |
 | `parasitic_power_W` | electric power the item draws (cooling fans, production pumps), subtracted from net power |
+
+A name must be non-empty and every number finite; `CostItem` raises `ValueError` otherwise, so a NaN shows up at the item that produced it rather than as a NaN LCOE.
+
+`CostCategory` has one member per `EconomicState` total a component can count toward: `DRILLING` (`CAPEX_well`, e.g. a downhole pump), `SURFACE_PIPE` (`CAPEX_surface_pipes`), and `SURFACE_PLANT` (`CAPEX_surface_plant`). Permitting and exploration stay with the economic component (D3).
 
 Costs are computed after the run from the component's own history, so `cost_items` is a read-only method, not part of the solve. It is not stored in `state`.
 

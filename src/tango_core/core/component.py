@@ -109,7 +109,7 @@ from __future__ import annotations
 import copy
 import math
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
@@ -117,6 +117,9 @@ from tango_core.core.errors import ConfigError
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream, StreamHistory
 from tango_core.core.time_stepping import TimeHistory, TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 
 class Component(BaseModel, ABC, StateMethods):
@@ -370,6 +373,30 @@ class FlowComponent(Component):
             overwrites them.
 
         """
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report this component's equipment costs, sized on ``basis`` over its own steps.
+
+        Called once, after the run, by the economic component; it reads the
+        component's results and changes nothing. A component with no
+        equipment cost (a reservoir) returns an empty list.
+
+        Args:
+            basis: Which part of the run sizes the equipment.
+            context: Inputs that come from the rest of the circuit.
+
+        Returns:
+            One item per piece of equipment, with names unique within this component.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning an empty list, so that a new
+                kind of component is never costed at 0 by omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement cost_items(), so it cannot be costed. Return an empty list "
+            "if it has no equipment cost.",
+        )
 
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
         """Add ``(outlet, outlet_history)`` to ``StateMethods``'s default ``(state, history)`` pair."""

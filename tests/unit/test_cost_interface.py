@@ -5,9 +5,14 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
+from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.components.surface.base import SurfaceComponent
+from tango_core.core.component import FlowComponent
+from tango_core.core.costs import CostCategory, CostContext, CostItem, OmBasis, SizingBasis
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 
@@ -27,3 +32,88 @@ def test_surface_without_net_output_cannot_be_built() -> None:
     """A surface class that does not implement ``net_output`` fails when built, not at the end of the run."""
     with pytest.raises(TypeError, match="net_output"):
         _SurfaceWithoutNetOutput.model_construct()
+
+
+class _FlowWithoutCostItems(FlowComponent):
+    """A flow component that does not say what it costs."""
+
+    def init(self) -> None:
+        """Nothing to set up."""
+
+    def solve(self, inlet: Stream, step: TimeStep) -> Stream:  # noqa: ARG002
+        """Pass the stream through."""
+        return inlet
+
+
+def test_flow_component_without_cost_items_raises_naming_the_class() -> None:
+    """The base raises instead of costing an unimplemented component at 0."""
+    component = _FlowWithoutCostItems.model_construct()
+    with pytest.raises(NotImplementedError, match="_FlowWithoutCostItems"):
+        component.cost_items(SizingBasis.AVERAGE, CostContext())
+
+
+_FLOW_TYPES = sorted(
+    {cls for cls in COMPONENT_REGISTRY.values() if issubclass(cls, FlowComponent)},
+    key=lambda cls: cls.__name__,
+)
+
+
+@pytest.mark.xfail(strict=True, reason="The cost formulas move into the components in tasks 3.1-3.3.")
+@pytest.mark.parametrize("cls", _FLOW_TYPES, ids=lambda cls: cls.__name__)
+def test_every_registered_flow_type_implements_cost_items(cls: type[FlowComponent]) -> None:
+    """Every flow type in the registry, grouped and external-model ones included, implements ``cost_items``."""
+    assert cls.cost_items is not FlowComponent.cost_items, f"{cls.__name__} does not implement cost_items()"
+
+
+def test_cost_item_defaults_to_the_capex_fraction() -> None:
+    """An item with no O&M basis given takes the project's fraction of its CAPEX, with no fixed O&M."""
+    item = CostItem(name="turbine:T1", category=CostCategory.SURFACE_PLANT, capex_usd=1.0e6)
+    assert item.om_basis is OmBasis.CAPEX_FRACTION
+    assert item.fixed_om_usd_per_year == 0.0
+    assert item.parasitic_power_W == 0.0
+
+
+def test_cost_item_with_both_om_bases_is_rejected() -> None:
+    """A fixed O&M on a ``CAPEX_FRACTION`` item would be ignored or double counted, so it is an error."""
+    with pytest.raises(ValueError, match="CAPEX_FRACTION"):
+        CostItem(
+            name="plant",
+            category=CostCategory.SURFACE_PLANT,
+            capex_usd=1.0e6,
+            fixed_om_usd_per_year=5.0e4,
+        )
+
+
+@pytest.mark.parametrize("fixed_om", [0.0, 5.0e4])
+def test_fixed_item_takes_its_own_om(fixed_om: float) -> None:
+    """A ``FIXED`` item carries its own O&M; 0 means none."""
+    item = CostItem(
+        name="plant",
+        category=CostCategory.SURFACE_PLANT,
+        capex_usd=1.0e6,
+        om_basis=OmBasis.FIXED,
+        fixed_om_usd_per_year=fixed_om,
+    )
+    assert item.fixed_om_usd_per_year == fixed_om
+
+
+@pytest.mark.parametrize("field_name", ["capex_usd", "fixed_om_usd_per_year", "parasitic_power_W"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_cost_item_rejects_non_finite_numbers(field_name: str, value: float) -> None:
+    """A NaN or infinite figure is an error at the item, not a NaN LCOE at the end."""
+    kwargs: dict[str, object] = {"capex_usd": 1.0, "om_basis": OmBasis.FIXED, field_name: value}
+    with pytest.raises(ValueError, match=field_name):
+        CostItem(name="item", category=CostCategory.SURFACE_PLANT, **kwargs)  # type: ignore[arg-type]
+
+
+def test_cost_item_needs_a_name() -> None:
+    """An unnamed item could not be told apart in the economic component's report."""
+    with pytest.raises(ValueError, match="name"):
+        CostItem(name="", category=CostCategory.SURFACE_PLANT, capex_usd=1.0)
+
+
+def test_cost_item_is_frozen() -> None:
+    """A reported item cannot be changed after the component returns it."""
+    item = CostItem(name="item", category=CostCategory.SURFACE_PLANT, capex_usd=1.0)
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        item.capex_usd = 2.0  # type: ignore[misc]
