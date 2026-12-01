@@ -18,6 +18,7 @@ import yaml
 from pydantic import ValidationError
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
+from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.base import WellRole, WellSection
 from tango_core.components.well.numerical import NumericalWell
 from tango_core.core.constants import YEAR_TO_SECOND
@@ -266,6 +267,7 @@ def test_economic_net_power_is_time_weighted() -> None:
         common=SimpleNamespace(surface_temperature=290.0),
         approach_temperature=5.0,
     )
+    surface.net_output = lambda basis: GraphSurface.net_output(surface, basis)  # type: ignore[arg-type]
     pump = WellSection(WellRole.PRODUCTION, 1000.0, 0.2, (4.0, 0.0), tuple(durations))
     power_w, thermal_w = economic._read_net_power(surface, {}, [pump])  # type: ignore[arg-type]  # noqa: SLF001
     assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - 4.0 / 100.0)

@@ -76,7 +76,7 @@ Permitting, exploration, the drilling price model (D2), CRF, the O&M fraction, t
 
 ### D3a: Surfaces report their net output through an abstract method
 
-The economic component today reads `surface.history.net_power_W` and `net_thermal_W` by duck typing, so a surface without those fields (RevORC, an external plant) fails at the end of the run. The surface base class gains an abstract `net_output(basis: SizingBasis) -> NetOutput`, a frozen dataclass with `electric_W` and `thermal_W`, both net of the surface's own loads. `GraphSurface` implements it from its accumulators (D13). Parasitic power from other components' cost items is still subtracted by the economic component (D3).
+The economic component today reads `surface.history.net_power_W` and `net_thermal_W` by duck typing, so a surface without those fields (RevORC, an external plant) fails at the end of the run. The surface base class gains an abstract `net_output(basis: SizingBasis) -> NetOutput`, a frozen dataclass with `electric_W` and `thermal_W`. Electric power is net of the loads the plant's own solve models (for a TESPy plant, every `role: net_electric` node). Loads reported as cost items' `parasitic_power_W` (cooling fans, downhole pumps) are subtracted by the economic component (D3), not here. `GraphSurface` implements it from its recorded history, and from its accumulators after D13.
 
 ### D4: Sizing basis is passed in, average only
 

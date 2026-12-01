@@ -21,6 +21,7 @@ import pytest
 import yaml
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
+from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.base import WellRole, WellSection
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.economic_constants import PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
@@ -83,8 +84,12 @@ _NODE_DETAIL: dict[str, dict[str, float]] = {
 
 
 def _surface() -> SimpleNamespace:
-    """The attributes of a ``GraphSurface`` that the economic model reads, with fixed values."""
-    return SimpleNamespace(
+    """The attributes of a ``GraphSurface`` that the economic model reads, with fixed values.
+
+    ``net_output`` is ``GraphSurface``'s own, bound to this stand-in, so the
+    pinned net power covers it too.
+    """
+    surface = SimpleNamespace(
         well_spacing=1000.0,
         pipe_diameter=0.3,
         power_plant={"nodes": _NODES},
@@ -97,6 +102,8 @@ def _surface() -> SimpleNamespace:
         ),
         time_history=TimeHistory(t_start=[0.0, 1.0], dt=list(_DURATIONS)),
     )
+    surface.net_output = lambda basis: GraphSurface.net_output(surface, basis)  # type: ignore[arg-type]
+    return surface
 
 
 # ---------------------------------------------------------------------------

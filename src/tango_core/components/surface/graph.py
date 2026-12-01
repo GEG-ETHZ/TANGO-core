@@ -76,7 +76,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
-from tango_core.components.surface.base import SurfaceComponent
+from tango_core.components.surface.base import NetOutput, SurfaceComponent
 from tango_core.core.constants import (
     BAR_TO_PA,
     C_TO_K_OFFSET,
@@ -85,6 +85,7 @@ from tango_core.core.constants import (
     KJ_PER_KG_TO_J_PER_KG,
     PA_TO_BAR,
 )
+from tango_core.core.costs import SizingBasis
 from tango_core.core.errors import (
     ConfigError,
     CoolingLimitError,
@@ -107,7 +108,7 @@ from tango_core.core.locked_state import LockedState
 from tango_core.core.policies import ComponentRole
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
-from tango_core.core.time_stepping import TimeStep
+from tango_core.core.time_stepping import TimeStep, time_weighted_mean
 
 if TYPE_CHECKING:
     from tespy.connections import Connection
@@ -515,6 +516,29 @@ class GraphSurface(SurfaceComponent):
     # ------------------------------------------------------------------
     # Lifecycle: build TESPy network
     # ------------------------------------------------------------------
+
+    def net_output(self, basis: SizingBasis) -> NetOutput:
+        """Net electric and thermal power from the recorded ``net_power_W`` and ``net_thermal_W``.
+
+        Both are already net of every ``role: net_electric`` node (turbines
+        positive, pumps negative). For ``SizingBasis.AVERAGE`` each is the
+        mean over this surface's recorded steps, weighted by step length. A
+        surface that recorded no steps (``save_interval: None``) reports 0.
+        """
+        match basis:
+            case SizingBasis.AVERAGE:
+                durations = self.time_history.dt
+                electric_w = (
+                    time_weighted_mean(self.history.net_power_W, durations)
+                    if self.history.net_power_W
+                    else 0.0
+                )
+                thermal_w = (
+                    time_weighted_mean(self.history.net_thermal_W, durations)
+                    if self.history.net_thermal_W
+                    else 0.0
+                )
+        return NetOutput(electric_W=electric_w, thermal_W=thermal_w)
 
     def init(self) -> None:
         """Build the TESPy network(s) from ``power_plant.nodes``/``edges``.

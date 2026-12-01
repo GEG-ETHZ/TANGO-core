@@ -65,6 +65,7 @@ from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.surface.base import SurfaceComponent
 from tango_core.components.well.base import HasWellSections, WellRole, WellSection
 from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
+from tango_core.core.costs import SizingBasis
 from tango_core.core.economic_constants import (
     BEC_MARKUP,
     EXPLORATION_BASE_COST_USD,
@@ -636,8 +637,8 @@ class DoubletEconomicComponent(EconomicComponent):
         Net electric power is ``turbine + surface_pump -
         (cooling_parasitic + condensing_parasitic) -
         production_downhole_pump``. The first term is already correctly
-        netted in ``GraphSurface.history.net_power_W`` (a per-timestep sum
-        of signed node contributions — turbines positive, surface pumps
+        netted in the surface's ``net_output`` (for ``GraphSurface``, the
+        mean of ``history.net_power_W``, a per-timestep sum of signed node contributions — turbines positive, surface pumps
         negative — see that class's docstring); mean-of-sum equals
         sum-of-means since the mean is linear, so averaging that series is
         exactly equivalent to separately averaging then summing the
@@ -650,12 +651,9 @@ class DoubletEconomicComponent(EconomicComponent):
         """
         if surface is None:
             return 0.0, 0.0
-        history = getattr(surface, "history", None)
-        net_power_history: list[float] = getattr(history, "net_power_W", [])
-        net_thermal_history: list[float] = getattr(history, "net_thermal_W", [])
-        durations = surface.time_history.dt
-        surface_power_w = time_weighted_mean(net_power_history, durations) if net_power_history else 0.0
-        thermal_w = time_weighted_mean(net_thermal_history, durations) if net_thermal_history else 0.0
+        output = surface.net_output(SizingBasis.AVERAGE)
+        surface_power_w = output.electric_W
+        thermal_w = output.thermal_W
 
         power_plant: dict[str, Any] = getattr(surface, "power_plant", {})
         node_cfgs: dict[str, dict[str, Any]] = power_plant.get("nodes", {})
