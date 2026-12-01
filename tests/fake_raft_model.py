@@ -108,8 +108,9 @@ class FakeRaftModel:
         t_end: float,
         bcs: dict[str, dict[str, float]],
     ) -> dict[str, dict[str, Any]]:
-        """Return the stand-in outlet; a trial must start from the accepted state."""
+        """Return the stand-in outlet; a trial must start from the accepted state, and a failed one leaves none pending."""
         assert t_start == self.accepted_time, "a trial must start from the accepted state"
+        self.pending_time = None
         if FakeRaftModel.fail:
             raise FakeTimestepError("forced")
         self.solves.append((t_start, t_end))
@@ -150,8 +151,9 @@ class FakeRaftModel:
         }
 
     def get_fresh(self) -> None:
-        """Accept the pending trial."""
-        assert self.pending_time is not None, "nothing to accept"
+        """Accept the pending trial; without one, raise ``RuntimeError`` as RAFT does."""
+        if self.pending_time is None:
+            raise RuntimeError("No trial state to accept: call solve before each get_fresh.")
         self.accepted_time = self.pending_time
         self.accepted_times.append(self.accepted_time)
         self.pending_time = None
