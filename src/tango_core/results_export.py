@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import csv
 import dataclasses
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,8 @@ from tango_core.components.well.grouped_subsurface import (
     RaftGroupedSubsurface,
 )
 from tango_core.workflows.workflow import Workflow
+
+logger = logging.getLogger(__name__)
 
 _TIME_DECIMALS: int = 6
 """Decimal places (of a second) to which step end times are rounded before
@@ -137,6 +140,16 @@ def keep_external_outputs(wf: Workflow, save_dir: Path, stem: str) -> list[Path]
     ]
     directories = []
     for name, component in rafts:
+        if component.raft.server_url is not None:
+            # Prototype only: RAFT on a server keeps its files there (see RaftWrapper.server_url).
+            logger.warning(
+                "%s: RAFT runs on the server at %s and keeps its own output files there; none are "
+                "saved in %s.",
+                name,
+                component.raft.server_url,
+                save_dir,
+            )
+            continue
         directory = save_dir / (f"{stem}.raft" if len(rafts) == 1 else f"{stem}.{name}.raft")
         component.raft.set_output_dir(directory)
         directories.append(directory)

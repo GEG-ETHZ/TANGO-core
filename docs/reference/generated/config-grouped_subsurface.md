@@ -54,3 +54,4 @@ Nested blocks:
 |---|---|---|---|
 | `template` | `str` | required | Path to the RAFT config template (absolute, or relative to the working directory). Its `mesh.file` is resolved relative to the template's own directory; a mesh stored with DVC needs `dvc pull` first. |
 | `verbosity` | `Literal['quiet', 'lite', 'full']` | `'quiet'` | RAFT's own console output. |
+| `server_url` | `str \| None` | `None` | Prototype only: reach RAFT on a server of the TANGO connector prototype at this URL, instead of in this process. The server runs RAFT from its own copy of `template` and keeps RAFT's output files; `verbosity` is then the server's. |

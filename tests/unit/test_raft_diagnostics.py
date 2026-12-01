@@ -10,13 +10,16 @@ either way.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
-from external_model_examples import ONE_YEAR, example_geometry, example_trial_inputs
+import pytest
+from external_model_examples import ONE_YEAR, example_common, example_geometry, example_trial_inputs
 from fake_raft_model import FakeRaftModel
 
+from tango_core.core.errors import ConfigError
 from tango_core.external.raft_messages import RaftTrialDiagnostics
-from tango_core.external.raft_wrapper import RaftBackend
+from tango_core.external.raft_wrapper import RaftBackend, RaftWrapper
 
 
 def started_raft(template: Path, run_dir: Path) -> RaftBackend:
@@ -68,3 +71,17 @@ def test_diagnostics_arrive_unchanged_through_json(
     diagnostics = backend.diagnostics()
 
     assert RaftTrialDiagnostics.model_validate_json(diagnostics.model_dump_json()) == diagnostics
+
+
+def test_a_server_url_without_the_connector_package_is_a_config_error(
+    fake_raft: type[FakeRaftModel],
+    raft_template: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``raft.server_url`` needs the connector package; without it the workflow is refused when built."""
+    monkeypatch.setitem(sys.modules, "tango_connector", None)
+    wrapper = RaftWrapper(template=str(raft_template), server_url="http://127.0.0.1:8765")
+
+    with pytest.raises(ConfigError, match="tango-connector"):
+        wrapper.prepare(example_common(), example_geometry())
+    assert fake_raft.instances == []

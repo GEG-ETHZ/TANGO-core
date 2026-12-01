@@ -432,6 +432,7 @@ module = [
     "sklearn.*",
     "plotly.*",
     "geg_raft.*",  # optional `raft` group; absent in a plain `uv sync`
+    "tango_connector.*",  # prototype only (raft.server_url); a separate package
 ]
 ignore_missing_imports = true
 

@@ -83,6 +83,10 @@ well (``RaftModel.well_profiles()``): pressure, temperature and enthalpy at
 each node, and mass flow, Reynolds number and well-to-rock heat transfer
 coefficient for each element. The backend reports the statistics and the
 profile as one ``RaftTrialDiagnostics`` message (``raft_messages``).
+
+Prototype only: with ``server_url`` set, the wrapper reaches RAFT on a
+server of the TANGO connector prototype (package ``tango-connector``)
+instead of in this process. Its checks, conversions and records stay here.
 """
 
 from __future__ import annotations
@@ -92,7 +96,7 @@ import functools
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, Protocol
 
 import yaml
 from CoolProp import CoolProp as CP
@@ -116,7 +120,7 @@ from tango_core.external.loop_messages import (
     loop_mass_rate_mismatches,
     loop_site_mismatches,
 )
-from tango_core.external.model_wrapper import ExternalModelWrapper, TrialMode
+from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend, TrialMode
 from tango_core.external.raft_messages import RaftTrialDiagnostics, RaftTrialStats, RaftWellProfile
 
 RAFT_FLUID_TYPES: dict[str, str] = {"H2O": "Water"}
@@ -169,6 +173,23 @@ def _raft_model_class() -> Any:
             "run `just setup-raft` (or `uv sync --group raft`).",
         ) from exc
     return RaftModel
+
+
+def _connector_backend(server_url: str) -> RaftModelBackend:
+    """Return the TANGO connector prototype's backend to the RAFT server at ``server_url``.
+
+    Raises:
+        ConfigError: The connector prototype is not installed.
+    """
+    try:
+        from tango_connector.client import connect  # noqa: PLC0415 -- prototype only, outside TANGO-core
+    except ImportError as exc:
+        raise ConfigError(
+            f"raft.server_url {server_url!r} needs the tango-connector prototype package, which is not "
+            f"installed here ({exc}).",
+        ) from exc
+    backend: RaftModelBackend = connect(server_url)
+    return backend
 
 
 def _raft_timestep_error() -> type[Exception]:
@@ -320,8 +341,16 @@ class RaftLoopResult:
     """Outlet specific enthalpy (J/kg), from (``P_outlet``, ``T_outlet``) with tango's fluid properties."""
 
 
+class RaftModelBackend(ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult], Protocol):
+    """What ``RaftWrapper`` needs from a backend: the loop's four operations, and RAFT's diagnostics."""
+
+    def diagnostics(self) -> object:
+        """Return RAFT's diagnostics of the last successful trial: a ``RaftTrialDiagnostics``, or it as JSON."""
+        ...
+
+
 class RaftBackend:
-    """Reaches RAFT in process with the subsurface loop's messages; implements ``ModelBackend``."""
+    """Reaches RAFT in process with the subsurface loop's messages; implements ``RaftModelBackend``."""
 
     def __init__(self, template: str, verbosity: Literal["quiet", "lite", "full"] = "quiet") -> None:
         """Hold the RAFT template's path and RAFT's console verbosity; nothing is read until ``describe``."""
@@ -555,11 +584,15 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
     directory; a mesh stored with DVC needs ``dvc pull`` first."""
     verbosity: Literal["quiet", "lite", "full"] = Field(default="quiet", frozen=True)
     """RAFT's own console output."""
+    server_url: str | None = Field(default=None, frozen=True)
+    """Prototype only: reach RAFT on a server of the TANGO connector prototype at this URL, instead
+    of in this process. The server runs RAFT from its own copy of ``template`` and keeps RAFT's
+    output files; ``verbosity`` is then the server's."""
     state: RaftWrapperState = Field(default_factory=RaftWrapperState)
     history: RaftWrapperHistory = Field(default_factory=RaftWrapperHistory)
 
-    # The backend that reaches RAFT; built from template and verbosity on first use.
-    _raft: RaftBackend | None = PrivateAttr(default=None)
+    # The backend that reaches RAFT; built on first use, in process or for server_url.
+    _raft: RaftModelBackend | None = PrivateAttr(default=None)
     # The profile along the well of the last successful trial, recorded when it is accepted.
     _pending_profile: RaftWellProfile | None = PrivateAttr(default=None)
 
@@ -622,10 +655,13 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
     # Hooks of the base class
     # ------------------------------------------------------------------
 
-    def _backend(self) -> RaftBackend:
-        """Return the RAFT backend, built from ``template`` and ``verbosity`` on first use."""
+    def _backend(self) -> RaftModelBackend:
+        """Return the backend that reaches RAFT, built on first use: in process, or on ``server_url``."""
         if self._raft is None:
-            self._raft = RaftBackend(self.template, self.verbosity)
+            if self.server_url is None:
+                self._raft = RaftBackend(self.template, self.verbosity)
+            else:
+                self._raft = _connector_backend(self.server_url)
         return self._raft
 
     def _check_settings(self, common: Common, setup: LoopGeometry, settings: LoopSettings) -> None:
