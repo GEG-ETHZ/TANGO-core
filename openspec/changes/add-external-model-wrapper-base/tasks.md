@@ -6,14 +6,17 @@
 
 ## 2. Tests first
 
-- [ ] 2.1 Add a stand-in model with state across steps, and its wrapper, in `tests/`.
-- [ ] 2.2 Write the lifecycle tests of `design.md` D9, run against `RaftWrapper` on `FakeRaftModel` and against the stand-in. All pass against today's `RaftWrapper` except the failed-trial case.
+- [ ] 2.1 Add a stand-in backend whose model has state across steps, and a minimal wrapper on it, in `tests/`.
+- [ ] 2.2 Write the backend conformance tests of `design.md` D9, run against the stand-in backend.
+- [ ] 2.3 Write the wrapper lifecycle tests of D9, run against `RaftWrapper` on `FakeRaftModel` and against the stand-in wrapper. All pass against today's `RaftWrapper` except the failed-trial case.
 
-## 3. Base class
+## 3. Base class, backend interface and messages
 
-- [ ] 3.1 Add the base class and the trial mode in `src/tango_core/external/`.
-- [ ] 3.2 Move `RaftWrapper` onto it; `RaftGroupedSubsurface` passes `RaftLoopInputs`.
-- [ ] 3.3 Have `results_export.py` find wrappers through the base class.
+- [ ] 3.1 Add the base class, the trial mode and `ModelBackend` in `src/tango_core/external/`.
+- [ ] 3.2 Add the subsurface loop's four messages as frozen pydantic models, with their tests (D9).
+- [ ] 3.3 Add the RAFT backend to `raft_wrapper.py`, and run the conformance tests against it on `FakeRaftModel`.
+- [ ] 3.4 Move `RaftWrapper` onto the base class and the RAFT backend, keeping its public signatures.
+- [ ] 3.5 Have `results_export.py` find wrappers through the base class.
 
 ## 4. Verification
 
