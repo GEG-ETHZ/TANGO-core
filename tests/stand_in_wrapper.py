@@ -3,7 +3,7 @@
 """A minimal external-model wrapper around ``StandInBackend``, for tests of the base class.
 
 It shows the least a wrapper writes: its own ``prepare`` and ``solve``, the
-three hooks, and a ``*State``/``*History`` pair that holds the two work
+five hooks, and a ``*State``/``*History`` pair that holds the two work
 counters the base class writes.
 """
 
@@ -91,10 +91,8 @@ class StandInWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialI
         self._open(common, geometry)
 
     def solve(self, inputs: LoopTrialInputs, dt_seconds: float) -> LoopTrialResult:
-        """Run one trial over the next ``dt_seconds`` and record its production temperature."""
-        result = self._trial(inputs, dt_seconds)
-        self.state.production_temperature.update(result.production_wellhead.temperature)
-        return result
+        """Run one trial over the next ``dt_seconds``."""
+        return self._trial(inputs, dt_seconds)
 
     def _backend(self) -> StandInBackend:
         """Return the backend handed in by ``around``."""
@@ -123,6 +121,10 @@ class StandInWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialI
                 f"Between t = {t_start:.6g} s and {t_end:.6g} s, the stand-in loop does not conserve mass: "
                 f"{found}, {inputs.injection_wellhead.mass_rate!r} kg/s sent.",
             )
+
+    def _record_trial(self, result: LoopTrialResult) -> None:
+        """Record the trial's production temperature."""
+        self.state.production_temperature.update(result.production_wellhead.temperature)
 
     def _record_accepted_trial(self) -> None:
         """Record nothing beyond the work counters: the stand-in reports no diagnostics."""

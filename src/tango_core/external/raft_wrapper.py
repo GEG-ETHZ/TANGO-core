@@ -640,7 +640,6 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
             production_wellhead=ProductionWellheadInputs(pressure=P_outlet),
         )
         result = self._trial(inputs, dt_seconds)
-        self._record_trial(result)
         production = result.production_wellhead
         outlet_state = FluidState.with_PT(fluid, production.pressure, production.temperature, backend)
         return RaftLoopResult(
@@ -723,15 +722,19 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
         s.reynolds_elements.update(list(profile.reynolds))
         s.heat_transfer_coefficient_elements.update(list(profile.heat_transfer_coefficient))
 
-    # ------------------------------------------------------------------
-    # Internals
-    # ------------------------------------------------------------------
-
     def _record_trial(self, result: LoopTrialResult) -> None:
         """Write RAFT's values at both well ends, and its statistics of this trial, into ``state``.
 
-        The trial's profile along the well is kept, and recorded if the trial is accepted.
+        RAFT's diagnostics are read first, so a trial whose diagnostics cannot be read changes no
+        state. The trial's profile along the well is kept, and recorded if the trial is accepted.
+
+        Raises:
+            ConvergenceError: RAFT's diagnostics are not a valid ``RaftTrialDiagnostics``.
         """
+        try:
+            diagnostics = RaftTrialDiagnostics.model_validate(self._backend().diagnostics())
+        except ValidationError as exc:
+            raise ConvergenceError(f"RAFT's diagnostics of the trial cannot be recorded: {exc}") from exc
         injection, production = result.injection_wellhead, result.production_wellhead
         s = self.state
         s.P_inlet.update(injection.pressure)
@@ -740,7 +743,6 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
         s.P_outlet.update(production.pressure)
         s.T_outlet.update(production.temperature)
         s.mass_rate_outlet.update(production.mass_rate)
-        diagnostics = RaftTrialDiagnostics.model_validate(self._backend().diagnostics())
         stats = diagnostics.stats
         s.accepted_steps.update(float(stats.accepted_steps))
         s.attempts.update(float(stats.attempts))

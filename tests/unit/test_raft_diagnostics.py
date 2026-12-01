@@ -16,8 +16,9 @@ from pathlib import Path
 import pytest
 from external_model_examples import ONE_YEAR, example_common, example_geometry, example_trial_inputs
 from fake_raft_model import FakeRaftModel
+from test_model_wrapper_lifecycle import RaftWrapperDriver
 
-from tango_core.core.errors import ConfigError
+from tango_core.core.errors import ConfigError, ConvergenceError
 from tango_core.external.raft_messages import RaftTrialDiagnostics
 from tango_core.external.raft_wrapper import RaftBackend, RaftWrapper
 
@@ -85,3 +86,26 @@ def test_a_server_url_without_the_connector_package_is_a_config_error(
     with pytest.raises(ConfigError, match="tango-connector"):
         wrapper.prepare(example_common(), example_geometry())
     assert fake_raft.instances == []
+
+
+def test_a_trial_whose_diagnostics_cannot_be_read_leaves_nothing_to_accept(
+    fake_raft: type[FakeRaftModel],
+    raft_template: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trial counts only once everything about it is recorded; otherwise accept refuses, as after any failure."""
+    del fake_raft
+    driver = RaftWrapperDriver(raft_template)
+    driver.prepare(example_common())
+    driver.trial()
+
+    def unreadable(self: RaftBackend) -> None:
+        del self
+        raise ConvergenceError("RAFT's diagnostics could not be read.")
+
+    monkeypatch.setattr(RaftBackend, "diagnostics", unreadable)
+    with pytest.raises(ConvergenceError, match="diagnostics"):
+        driver.trial()
+
+    with pytest.raises(RuntimeError, match="no RAFT trial to accept"):
+        driver.accept()

@@ -24,13 +24,13 @@ The base class runs the lifecycle, so every wrapper follows the same rules:
    removed when the process exits.
 4. ``_trial`` (from the wrapper's ``solve``) runs one trial from the accepted
    time over the next ``dt_seconds``; the caller never passes a start time.
-5. A trial that fails, in the backend or in the wrapper's check of its
-   result, leaves no trial pending.
+5. A trial that fails, in the backend or in the wrapper's check or record
+   of its result, leaves no trial pending.
 6. ``accept`` commits the last successful trial, advances the accepted time
    and writes the work counters on the wrapper's state.
 
 What crosses to the model, how it is checked, and what is recorded is each
-wrapper's own, through four hooks.
+wrapper's own, through five hooks.
 """
 
 from __future__ import annotations
@@ -116,7 +116,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
     A subclass declares ``trial_mode``, ``model_name`` and a ``state`` field
     whose class has the two ``WorkCounters`` fields, writes its own
     ``prepare`` and ``solve`` in TANGO's terms on top of ``_open`` and
-    ``_trial``, and implements the four hooks.
+    ``_trial``, and implements the five hooks.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True, extra="forbid")
@@ -196,11 +196,12 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
         return settings
 
     def _trial(self, inputs: InputsT, dt_seconds: float) -> ResultT:
-        """Run one trial over the next ``dt_seconds`` from the accepted state, check it, and keep it pending.
+        """Run one trial over the next ``dt_seconds`` from the accepted state, check and record it, and keep it pending.
 
         Raises:
             RuntimeError: ``prepare`` has not run.
-            TangoError: The backend or the wrapper's check of the result failed; no trial is then pending.
+            TangoError: The backend, or the wrapper's check or record of the result, failed; no trial is
+                then pending.
         """
         if self._common is None:
             raise RuntimeError(f"{type(self).__name__}: prepare() must run before the first trial.")
@@ -214,6 +215,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
         self._solve_seconds += time.perf_counter() - started
         self._trial_solves += 1
         self._check_result(t_start, t_end, inputs, result)
+        self._record_trial(result)
         self._pending_trial_end_seconds = t_end
         return result
 
@@ -244,6 +246,14 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
     @abstractmethod
     def _check_result(self, t_start: float, t_end: float, inputs: InputsT, result: ResultT) -> None:
         """Raise a ``TangoError`` if a trial's result breaks what TANGO relies on; the error names the time window."""
+        raise NotImplementedError
+
+    @abstractmethod
+    def _record_trial(self, result: ResultT) -> None:
+        """Record a checked trial's result, and anything else the model reports about it.
+
+        Runs before the trial counts as pending, so a failure here leaves no trial pending.
+        """
         raise NotImplementedError
 
     @abstractmethod
