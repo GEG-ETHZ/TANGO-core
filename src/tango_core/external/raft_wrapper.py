@@ -81,7 +81,8 @@ time), RAFT's own timestepping statistics for the accepted trial
 (``RaftModel.solve_stats``), and the accepted trial's profile along the
 well (``RaftModel.well_profiles()``): pressure, temperature and enthalpy at
 each node, and mass flow, Reynolds number and well-to-rock heat transfer
-coefficient for each element.
+coefficient for each element. The backend reports the statistics and the
+profile as one ``RaftTrialDiagnostics`` message (``raft_messages``).
 """
 
 from __future__ import annotations
@@ -116,6 +117,7 @@ from tango_core.external.loop_messages import (
     loop_site_mismatches,
 )
 from tango_core.external.model_wrapper import ExternalModelWrapper, TrialMode
+from tango_core.external.raft_messages import RaftTrialDiagnostics, RaftTrialStats, RaftWellProfile
 
 RAFT_FLUID_TYPES: dict[str, str] = {"H2O": "Water"}
 """tango ``common.fluid_name`` -> RAFT ``material.fluid.fluid_type``, for the fluids the wrapper supports."""
@@ -495,15 +497,38 @@ class RaftBackend:
         """Keep RAFT's last trial as its accepted state."""
         self._started_model().get_fresh()
 
-    @property
-    def solve_stats(self) -> Any:
-        """RAFT's statistics of its last trial (``geg_raft.subsurface.StepStats``)."""
-        return self._started_model().solve_stats
+    def diagnostics(self) -> RaftTrialDiagnostics:
+        """Return RAFT's statistics and profile along the well for its last trial.
 
-    def well_profile(self) -> Any:
-        """RAFT's profile along the well for the pending trial (``geg_raft.postprocessing.WellProfile``)."""
-        (profile,) = self._started_model().well_profiles()  # describe() checked the template has one well
-        return profile
+        Raises:
+            ConvergenceError: RAFT reported values that are not finite.
+        """
+        model = self._started_model()
+        stats = model.solve_stats
+        (profile,) = model.well_profiles()  # describe() checked the template has one well
+        try:
+            return RaftTrialDiagnostics(
+                stats=RaftTrialStats(
+                    accepted_steps=stats.accepted_steps,
+                    attempts=stats.attempts,
+                    cut_extrapolation=stats.cut_extrapolation,
+                    cut_newton=stats.cut_newton,
+                    constraint_switches=stats.constraint_switches,
+                    dt_min_proceeds=stats.dt_min_proceeds,
+                    dt_accepted=tuple(float(dt) for dt in stats.dt_accepted),
+                ),
+                well_profile=RaftWellProfile(
+                    s=tuple(float(x) for x in profile.s),
+                    p=tuple(float(p) for p in profile.p),
+                    T=tuple(float(T) for T in profile.T),
+                    s_mid=tuple(float(x) for x in profile.s_mid),
+                    q=tuple(float(q) for q in profile.q),
+                    reynolds=tuple(float(re) for re in profile.reynolds),
+                    heat_transfer_coefficient=tuple(float(hc) for hc in profile.heat_transfer_coefficient),
+                ),
+            )
+        except ValidationError as exc:
+            raise ConvergenceError(f"RAFT reported diagnostics tango cannot record: {exc}") from exc
 
     def _started_model(self) -> Any:
         """Return the running ``RaftModel``.
@@ -535,6 +560,8 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
 
     # The backend that reaches RAFT; built from template and verbosity on first use.
     _raft: RaftBackend | None = PrivateAttr(default=None)
+    # The profile along the well of the last successful trial, recorded when it is accepted.
+    _pending_profile: RaftWellProfile | None = PrivateAttr(default=None)
 
     # ------------------------------------------------------------------
     # Called by RaftGroupedSubsurface
@@ -640,12 +667,14 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
         Recorded only, not checked: the profile is RAFT's interior. tango
         checks what crosses the interface (the inlet and outlet, in ``solve``).
         """
+        profile = self._pending_profile
+        if profile is None:
+            raise RuntimeError("RaftWrapper has no profile of a pending trial to record.")
         common = self._shared_common()
         fluid, backend = common.fluid_name, common.coolprop_backend
-        profile = self._backend().well_profile()
-        s_nodes = [float(x) for x in profile.s]
-        P_nodes = [float(P) for P in profile.p]
-        T_nodes = [float(T) for T in profile.T]
+        s_nodes = list(profile.s)
+        P_nodes = list(profile.p)
+        T_nodes = list(profile.T)
         s = self.state
         s.s_nodes.update(s_nodes)
         s.P_nodes.update(P_nodes)
@@ -653,17 +682,20 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
         s.h_nodes.update(
             [FluidState.with_PT(fluid, P, T, backend).H for P, T in zip(P_nodes, T_nodes, strict=True)],
         )
-        s.s_elements.update([float(x) for x in profile.s_mid])
-        s.mass_rate_elements.update([float(q) for q in profile.q])
-        s.reynolds_elements.update([float(re) for re in profile.reynolds])
-        s.heat_transfer_coefficient_elements.update([float(hc) for hc in profile.heat_transfer_coefficient])
+        s.s_elements.update(list(profile.s_mid))
+        s.mass_rate_elements.update(list(profile.q))
+        s.reynolds_elements.update(list(profile.reynolds))
+        s.heat_transfer_coefficient_elements.update(list(profile.heat_transfer_coefficient))
 
     # ------------------------------------------------------------------
     # Internals
     # ------------------------------------------------------------------
 
     def _record_trial(self, result: LoopTrialResult) -> None:
-        """Write RAFT's values at both well ends, and its statistics of this trial, into ``state``."""
+        """Write RAFT's values at both well ends, and its statistics of this trial, into ``state``.
+
+        The trial's profile along the well is kept, and recorded if the trial is accepted.
+        """
         injection, production = result.injection_wellhead, result.production_wellhead
         s = self.state
         s.P_inlet.update(injection.pressure)
@@ -672,14 +704,16 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
         s.P_outlet.update(production.pressure)
         s.T_outlet.update(production.temperature)
         s.mass_rate_outlet.update(production.mass_rate)
-        stats = self._backend().solve_stats
+        diagnostics = RaftTrialDiagnostics.model_validate(self._backend().diagnostics())
+        stats = diagnostics.stats
         s.accepted_steps.update(float(stats.accepted_steps))
         s.attempts.update(float(stats.attempts))
         s.cut_extrapolation.update(float(stats.cut_extrapolation))
         s.cut_newton.update(float(stats.cut_newton))
         s.constraint_switches.update(float(stats.constraint_switches))
         s.dt_min_proceeds.update(float(stats.dt_min_proceeds))
-        s.dt_accepted.update([float(dt) for dt in stats.dt_accepted])
+        s.dt_accepted.update(list(stats.dt_accepted))
+        self._pending_profile = diagnostics.well_profile
 
 
 # ----------------------------------------------------------------------
