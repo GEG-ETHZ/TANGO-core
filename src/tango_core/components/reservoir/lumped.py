@@ -52,7 +52,7 @@ from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 
 if TYPE_CHECKING:
-    from tango_core.core.costs import CostContext, CostItem, SizingBasis
+    from tango_core.core.costs import CostContext, CostItem, DrillingQuantity, SizingBasis
 
 # ---------------------------------------------------------------------------
 # State dataclass
@@ -337,6 +337,14 @@ class LumpedReservoir(ReservoirComponent):
         Args:
             basis: Unused.
             context: Unused.
+
+        Returns:
+            An empty list.
+        """
+        return []
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report no drilling: the wells that reach the reservoir report their own.
 
         Returns:
             An empty list.

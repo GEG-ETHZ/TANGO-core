@@ -19,9 +19,10 @@ from pydantic import ValidationError
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
-from tango_core.components.well.base import WellRole, WellSection
+from tango_core.components.well.lumped import LumpedProductionWellWithPump, ProductionWellWithPumpHistory
 from tango_core.components.well.numerical import NumericalWell
 from tango_core.core.constants import YEAR_TO_SECOND
+from tango_core.core.costs import CostContext, SizingBasis
 from tango_core.core.errors import ConfigError
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import (
@@ -254,7 +255,7 @@ def test_time_weighted_mean_rejects_misaligned_durations() -> None:
 
 
 def test_economic_net_power_is_time_weighted() -> None:
-    """Surface output and downhole pump draw are both averaged by step length, not step count."""
+    """Surface output and downhole pump draw are each averaged by step length over their own time grids."""
     economic = DoubletEconomicComponent.from_dict(
         {"component_idx": -1, "project_maturity": "green_field", "discount_rate": 0.095},
     )
@@ -268,9 +269,15 @@ def test_economic_net_power_is_time_weighted() -> None:
         approach_temperature=5.0,
     )
     surface.net_output = lambda basis: GraphSurface.net_output(surface, basis)  # type: ignore[arg-type]
-    pump = WellSection(WellRole.PRODUCTION, 1000.0, 0.2, (4.0, 0.0), tuple(durations))
-    power_w, thermal_w = economic._read_net_power(surface, {}, [pump])  # type: ignore[arg-type]  # noqa: SLF001
-    assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - 4.0 / 100.0)
+    well = LumpedProductionWellWithPump.model_construct(
+        component_idx=3,
+        history=ProductionWellWithPumpHistory(pump_power_watts=[4.0, 0.0, 1.0]),
+        time_history=TimeHistory(t_start=[0.0, 20.0, 50.0], dt=[20.0, 30.0, 50.0]),
+    )
+    [pump] = well.cost_items(SizingBasis.AVERAGE, CostContext())
+    assert pump.parasitic_power_W == pytest.approx((4.0 * 20.0 + 1.0 * 50.0) / 100.0)
+    power_w, thermal_w = economic._read_net_power(surface, {}, pump.parasitic_power_W)  # type: ignore[arg-type]  # noqa: SLF001
+    assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - (4.0 * 20.0 + 1.0 * 50.0) / 100.0)
     assert thermal_w == pytest.approx(2.0 * 99.0 / 100.0)
 
 

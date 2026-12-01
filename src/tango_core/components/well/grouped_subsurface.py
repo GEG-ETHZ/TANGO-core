@@ -84,7 +84,7 @@ from __future__ import annotations
 import copy
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from pydantic import (
     BaseModel,
@@ -96,13 +96,14 @@ from pydantic import (
     model_validator,
 )
 
-from tango_core.components.well.base import HORIZONTAL_ANGLE_DEG, WellRole, WellSection
+from tango_core.components.well.base import HORIZONTAL_ANGLE_DEG, WellRole, default_asset_group
 from tango_core.components.well.numerical import (
     NumericalInjectionWell,
     NumericalProductionWell,
     NumericalWell,
 )
 from tango_core.core.component import FlowComponent
+from tango_core.core.costs import DrillingQuantity
 from tango_core.core.errors import ConfigError, ConvergenceError
 from tango_core.core.locked_state import LockedState
 from tango_core.core.specs import Common
@@ -110,6 +111,9 @@ from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 from tango_core.external.raft_wrapper import LoopGeometry, RaftWrapper
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
 """The loop's segment blocks, in flow order."""
@@ -197,6 +201,20 @@ class GroupedSubsurfaceHistory:
         self.heat_extracted_watts.append(state.heat_extracted_watts.get_fresh())
 
 
+class SegmentGeometry(Protocol):
+    """What the loop needs to know of a segment to report it as a drilled section."""
+
+    @property
+    def well_length(self) -> float:
+        """Drilled length (m)."""
+        ...
+
+    @property
+    def diameter(self) -> float:
+        """Inner diameter (m)."""
+        ...
+
+
 class GroupedSubsurfaceComponent(FlowComponent, ABC):
     """Abstract base for a component covering a whole closed (AGS) loop. See the module docstring."""
 
@@ -216,8 +234,33 @@ class GroupedSubsurfaceComponent(FlowComponent, ABC):
     history: GroupedSubsurfaceHistory = Field(default_factory=GroupedSubsurfaceHistory)
 
     @abstractmethod
-    def well_sections(self) -> list[WellSection]:
-        """Return the loop's drilled sections, in flow order, for the economic model."""
+    def segments(self) -> tuple[SegmentGeometry, SegmentGeometry, SegmentGeometry]:
+        """Return the injection, horizontal and production segments, in flow order."""
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report the three segments as injection, horizontal and production sections."""
+        roles = (WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION)
+        return [
+            DrillingQuantity(
+                role=role,
+                length_m=segment.well_length,
+                diameter_m=segment.diameter,
+                asset_group=default_asset_group(role, self.component_idx),
+            )
+            for role, segment in zip(roles, self.segments(), strict=True)
+        ]
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+        """Report no equipment beyond the drilling: the loop's segments carry no downhole pump.
+
+        Args:
+            basis: Unused.
+            context: Unused.
+
+        Returns:
+            An empty list.
+        """
+        return []
 
     @abstractmethod
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
@@ -427,20 +470,6 @@ class NumericalGroupedSubsurface(GroupedSubsurfaceComponent):
             pairs.extend(segment._state_history_pairs())  # noqa: SLF001
         return pairs
 
-    def well_sections(self) -> list[WellSection]:
-        """Return the three segments as injection, horizontal and production sections."""
-        roles = (WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION)
-        return [
-            WellSection(
-                role,
-                segment.well_length,
-                segment.diameter,
-                tuple(segment.history.pump_power_watts),
-                tuple(self.time_history.dt),
-            )
-            for role, segment in zip(roles, self.segments(), strict=True)
-        ]
-
 
 class WellSegment(BaseModel):
     """One segment of a grouped subsurface whose wells an external simulator models: geometry only."""
@@ -540,11 +569,3 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
         pairs = super()._state_history_pairs()
         pairs.append((self.raft.state, self.raft.history))
         return pairs
-
-    def well_sections(self) -> list[WellSection]:
-        """Return the three segments as injection, horizontal and production sections (no downhole pumps)."""
-        roles = (WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION)
-        return [
-            WellSection(role, segment.well_length, segment.diameter)
-            for role, segment in zip(roles, self.segments(), strict=True)
-        ]

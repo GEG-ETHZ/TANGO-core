@@ -113,6 +113,8 @@ from tango_core.core.time_stepping import TimeStep, time_weighted_mean
 if TYPE_CHECKING:
     from tespy.connections import Connection
 
+    from tango_core.core.costs import DrillingQuantity
+
 logger = logging.getLogger(__name__)
 
 # node config "type" string -> TESPy class. Extend as new topologies need
@@ -516,6 +518,14 @@ class GraphSurface(SurfaceComponent):
     # ------------------------------------------------------------------
     # Lifecycle: build TESPy network
     # ------------------------------------------------------------------
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report no drilling: the plant sits at the surface.
+
+        Returns:
+            An empty list.
+        """
+        return []
 
     def net_output(self, basis: SizingBasis) -> NetOutput:
         """Net electric and thermal power from the recorded ``net_power_W`` and ``net_thermal_W``.

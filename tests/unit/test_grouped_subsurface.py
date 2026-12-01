@@ -29,6 +29,7 @@ from tango_core.components.well.grouped_subsurface import (
     NumericalGroupedSubsurface,
 )
 from tango_core.core.constants import YEAR_TO_SECOND
+from tango_core.core.costs import CostContext, SizingBasis
 from tango_core.core.errors import ConfigError
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
@@ -192,13 +193,16 @@ def test_config_round_trips_and_segment_blocks_stay_clean() -> None:
     assert reloaded.to_dict() == dumped
 
 
-def test_well_sections_cost_the_three_segments_by_role() -> None:
-    """The economic model sees an injection, a horizontal and a production section with the loop's geometry."""
+def test_drilling_quantities_report_the_three_segments_by_role() -> None:
+    """The loop is drilled as an injection, a horizontal and a production section, each in its default group."""
     loop = _loop(Workflow(_load(_GROUPED, num_tsteps=1)))
-    sections = loop.well_sections()
+    sections = loop.drilling_quantities()
     assert [s.role for s in sections] == [WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION]
-    assert [s.well_length for s in sections] == [8000.0, 3000.0, 8000.0]
-    assert {s.diameter for s in sections} == {0.311}
+    assert [s.length_m for s in sections] == [8000.0, 3000.0, 8000.0]
+    assert {s.diameter_m for s in sections} == {0.311}
+    idx = loop.component_idx
+    assert [s.asset_group for s in sections] == [f"injection:{idx}", f"horizontal:{idx}", "production"]
+    assert loop.cost_items(SizingBasis.AVERAGE, CostContext()) == []
 
 
 def test_convergence_snapshot_covers_every_segment() -> None:

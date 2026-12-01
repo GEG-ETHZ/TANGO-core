@@ -64,9 +64,9 @@ from pydantic import Field
 
 from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.surface.base import SurfaceComponent
-from tango_core.components.well.base import HasWellSections, WellRole, WellSection
+from tango_core.components.well.base import WellRole
 from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
-from tango_core.core.costs import SizingBasis
+from tango_core.core.costs import CostContext, DrillingQuantity, SizingBasis
 from tango_core.core.economic_constants import (
     BEC_MARKUP,
     EXPLORATION_BASE_COST_USD,
@@ -265,25 +265,29 @@ class DoubletEconomicComponent(EconomicComponent):
         project_years = lifetime / YEAR_TO_SECOND
         s = self.state
 
-        wells = [
-            section
-            for c in components.values()
-            if isinstance(c, HasWellSections)
-            for section in c.well_sections()
-        ]
+        drilling = [quantity for c in components.values() for quantity in c.drilling_quantities()]
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
         surface = surfaces[0] if surfaces else None
+        # The surface's costs are still computed below from its history, so only the
+        # other components are asked for cost items.
+        subsurface_items = [
+            item
+            for c in components.values()
+            if not isinstance(c, SurfaceComponent)
+            for item in c.cost_items(SizingBasis.AVERAGE, CostContext())
+        ]
+        subsurface_parasitic_w = sum((item.parasitic_power_W for item in subsurface_items), start=0.0)
 
         node_detail = self._averaged_node_detail(surface)
 
-        capex_well = self._compute_well_capex(wells)
+        capex_well = self._compute_well_capex(drilling)
         capex_permitting = self._compute_permitting_capex()
         capex_exploration = self._compute_exploration_capex()
         capex_pipes = self._compute_surface_pipe_capex(surface)
         capex_plant = self._compute_surface_plant_capex(surface, node_detail)
         capex_total = capex_well + capex_permitting + capex_exploration + capex_pipes + capex_plant
 
-        net_power_w, net_thermal_w = self._read_net_power(surface, node_detail, wells)
+        net_power_w, net_thermal_w = self._read_net_power(surface, node_detail, subsurface_parasitic_w)
 
         s.CAPEX_well.update(capex_well)
         s.CAPEX_permitting.update(capex_permitting)
@@ -322,77 +326,74 @@ class DoubletEconomicComponent(EconomicComponent):
             )
         )
 
-    def _compute_well_capex(self, wells: list[WellSection]) -> float:
-        """Injection + horizontal-loop + production well CAPEX, DOUBLET pattern.
+    def _compute_well_capex(self, drilling: list[DrillingQuantity]) -> float:
+        """Drilling CAPEX, each asset group priced once on the summed length of its sections.
 
-        Each section's ``role`` (see ``WellComponent.well_sections`` for how
-        a well gets one) decides how it is costed. A HORIZONTAL section (e.g.
-        AGS's ``horizontal_well``) is costed as its
-        own, independent well section — it's a physically separate drilling
-        operation from the vertical production well, so its own mobilization
-        charge is correct, not double-counting. Everything remaining
-        (VERTICAL production segments) is combined into one total depth
-        before costing: a single physical production wellbore is sometimes
-        represented by several sections for physics/
-        solve-order reasons (e.g. a lower section plus a separate upper
-        section carrying a pump), and costing each sub-component as an
-        independent well would double- (or triple-) count the gengeo
-        formula's fixed mobilization term once per sub-component — not
-        physically meaningful for what is structurally one wellbore. A
-        horizontal segment does NOT have this double-counting risk with the
-        vertical production well, since it's a genuinely separate wellbore,
-        not a segment of the same one.
+        Summing within a group means that a production wellbore represented
+        by several sections (e.g. a lower section plus an upper one carrying
+        a pump, split for physics or solve-order reasons) pays the formula's
+        fixed mobilization term once, not once per section. With the default
+        groups (``default_asset_group``), every production section is in one
+        group, and each injection and horizontal section (e.g. AGS's
+        ``horizontal_well``) is priced on its own: those are separate
+        drilling operations, so their own mobilization is correct, not double
+        counting.
+
+        Each role's total is divided by the drilling success probability. On
+        a ``BROWN_FIELD`` only production is charged: the injection and
+        horizontal wells already exist. A circuit with no production section
+        is still charged one production mobilization, as the formula prices a
+        production well of length 0.
         """
-        injection = [w for w in wells if w.role is WellRole.INJECTION]
-        horizontal = [w for w in wells if w.role is WellRole.HORIZONTAL]
-        production = [w for w in wells if w.role is WellRole.PRODUCTION]
+        cost_by_role = dict.fromkeys(WellRole, 0.0)
+        production_groups = 0
+        for role, length_m, diameter_m in self._drilling_groups(drilling).values():
+            if role is WellRole.PRODUCTION:
+                production_groups += 1
+            elif self.project_maturity == ProjectMaturity.BROWN_FIELD:
+                continue
+            cost_by_role[role] += self._well_section_cost(length_m, diameter_m)
+        if production_groups == 0:
+            cost_by_role[WellRole.PRODUCTION] = self._well_section_cost(0.0, 0.0)
 
-        cost_inj = 0.0
-        cost_horizontal = 0.0
-        if self.project_maturity != ProjectMaturity.BROWN_FIELD:
-            cost_inj = sum(self._well_section_cost(w.well_length, w.diameter) for w in injection)
-            cost_inj /= _DEFAULT_PROBABILITY_OF_SUCCESS
-            cost_horizontal = sum(self._well_section_cost(w.well_length, w.diameter) for w in horizontal)
-            cost_horizontal /= _DEFAULT_PROBABILITY_OF_SUCCESS
-
-        prod_length, prod_diameter = self._combined_production_length_and_diameter(production)
-        cost_prod = self._well_section_cost(prod_length, prod_diameter)
-        cost_prod /= _DEFAULT_PROBABILITY_OF_SUCCESS
-
+        cost_inj = cost_by_role[WellRole.INJECTION] / _DEFAULT_PROBABILITY_OF_SUCCESS
+        cost_horizontal = cost_by_role[WellRole.HORIZONTAL] / _DEFAULT_PROBABILITY_OF_SUCCESS
+        cost_prod = cost_by_role[WellRole.PRODUCTION] / _DEFAULT_PROBABILITY_OF_SUCCESS
         return cost_inj + cost_horizontal + cost_prod
 
-    def _combined_production_length_and_diameter(
-        self,
-        production: list[WellSection],
-    ) -> tuple[float, float]:
-        """Combine every VERTICAL production section into one well's total depth.
+    @staticmethod
+    def _drilling_groups(drilling: list[DrillingQuantity]) -> dict[str, tuple[WellRole, float, float]]:
+        """Combine the drilled sections of each asset group into one well: its role, total length and diameter.
 
-        ``production`` excludes any horizontal segment (see
-        ``_compute_well_capex``, which costs those separately) — this
-        assumes only the remaining vertical segments of one production
-        wellbore (e.g. a lower section + an upper section with a pump).
+        Groups keep the order in which their first section is reported.
 
-        Diameter: takes the (assumed uniform) diameter shared by every
-        vertical production-side component — true in every example checked
-        so far. Raises rather than silently picking one if that's ever not
-        true: real multi-segment costing (varying outer/casing diameter by
-        depth) is a planned tango feature, not built yet (see
-        ``docs/tango_tasks.md``'s open items) — silently ignoring a
-        real diameter difference here would misrepresent cost rather than
-        just being an approximation.
+        Raises:
+            ValueError: A group mixes roles, or its sections differ in
+                diameter. The cost formula prices a group as one well of one
+                diameter, and varying diameter by depth is not modeled yet
+                (see ``docs/tango_tasks.md``'s open items), so a difference
+                is an error rather than a silently chosen value.
         """
-        if not production:
-            return 0.0, 0.0
-        total_length = sum(w.well_length for w in production)
-        diameters = {w.diameter for w in production}
-        if len(diameters) > 1:
-            raise ValueError(
-                f"Production-side wells have differing diameters {sorted(diameters)!r} — "
-                "DoubletEconomicComponent's well-cost model assumes one uniform diameter "
-                "for the combined well until real multi-segment costing is built "
-                "(see docs/tango_tasks.md's open items).",
-            )
-        return total_length, next(iter(diameters))
+        members: dict[str, list[DrillingQuantity]] = {}
+        for quantity in drilling:
+            members.setdefault(quantity.asset_group, []).append(quantity)
+        groups: dict[str, tuple[WellRole, float, float]] = {}
+        for name, sections in members.items():
+            roles = {section.role for section in sections}
+            if len(roles) > 1:
+                raise ValueError(
+                    f"Asset group {name!r} mixes the roles {sorted(roles)!r}; a group is one drilling operation of "
+                    "one role.",
+                )
+            diameters = {section.diameter_m for section in sections}
+            if len(diameters) > 1:
+                raise ValueError(
+                    f"Asset group {name!r} has differing diameters {sorted(diameters)!r}; the drilling-cost model "
+                    "prices a group as one well of one diameter until multi-segment costing is built (see "
+                    "docs/tango_tasks.md's open items).",
+                )
+            groups[name] = (roles.pop(), sum(section.length_m for section in sections), diameters.pop())
+        return groups
 
     # ------------------------------------------------------------------
     # Permitting / exploration (permitting.py, exploration.py — H2O only)
@@ -611,22 +612,6 @@ class DoubletEconomicComponent(EconomicComponent):
             total += q * fraction
         return total
 
-    def _production_pump_parasitic_power(self, wells: list[WellSection]) -> float:
-        """Time-weighted mean downhole production-pump power draw (W) over the whole run.
-
-        Subtracted (given tango's non-negative sign convention — see this
-        module's own "Sign convention" note above) into
-        ``compute_net_power()`` separately from the surface TESPy network
-        — the production well's downhole pump isn't a ``power_plant`` node
-        at all, so this can't come from ``node_detail``/``node_history``.
-        """
-        total = 0.0
-        for w in wells:
-            if w.role is WellRole.INJECTION:
-                continue
-            total += time_weighted_mean(w.pump_power_watts_history, w.pump_power_durations)
-        return total
-
     # ------------------------------------------------------------------
     # LCOE (economic.py:588-634)
     # ------------------------------------------------------------------
@@ -635,7 +620,7 @@ class DoubletEconomicComponent(EconomicComponent):
         self,
         surface: SurfaceComponent | None,
         node_detail: dict[str, dict[str, float]],
-        wells: list[WellSection],
+        subsurface_parasitic_w: float,
     ) -> tuple[float, float]:
         """Run-averaged net electric/thermal power (W) — see module docstring.
 
@@ -650,9 +635,10 @@ class DoubletEconomicComponent(EconomicComponent):
         turbine/pump terms, not merely an approximation. The remaining two
         terms (cooling-tower/condenser parasitic power, production
         downhole pump) are NOT part of that surface-node sum at all —
-        this component adds them at the economic layer specifically (see
-        ``_cooling_condenser_parasitic_power``/
-        ``_production_pump_parasitic_power``).
+        this component adds them at the economic layer: the cooling from
+        ``_cooling_condenser_parasitic_power``, and the downhole pumps as
+        ``subsurface_parasitic_w``, the summed ``parasitic_power_W`` of the
+        other components' cost items, each averaged over its own steps.
         """
         if surface is None:
             return 0.0, 0.0
@@ -667,9 +653,7 @@ class DoubletEconomicComponent(EconomicComponent):
             node_cfgs,
             node_detail,
         )
-        production_pump_parasitic = self._production_pump_parasitic_power(wells)
-
-        power_w = surface_power_w - cooling_condensing_parasitic - production_pump_parasitic
+        power_w = surface_power_w - cooling_condensing_parasitic - subsurface_parasitic_w
         return power_w, thermal_w
 
     def _compute_lcoe(

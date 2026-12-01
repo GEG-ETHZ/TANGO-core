@@ -65,7 +65,7 @@ from __future__ import annotations
 import enum
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -92,6 +92,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 # ---------------------------------------------------------------------------
 # Shared state / history types (injection and production use same shape)
@@ -754,6 +757,18 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
     single value ``SurfaceComponent`` uses, threaded in by
     ``_build_components`` (see that field's docstring in ``core/specs.py``
     for the duplicated-value bug this replaced)."""
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+        """Report the downhole pump's electricity draw, averaged over this well's own steps.
+
+        Args:
+            basis: Which part of the run sizes the pump.
+            context: Unused.
+
+        Returns:
+            One ``downhole_pump`` item.
+        """
+        return [self._downhole_pump_item(basis, self.history.pump_power_watts)]
 
     def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """March wellbore heat loss, then apply a pump boost if needed.

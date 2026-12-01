@@ -547,8 +547,9 @@ For a low-permeability reservoir the required injection pressure is much higher 
 can reach 15–20% of gross — large enough to determine whether a site is economically viable.
 Getting this right matters most exactly where the resource is marginal.
 
-Production-well pump electricity is now wired to `DoubletEconomicComponent`
-(`_production_pump_parasitic_power`, `src/tango_core/components/economic/doublet.py`).
+Production-well pump electricity is now wired to `DoubletEconomicComponent`: each pumped
+production well reports it as the `parasitic_power_W` of a `downhole_pump` cost item
+(`WellComponent._downhole_pump_item`, `src/tango_core/components/well/base.py`).
 Injection-well pump electricity is not yet wired to any `EconomicComponent` —
 it remains a `TODO` placeholder (see `LumpedProductionWellWithPump` /
 demo plots for where the zero shows up today).

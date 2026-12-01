@@ -12,6 +12,12 @@ import pytest
 from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.components.reservoir.lumped import LumpedReservoir
 from tango_core.components.surface.base import SurfaceComponent
+from tango_core.components.well.base import WellRole
+from tango_core.components.well.lumped import (
+    LumpedInjectionWell,
+    LumpedProductionWell,
+    LumpedProductionWellWithPump,
+)
 from tango_core.core.component import FlowComponent
 from tango_core.core.costs import CostCategory, CostContext, CostItem, OmBasis, SizingBasis
 from tango_core.core.stream import Stream
@@ -57,19 +63,8 @@ _FLOW_TYPES = sorted(
     {cls for cls in COMPONENT_REGISTRY.values() if issubclass(cls, FlowComponent)},
     key=lambda cls: cls.__name__,
 )
-# Flow types whose costs have not moved into them yet (tasks 3.2 and 3.3); each one leaves this set with its move.
-_NOT_YET_COSTED = {
-    "GraphSurface",
-    "LumpedInjectionWell",
-    "LumpedProductionWell",
-    "LumpedProductionWellWithPump",
-    "NumericalGroupedSubsurface",
-    "NumericalInjectionWell",
-    "NumericalProductionWell",
-    "NumericalProductionWellWithPump",
-    "NumericalWell",
-    "RaftGroupedSubsurface",
-}
+# Flow types whose costs have not moved into them yet (task 3.3); each one leaves this set with its move.
+_NOT_YET_COSTED = {"GraphSurface"}
 _NOT_YET = pytest.mark.xfail(strict=True, reason="Its cost formulas have not moved into it yet.")
 
 
@@ -85,10 +80,44 @@ def test_every_registered_flow_type_implements_cost_items(cls: type[FlowComponen
     assert cls.cost_items is not FlowComponent.cost_items, f"{cls.__name__} does not implement cost_items()"
 
 
+@pytest.mark.parametrize("cls", _FLOW_TYPES, ids=lambda cls: cls.__name__)
+def test_every_registered_flow_type_implements_drilling_quantities(cls: type[FlowComponent]) -> None:
+    """Every flow type in the registry says what it drills, even if that is nothing."""
+    assert cls.drilling_quantities is not FlowComponent.drilling_quantities, (
+        f"{cls.__name__} does not implement drilling_quantities()"
+    )
+
+
+def test_flow_component_without_drilling_quantities_raises_naming_the_class() -> None:
+    """The base raises instead of drilling an unimplemented component for free."""
+    with pytest.raises(NotImplementedError, match="_FlowWithoutCostItems"):
+        _FlowWithoutCostItems.model_construct().drilling_quantities()
+
+
+def test_split_production_well_is_one_asset_group() -> None:
+    """The lower and upper sections of a production well share the production group; injection has its own."""
+    injection = LumpedInjectionWell.model_construct(component_idx=0, well_length=3000.0, diameter=0.2)
+    lower = LumpedProductionWell.model_construct(component_idx=2, well_length=2000.0, diameter=0.2)
+    upper = LumpedProductionWellWithPump.model_construct(component_idx=3, well_length=1000.0, diameter=0.2)
+    sections = [q for well in (injection, lower, upper) for q in well.drilling_quantities()]
+    assert [(q.role, q.length_m, q.asset_group) for q in sections] == [
+        (WellRole.INJECTION, 3000.0, "injection:0"),
+        (WellRole.PRODUCTION, 2000.0, "production"),
+        (WellRole.PRODUCTION, 1000.0, "production"),
+    ]
+
+
+def test_well_without_a_pump_has_no_cost_items() -> None:
+    """A well's drilling is reported as quantities, so a well without equipment reports no items."""
+    well = LumpedProductionWell.model_construct(component_idx=2, well_length=2000.0, diameter=0.2)
+    assert well.cost_items(SizingBasis.AVERAGE, CostContext()) == []
+
+
 def test_reservoir_has_no_costs() -> None:
     """The reservoir reports no equipment; the wells that reach it are costed as wells."""
     reservoir = LumpedReservoir.model_construct()
     assert reservoir.cost_items(SizingBasis.AVERAGE, CostContext()) == []
+    assert reservoir.drilling_quantities() == []
 
 
 def test_cost_item_defaults_to_the_capex_fraction() -> None:

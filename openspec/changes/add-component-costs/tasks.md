@@ -17,7 +17,7 @@
 One commit per step; after each, `just check`, the task-1 tests and the template goldens pass.
 
 - [x] 3.1 Reservoirs: return `[]`.
-- [ ] 3.2 Wells and grouped subsurface (numerical and RAFT): `drilling_quantities()` with default asset groups (D2) and production pump parasitic power as cost items, each on the component's own time grid; the economic component prices drilling per group. Remove `well_sections()`, `WellSection` and `HasWellSections` if open question 3 is answered yes, and rewrite their two tests. Verify the split-well and different-time-grids scenarios.
+- [x] 3.2 Wells and grouped subsurface (numerical and RAFT): `drilling_quantities()` with default asset groups (D2) and production pump parasitic power as cost items, each on the component's own time grid; the economic component prices drilling per group. Remove `well_sections()`, `WellSection` and `HasWellSections` if open question 3 is answered yes, and rewrite their two tests. Verify the split-well and different-time-grids scenarios.
 - [ ] 3.3 `GraphSurface`: turbine, pump, cooler/condenser cost items and cooling parasitic power, moving the BAC coefficients with them; surface pipe item; `ConfigError` without node detail. Verify the plant CAPEX scenario on every ORC and flash template.
 - [ ] 3.4 Economic component: sum items by category into `EconomicState`; O&M per D10; delete the moved code; remove the `xfail` from 2.1. Verify with a stand-in surface that is not a `GraphSurface` (the non-TESPy scenario), a stand-in item with its own fixed O&M (D10), and the "unchanged results" scenario with `just test --all`.
 

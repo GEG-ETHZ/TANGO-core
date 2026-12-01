@@ -28,6 +28,7 @@ Simplified-physics TODOs are marked throughout; upgrade path for each is noted.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
@@ -49,6 +50,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 # ---------------------------------------------------------------------------
 # State dataclasses
@@ -398,6 +402,18 @@ class LumpedProductionWellWithPump(WellComponent):
     it first."""
     history: ProductionWellWithPumpHistory = Field(default_factory=ProductionWellWithPumpHistory)
     """Per-timestep record of the well state."""
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+        """Report the downhole pump's electricity draw, averaged over this well's own steps.
+
+        Args:
+            basis: Which part of the run sizes the pump.
+            context: Unused.
+
+        Returns:
+            One ``downhole_pump`` item.
+        """
+        return [self._downhole_pump_item(basis, self.history.pump_power_watts)]
 
     def _wellbore_losses(self, mdot: float, P_start: float, T_start: float) -> tuple[float, ...]:
         """Pure calc: friction + hydrostatic loss over this segment from a given starting state.

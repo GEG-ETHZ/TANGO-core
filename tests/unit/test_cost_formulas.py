@@ -22,7 +22,9 @@ import yaml
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
-from tango_core.components.well.base import WellRole, WellSection
+from tango_core.components.well.base import WellRole
+from tango_core.components.well.lumped import LumpedProductionWellWithPump, ProductionWellWithPumpHistory
+from tango_core.core.costs import CostCategory, CostContext, DrillingQuantity, SizingBasis
 from tango_core.core.economic_constants import PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
 from tango_core.core.time_stepping import TimeHistory
 
@@ -43,15 +45,18 @@ def _economic(**overrides: Any) -> DoubletEconomicComponent:
     return economic
 
 
-def _wells() -> list[WellSection]:
-    """Injection, horizontal, and a production well split into a lower and an upper section with a pump."""
-    no_pump = (0.0, 0.0)
+def _drilling() -> list[DrillingQuantity]:
+    """Injection, horizontal, and a production well split into a lower and an upper section, in the default groups."""
     return [
-        WellSection(WellRole.INJECTION, 3000.0, 0.2, no_pump, _DURATIONS),
-        WellSection(WellRole.HORIZONTAL, 2000.0, 0.2, no_pump, _DURATIONS),
-        WellSection(WellRole.PRODUCTION, 2000.0, 0.2, no_pump, _DURATIONS),
-        WellSection(WellRole.PRODUCTION, 1000.0, 0.2, (8.0e4, 4.0e4), _DURATIONS),
+        DrillingQuantity(WellRole.INJECTION, 3000.0, 0.2, "injection:0"),
+        DrillingQuantity(WellRole.HORIZONTAL, 2000.0, 0.2, "horizontal:1"),
+        DrillingQuantity(WellRole.PRODUCTION, 2000.0, 0.2, "production"),
+        DrillingQuantity(WellRole.PRODUCTION, 1000.0, 0.2, "production"),
     ]
+
+
+_PUMP_PARASITIC_W = 5.0e4
+"""Time-weighted mean of a pump drawing 80 kW for one step and 40 kW for a step three times as long."""
 
 
 _NODES: dict[str, dict[str, Any]] = {
@@ -118,31 +123,41 @@ def test_well_section_cost() -> None:
 
 def test_well_capex_green_field() -> None:
     """Injection and horizontal sections priced one by one; production sections summed and priced once."""
-    assert _economic()._compute_well_capex(_wells()) == pytest.approx(16680330.061717808, rel=_REL)  # noqa: SLF001
+    assert _economic()._compute_well_capex(_drilling()) == pytest.approx(16680330.061717808, rel=_REL)  # noqa: SLF001
 
 
 def test_well_capex_brown_field_charges_only_production() -> None:
     """A brown field already has its injection and horizontal wells."""
     economic = _economic(project_maturity="brown_field")
-    assert economic._compute_well_capex(_wells()) == pytest.approx(6378848.429624548, rel=_REL)  # noqa: SLF001
+    assert economic._compute_well_capex(_drilling()) == pytest.approx(6378848.429624548, rel=_REL)  # noqa: SLF001
 
 
 def test_split_production_well_pays_one_mobilization() -> None:
     """A production well split in two sections costs the same as one section of the summed length."""
     economic = _economic()
-    split = [s for s in _wells() if s.role is WellRole.PRODUCTION]
-    one = [WellSection(WellRole.PRODUCTION, 3000.0, 0.2, (0.0, 0.0), _DURATIONS)]
+    split = [s for s in _drilling() if s.role is WellRole.PRODUCTION]
+    one = [DrillingQuantity(WellRole.PRODUCTION, 3000.0, 0.2, "production")]
     assert economic._compute_well_capex(split) == pytest.approx(economic._compute_well_capex(one), rel=_REL)  # noqa: SLF001
 
 
 def test_production_sections_with_different_diameters_are_rejected() -> None:
     """The combined production well has one diameter; differing sections raise instead of picking one."""
-    wells = [
-        WellSection(WellRole.PRODUCTION, 2000.0, 0.2, (0.0, 0.0), _DURATIONS),
-        WellSection(WellRole.PRODUCTION, 1000.0, 0.3, (0.0, 0.0), _DURATIONS),
+    drilling = [
+        DrillingQuantity(WellRole.PRODUCTION, 2000.0, 0.2, "production"),
+        DrillingQuantity(WellRole.PRODUCTION, 1000.0, 0.3, "production"),
     ]
     with pytest.raises(ValueError, match="differing diameters"):
-        _economic()._compute_well_capex(wells)  # noqa: SLF001
+        _economic()._compute_well_capex(drilling)  # noqa: SLF001
+
+
+def test_asset_group_with_two_roles_is_rejected() -> None:
+    """A group is one drilling operation, so it cannot hold an injection and a production section."""
+    drilling = [
+        DrillingQuantity(WellRole.INJECTION, 2000.0, 0.2, "shared"),
+        DrillingQuantity(WellRole.PRODUCTION, 1000.0, 0.2, "shared"),
+    ]
+    with pytest.raises(ValueError, match="mixes the roles"):
+        _economic()._compute_well_capex(drilling)  # noqa: SLF001
 
 
 @pytest.mark.parametrize(
@@ -217,13 +232,20 @@ def test_cooling_condenser_parasitic_power() -> None:
 
 
 def test_production_pump_parasitic_power() -> None:
-    """Time-weighted mean of every non-injection section's pump power."""
-    assert _economic()._production_pump_parasitic_power(_wells()) == pytest.approx(5.0e4, rel=_REL)  # noqa: SLF001
+    """A pumped well reports its pump's draw as the time-weighted mean over its own steps, at no capital cost."""
+    well = LumpedProductionWellWithPump.model_construct(
+        component_idx=3,
+        history=ProductionWellWithPumpHistory(pump_power_watts=[8.0e4, 4.0e4]),
+        time_history=TimeHistory(t_start=[0.0, 1.0], dt=list(_DURATIONS)),
+    )
+    [item] = well.cost_items(SizingBasis.AVERAGE, CostContext())
+    assert (item.name, item.category, item.capex_usd) == ("downhole_pump", CostCategory.DRILLING, 0.0)
+    assert item.parasitic_power_W == pytest.approx(_PUMP_PARASITIC_W, rel=_REL)
 
 
 def test_net_power() -> None:
     """Surface net power less cooling and production-pump parasitic power; thermal power as recorded."""
-    power_w, thermal_w = _economic()._read_net_power(_surface(), _NODE_DETAIL, _wells())  # type: ignore[arg-type]  # noqa: SLF001
+    power_w, thermal_w = _economic()._read_net_power(_surface(), _NODE_DETAIL, _PUMP_PARASITIC_W)  # type: ignore[arg-type]  # noqa: SLF001
     assert power_w == pytest.approx(1353287.4382857142, rel=_REL)
     assert thermal_w == pytest.approx(3.0e5, rel=_REL)
 

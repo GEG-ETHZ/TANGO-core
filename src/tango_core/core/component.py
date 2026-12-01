@@ -119,7 +119,7 @@ from tango_core.core.stream import Stream, StreamHistory
 from tango_core.core.time_stepping import TimeHistory, TimeStep
 
 if TYPE_CHECKING:
-    from tango_core.core.costs import CostContext, CostItem, SizingBasis
+    from tango_core.core.costs import CostContext, CostItem, DrillingQuantity, SizingBasis
 
 
 class Component(BaseModel, ABC, StateMethods):
@@ -396,6 +396,27 @@ class FlowComponent(Component):
         raise NotImplementedError(
             f"{type(self).__name__} does not implement cost_items(), so it cannot be costed. Return an empty list "
             "if it has no equipment cost.",
+        )
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report the well sections this component drills, for the economic component to price.
+
+        Drilling is reported as quantities rather than as a cost because it
+        is priced per asset group: the lengths of one group are summed before
+        the cost formula is applied. A component that drills nothing (a
+        reservoir, a surface plant) returns an empty list.
+
+        Returns:
+            One quantity per drilled section, in flow order.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning an empty list, so that a new
+                kind of well is never drilled for free by omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement drilling_quantities(), so its drilling cannot be priced. "
+            "Return an empty list if it drills nothing.",
         )
 
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
