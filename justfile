@@ -216,7 +216,8 @@ apps:
     set -eu
     uv run python applications/demo_hydro_sf_electric/demo_hydro_sf_electric.py
     uv run python applications/demo_well_mesh_convergence/demo_well_mesh_convergence.py
-    # Every opt_* app: --smoke runs a 2-generation, population-6 search plus
+    # Every opt_* app: --smoke runs a 2-generation, population-6 search over
+    # ±1% around the template's design point (OptApp.smoke_bounds), plus
     # the app's own relaxations (see tango_core.pymoo_api.OptApp.smoke_args), into
     # a throwaway --save-dir, never outputs/. --no-plot then --plot-only
     # exercises the two-stage optimize/plot DVC split. Not tied to --slow: the

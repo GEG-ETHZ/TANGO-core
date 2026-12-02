@@ -23,6 +23,7 @@ From `1.1.0` on, version numbers follow [Effort-based Versioning (EffVer)](https
 
 ### Fixed
 
+- **`just apps` no longer fails on `opt_CPG_direct_heat`**: an opt app's `--smoke` run searched the full production bounds, where 12 designs can all land outside a small feasible region and leave an empty Pareto front. `--smoke` now narrows every decision variable to ±1% around its value in the template (`OptApp.smoke_bounds`), as the unit tests already did, so it checks the wiring, not the physics. Plotting an empty front now says that no design was feasible, in place of a numpy `zero-size array` error.
 - **`just slurm` and the SLURM job scripts accept an environment with RAFT installed**: after `just setup-raft`, the up-to-date check (`uv sync --check --offline`) counted the optional `raft` group as extra packages and refused to submit with "The uv environment is out of date". The check now passes `--inexact`, so it still catches missing or outdated locked packages but ignores extra ones.
 
 ---
