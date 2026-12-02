@@ -25,7 +25,7 @@ One commit per step; after each, `just check`, the task-1 tests and the template
 
 One commit each; every golden unchanged.
 
-- [ ] 4.1 F26: `ConfigError` for CO2 with an open tower at config load (D15). Verify the scenario.
+- [x] 4.1 F26: `ConfigError` for CO2 with an open tower at config load (D15). Verify the scenario.
 - [ ] 4.2 F24: heat-exchanger cost items, `HxCostBasis`, coefficients defaulting to 0 (D14). Verify both scenarios and the goldens.
 - [ ] 4.3 F27: `SizingAccumulators` updated in `record_step` and the held-step path, `_sizing_quantities()` on every component, and cost sizing and `net_output` read from them (D13). Verify the `save_interval: 3` and `None` scenarios, a sub-stepped run counting each step once, and the goldens.
 

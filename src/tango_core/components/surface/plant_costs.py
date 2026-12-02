@@ -64,7 +64,9 @@ _TOWER_DESIGN_COEFFICIENT: dict[tuple[str, str], float] = {
     ("H2O", "CLOSED"): 1.0,
     ("H2O", "OPEN"): 0.252,
     ("CO2", "CLOSED"): 1.2,
-    # ("CO2", "OPEN") unsupported.
+    # No ("CO2", "OPEN"): an open tower cools water in contact with air, so a CO2 plant would need an
+    # intermediate condenser between the CO2 and the tower water, which this model does not have.
+    # GraphSurface rejects the combination when the config loads.
 }
 _Q_REF_BAC_W: float = 1.0e6
 """Reference heat duty (W) of the BAC cost regression; a tower's cost scales from it with exponent 0.8."""
@@ -103,6 +105,14 @@ def bac_regression(
     """
     a, b, c, d = coeffs
     return a / dt_approach + b * t_ambient + c * t_ambient / dt_approach + d / (dt_approach + dt_range)
+
+
+def tower_designs(fluid_name: str) -> frozenset[str]:
+    """The cooling-tower designs (``"CLOSED"``, ``"OPEN"``) the cost model has a coefficient for with ``fluid_name``.
+
+    Empty for a fluid the table does not list.
+    """
+    return frozenset(design for fluid, design in _TOWER_DESIGN_COEFFICIENT if fluid == fluid_name)
 
 
 def installed_cost(primary_equipment_usd: float) -> float:
@@ -163,8 +173,9 @@ def cooling_tower_cost(
         dt_approach: Approach temperature difference (K).
 
     Raises:
-        KeyError: The fluid and design have no tower design coefficient (CO2
-            with an open tower).
+        KeyError: The fluid and design have no tower design coefficient.
+            ``GraphSurface`` rejects such a node when the config loads (see
+            ``tower_designs``), so a run never gets here with one.
     """
     coeffs = _BAC_COEFFS_WET if mode == "WET" else _BAC_COEFFS_DRY
     tdc = _TOWER_DESIGN_COEFFICIENT[(fluid_name, design)]

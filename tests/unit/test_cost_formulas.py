@@ -420,3 +420,21 @@ def test_template_surface_costs_are_unchanged(template: str) -> None:
         s.net_power_W.get_fresh(),
     )
     assert computed == pytest.approx(_SURFACE_COST_PINS[template], rel=_REL, abs=1e-6)
+
+
+def _with_tower_design(template: str, node: str, design: str) -> dict[str, Any]:
+    cfg: dict[str, Any] = yaml.safe_load((_TEMPLATES / template).read_text(encoding="utf-8"))
+    cfg["components"]["surface"]["power_plant"]["nodes"][node]["design"] = design
+    return cfg
+
+
+def test_co2_plant_with_an_open_tower_is_rejected_at_load() -> None:
+    """The cost model has no open tower for CO2, so the config fails when it loads, naming the node (D15)."""
+    cfg = _with_tower_design("CPG_direct_heat.yml", "injection_cooler", "open")
+    with pytest.raises(ConfigError, match=r"injection_cooler.*intermediate condenser.*design: CLOSED"):
+        Workflow(cfg)
+
+
+def test_water_plant_with_an_open_tower_loads() -> None:
+    """Water has an open-tower coefficient, so the same change on a water plant is accepted."""
+    Workflow(_with_tower_design("EGS_electric.yml", "condenser", "open"))

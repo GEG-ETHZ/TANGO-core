@@ -83,6 +83,7 @@ from tango_core.components.surface.plant_costs import (
     installed_cost,
     pump_cost,
     surface_pipe_cost,
+    tower_designs,
     turbine_generator_cost,
 )
 from tango_core.core.constants import (
@@ -695,6 +696,7 @@ class GraphSurface(SurfaceComponent):
         edge_cfgs: dict[str, dict[str, Any]] = pp.get("edges", {})
 
         self._validate_pressure_monotonicity(node_cfgs, edge_cfgs)
+        self._check_cooling_tower_designs(node_cfgs)
 
         self._dual_mode = any(cfg.get("type") == "PumpOrValve" for cfg in node_cfgs.values())
         if self._dual_mode:
@@ -716,6 +718,41 @@ class GraphSurface(SurfaceComponent):
             # is type: PumpOrValve, so no node actually gets resolved by it.
             self._activate_bundle(
                 self._build_bundle(node_cfgs, edge_cfgs, "Compressor", self.common.coolprop_backend),
+            )
+
+    def _check_cooling_tower_designs(self, node_cfgs: dict[str, dict[str, Any]]) -> None:
+        """Reject a cooler or condenser whose tower ``design`` the cost model has no coefficient for with this fluid.
+
+        Checked when the config loads rather than when the plant is costed,
+        at the end of the run. A fluid the coefficient table does not list
+        is left alone.
+
+        Raises:
+            ConfigError: The node, its ``design``, the designs supported with
+                the fluid, and for CO2 with an open tower, why it needs a
+                closed one.
+        """
+        fluid = self.common.fluid_name
+        supported = tower_designs(fluid)
+        if not supported:
+            return
+        for name, cfg in node_cfgs.items():
+            if cfg.get("type") != "SimpleHeatExchanger":
+                continue
+            if str(cfg.get("Subtype", "")).lower() not in ("cooler", "condenser"):
+                continue
+            design = str(cfg.get("design", "closed")).upper()
+            if design in supported:
+                continue
+            why = (
+                " An open tower cools water in contact with air, so a CO2 plant would need an intermediate "
+                "condenser between the CO2 and the tower water, which the cost model does not have."
+                if fluid == "CO2" and design == "OPEN"
+                else ""
+            )
+            raise ConfigError(
+                f"power_plant.nodes.{name}: design: {cfg.get('design')} is not supported with fluid {fluid}; "
+                f"the cooling-tower cost model supports {sorted(supported)}.{why} Use design: CLOSED.",
             )
 
     @staticmethod
