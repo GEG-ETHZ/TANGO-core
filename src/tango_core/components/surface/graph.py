@@ -71,6 +71,7 @@ Unit conventions (TESPy network created with ``p_unit="bar"``, ``T_unit="C"``):
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -78,8 +79,11 @@ from pydantic import Field
 
 from tango_core.components.surface.base import NetOutput, SurfaceComponent
 from tango_core.components.surface.plant_costs import (
+    HxCostBasis,
     cooling_parasitic_power,
     cooling_tower_cost,
+    heat_exchanger_area_cost,
+    heat_exchanger_duty_cost,
     installed_cost,
     pump_cost,
     surface_pipe_cost,
@@ -182,11 +186,13 @@ _NODE_KEYS: frozenset[str] = frozenset(
         "T_out",
         "vapor_mass_fraction_out",
         "subcooling_K",
-        # Read by DoubletEconomicComponent for cooling-tower cost.
+        # Read by cost_items: cooling towers, and the heat exchangers' cost basis.
         "Subtype",
         "set_number",
         "design",
         "cooling_tower_mode",
+        "cost_basis",
+        "overall_heat_transfer_coefficient_W_per_m2K",
     },
 )
 """Every key a ``power_plant.nodes`` entry may have, besides the ``_PORT_SUFFIXED_ATTRS``
@@ -211,6 +217,66 @@ def _check_node_keys(name: str, cfg: dict[str, Any]) -> None:
         raise ConfigError(
             f"power_plant.nodes.{name}: unknown key(s) {sorted(unknown)}{hint}. Allowed: "
             f"{sorted(_NODE_KEYS)}, plus {sorted(p + '{N}' for p in _PORT_SUFFIXED_ATTRS)}.",
+        )
+
+
+_COOLING_SUBTYPES = ("cooler", "condenser")
+"""``Subtype`` values of a ``SimpleHeatExchanger`` priced as a cooling tower rather than as a heat exchanger."""
+_U_KEY = "overall_heat_transfer_coefficient_W_per_m2K"
+
+
+def _is_priced_exchanger(cfg: dict[str, Any]) -> bool:
+    """Whether a node is priced as a heat exchanger: any ``HeatExchanger``, or a ``SimpleHeatExchanger`` other
+    than a cooler or condenser.
+    """
+    return cfg.get("type") in ("HeatExchanger", "SimpleHeatExchanger") and (
+        str(cfg.get("Subtype", "")).lower() not in _COOLING_SUBTYPES
+    )
+
+
+def _hx_cost_basis(cfg: dict[str, Any]) -> HxCostBasis:
+    """A priced exchanger's ``cost_basis``, ``DUTY`` when not given (checked by ``_check_hx_cost_basis``)."""
+    return HxCostBasis(str(cfg.get("cost_basis", HxCostBasis.DUTY)).lower())
+
+
+def _check_hx_cost_basis(name: str, cfg: dict[str, Any]) -> None:
+    """Raise ``ConfigError`` unless node ``name``'s ``cost_basis`` and heat-transfer coefficient can be priced.
+
+    ``cost_basis`` and ``overall_heat_transfer_coefficient_W_per_m2K`` belong
+    to a priced exchanger only. ``area`` needs a two-sided ``HeatExchanger``,
+    whose ``kA`` TESPy computes, and a positive coefficient to turn ``kA``
+    into an area; the coefficient is read with ``area`` only.
+    """
+    if "cost_basis" not in cfg and _U_KEY not in cfg:
+        return
+    if not _is_priced_exchanger(cfg):
+        raise ConfigError(
+            f"power_plant.nodes.{name}: cost_basis and {_U_KEY} apply only to a HeatExchanger, or a "
+            "SimpleHeatExchanger that is not a cooler or condenser (those are priced as cooling towers).",
+        )
+    try:
+        basis = _hx_cost_basis(cfg)
+    except ValueError:
+        raise ConfigError(
+            f"power_plant.nodes.{name}: cost_basis must be one of {[b.value for b in HxCostBasis]}, "
+            f"got {cfg['cost_basis']!r}.",
+        ) from None
+    if basis is HxCostBasis.AREA:
+        if cfg.get("type") != "HeatExchanger":
+            raise ConfigError(
+                f"power_plant.nodes.{name}: cost_basis: area needs a HeatExchanger. A SimpleHeatExchanger has "
+                "one side, so TESPy gives it no kA to size an area on; use cost_basis: duty.",
+            )
+        u = cfg.get(_U_KEY)
+        if isinstance(u, bool) or not isinstance(u, int | float) or not math.isfinite(u) or u <= 0.0:
+            raise ConfigError(
+                f"power_plant.nodes.{name}: cost_basis: area needs {_U_KEY}, a positive number (W/m²K) "
+                f"that turns TESPy's kA into an area; got {u!r}.",
+            )
+    elif _U_KEY in cfg:
+        raise ConfigError(
+            f"power_plant.nodes.{name}: {_U_KEY} is read only with cost_basis: area; remove it or set "
+            "cost_basis: area.",
         )
 
 
@@ -536,7 +602,7 @@ class GraphSurface(SurfaceComponent):
         """
         return []
 
-    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """Report the gathering pipe, the plant's equipment, and its cooling towers' fan power.
 
         Equipment is sized on each node's mean power or heat duty over this
@@ -552,16 +618,20 @@ class GraphSurface(SurfaceComponent):
           cooler and one condenser are counted; a later node of the same
           subtype replaces an earlier one, and the first node sets the
           tower's ``cooling_tower_mode`` and ``design``.
+        - ``heat_exchanger:<node>``: every other ``HeatExchanger`` and
+          ``SimpleHeatExchanger`` (e.g. ORC evaporators and preheaters,
+          district-heating exchangers), sized by its ``cost_basis``
+          (``HxCostBasis``) at the prices in ``context``, which default to 0.
+          Coolers and condensers get no such item: the cooling-tower cost
+          above already prices the equipment that rejects their heat, so an
+          exchanger item as well would count it twice.
         - ``cooling_fans:<node>``: every cooler and condenser, with or
           without a ``set_number``: no capital cost, and the electricity its
           tower draws to reject its heat as parasitic power.
 
-        Other nodes, such as district-heating and ORC heat exchangers, are not
-        costed.
-
         Args:
             basis: Which part of the run sizes the equipment.
-            context: Unused.
+            context: The heat-exchanger prices.
 
         Returns:
             The items, in the order above, nodes in config order.
@@ -593,10 +663,11 @@ class GraphSurface(SurfaceComponent):
             elif node_type == "Compressor":
                 cost = pump_cost(node_detail.get(name, {}).get("P", 0.0))
                 equipment.append(CostItem(f"pump:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)))
+            elif _is_priced_exchanger(cfg):
+                equipment.append(self._heat_exchanger_item(name, cfg, node_detail.get(name, {}), context))
             elif node_type == "SimpleHeatExchanger":
+                # A cooler or condenser: every other exchanger was priced above.
                 subtype = str(cfg.get("Subtype", "")).lower()
-                if subtype not in ("cooler", "condenser"):
-                    continue
                 mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
                 q_w = node_detail.get(name, {}).get("Q", 0.0)
                 fans.append(
@@ -643,6 +714,26 @@ class GraphSurface(SurfaceComponent):
             surface_pipe_cost(self.well_spacing, self.pipe_diameter),
         )
         return [pipe, *equipment, *fans]
+
+    @staticmethod
+    def _heat_exchanger_item(
+        name: str,
+        cfg: dict[str, Any],
+        detail: dict[str, float],
+        context: CostContext,
+    ) -> CostItem:
+        """One exchanger's installed cost, on area (``kA / U``) or on heat duty, per its ``cost_basis``."""
+        match _hx_cost_basis(cfg):
+            case HxCostBasis.AREA:
+                area_m2 = detail.get("kA", 0.0) / cfg[_U_KEY]
+                cost = heat_exchanger_area_cost(
+                    area_m2,
+                    context.hx_area_cost_usd_per_m2,
+                    context.hx_fixed_cost_usd,
+                )
+            case HxCostBasis.DUTY:
+                cost = heat_exchanger_duty_cost(detail.get("Q", 0.0), context.hx_duty_cost_usd_per_W)
+        return CostItem(f"heat_exchanger:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost))
 
     def _mean_node_detail(self, basis: SizingBasis) -> dict[str, dict[str, float]]:
         """Each node's recorded quantities (``P``, ``Q``, ...), reduced over this surface's steps by ``basis``."""
@@ -842,6 +933,7 @@ class GraphSurface(SurfaceComponent):
         for name, cfg in node_cfgs.items():
             _check_node_keys(name, cfg)
             _check_node_efficiency(name, cfg)
+            _check_hx_cost_basis(name, cfg)
             GraphSurface._apply_node_config(nodes[name], conns, cfg, backend)
 
         # ---- Role-tagged nodes, for net power/thermal aggregation ----
@@ -1086,6 +1178,7 @@ class GraphSurface(SurfaceComponent):
         ``turbine``/``condenser``/``pump`` by name) is unaffected.
         """
         detail: dict[str, dict[str, float]] = {}
+        node_cfgs: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
         for name, node in self._nodes.items():
             values: dict[str, float] = {}
             p_attr = getattr(node, "P", None)
@@ -1094,6 +1187,10 @@ class GraphSurface(SurfaceComponent):
             q_attr = getattr(node, "Q", None)
             if q_attr is not None and q_attr.val is not None:
                 values["Q"] = q_attr.val
+            cfg = node_cfgs.get(name, {})
+            if _is_priced_exchanger(cfg) and _hx_cost_basis(cfg) is HxCostBasis.AREA:
+                # Only where it sizes the exchanger, so other plants' histories stay as they were.
+                values["kA"] = node.kA.val
             detail[name] = values
 
             outgoing = [c for c in self._conns if c.source is node]

@@ -43,7 +43,7 @@ See `proposal.md` for the motivation. The current state that shapes the approach
 
 ### D1: One method, `cost_items(basis, context)`, on every flow component
 
-`FlowComponent.cost_items(basis: SizingBasis, context: CostContext) -> list[CostItem]`. `context` (`CostContext`, a frozen dataclass) holds the cross-component inputs a cost needs; it has no fields until D12 adds the loop friction. The base raises `NotImplementedError`. A component with no costs (reservoirs) returns `[]`.
+`FlowComponent.cost_items(basis: SizingBasis, context: CostContext) -> list[CostItem]`. `context` (`CostContext`, a frozen dataclass) holds the inputs a cost needs from outside the component: the heat-exchanger prices from the economic config (D14), and from D12 the loop friction. The base raises `NotImplementedError`. A component with no costs (reservoirs) returns `[]`.
 
 `CostItem` is a frozen dataclass:
 
@@ -175,12 +175,12 @@ For `save_interval = 1`, mean = Σ value·Δt ÷ Σ Δt equals today's `time_wei
 
 ### D14: Plant heat exchangers report a cost item, zero by default
 
-Each `HeatExchanger` and `SimpleHeatExchanger` node reports a `SURFACE_PLANT` item. A node's `cost_basis` (`HxCostBasis`, a `StrEnum`) picks the formula:
+Each `HeatExchanger` node, and each `SimpleHeatExchanger` node that is not a cooler or condenser, reports a `SURFACE_PLANT` item, `heat_exchanger:<node>`. Coolers and condensers are left out because they are already priced as cooling towers; an exchanger item as well would count them twice once the coefficients are set. A node's `cost_basis` (`HxCostBasis`, a `StrEnum`) picks the formula:
 
 - `AREA`: `PPI_HX × (a × A + b)`, genGEO's form, with `A = kA / U`. TESPy gives `kA` for a `HeatExchanger`, and the node config must give `U` (`overall_heat_transfer_coefficient_W_per_m2K`). Only a `HeatExchanger` accepts `AREA`, since a `SimpleHeatExchanger` has no second side and so no `kA`.
 - `DUTY` (default): `PPI_HX × c × |Q|`.
 
-`Q` and `kA` are run means, like every other plant size. The coefficients `a`, `b` and `c` are economic config fields that default to 0, so every exchanger appears in the cost items while results stay the same. Turning costs on is a config change plus a golden update.
+`Q` and `kA` are run means, like every other plant size; `kA` is recorded only for nodes with `cost_basis: area`. Both formulas get the same installed markups as the other plant equipment. The coefficients `a`, `b` and `c` are economic config fields (`hx_area_cost_usd_per_m2`, `hx_fixed_cost_usd`, `hx_duty_cost_usd_per_W`) that default to 0 and reach the surface through `CostContext`, so every exchanger appears in the cost items while results stay the same. Turning costs on is a config change plus a golden update. A `cost_basis` or `U` that cannot be priced (an unknown basis, `area` on a `SimpleHeatExchanger`, `area` without a positive `U`, `U` without `area`, either on another node type) raises `ConfigError` at load.
 
 ### D15: CO2 with an open cooling tower is rejected when the config loads
 

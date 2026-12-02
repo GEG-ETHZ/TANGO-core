@@ -24,6 +24,7 @@ from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface, GraphSurfaceHistory
 from tango_core.components.surface.plant_costs import (
     cooling_tower_cost,
+    installed_cost,
     pump_cost,
     surface_pipe_cost,
     turbine_generator_cost,
@@ -31,7 +32,7 @@ from tango_core.components.surface.plant_costs import (
 from tango_core.components.well.base import WellRole
 from tango_core.components.well.lumped import LumpedProductionWellWithPump, ProductionWellWithPumpHistory
 from tango_core.core.costs import CostCategory, CostContext, CostItem, DrillingQuantity, SizingBasis
-from tango_core.core.economic_constants import PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
+from tango_core.core.economic_constants import PPI_HX, PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
 from tango_core.core.errors import ConfigError
 from tango_core.core.time_stepping import TimeHistory
 from tango_core.workflows.workflow import Workflow
@@ -438,3 +439,96 @@ def test_co2_plant_with_an_open_tower_is_rejected_at_load() -> None:
 def test_water_plant_with_an_open_tower_loads() -> None:
     """Water has an open-tower coefficient, so the same change on a water plant is accepted."""
     Workflow(_with_tower_design("EGS_electric.yml", "condenser", "open"))
+
+
+# ---------------------------------------------------------------------------
+# Heat exchangers (design D14)
+# ---------------------------------------------------------------------------
+
+
+def test_heat_exchanger_priced_on_duty() -> None:
+    """An exchanger that is not a cooler or condenser is priced on its heat duty, installed like other equipment."""
+    cost_per_w = 0.02
+    items = _surface().cost_items(SizingBasis.AVERAGE, CostContext(hx_duty_cost_usd_per_W=cost_per_w))
+    [heater] = [item for item in items if item.name == "heat_exchanger:dh"]
+    assert heater.category is CostCategory.SURFACE_PLANT
+    assert heater.capex_usd == pytest.approx(installed_cost(PPI_HX * cost_per_w * 9.0e6), rel=_REL)
+    assert not [
+        item for item in items if item.name.startswith("heat_exchanger:") and item.name != "heat_exchanger:dh"
+    ]
+
+
+def _orc_with(node: str, **settings: object) -> dict[str, Any]:
+    cfg: dict[str, Any] = yaml.safe_load((_TEMPLATES / "hydro_ORC_electric.yml").read_text(encoding="utf-8"))
+    cfg["sim_config"]["num_tsteps"] = 2
+    cfg["components"]["surface"]["power_plant"]["nodes"][node].update(settings)
+    return cfg
+
+
+def test_every_exchanger_reports_an_item_at_no_cost_by_default() -> None:
+    """With the default prices each exchanger is a cost item of 0, so the plant CAPEX is unchanged."""
+    wf = Workflow(_orc_with("evaporator"))
+    wf.run()
+    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    assert isinstance(surface, GraphSurface)
+    exchangers = [item for item in _items(surface) if item.name.startswith("heat_exchanger:")]
+    assert [item.name for item in exchangers] == [
+        "heat_exchanger:evaporator",
+        "heat_exchanger:preheater",
+        "heat_exchanger:orc_desuperheater",
+        "heat_exchanger:orc_condenser",
+    ]
+    assert all(item.capex_usd == 0.0 for item in exchangers)
+
+
+def test_heat_exchanger_priced_on_area() -> None:
+    """``cost_basis: area`` records TESPy's kA and prices the area ``kA / U``; the economic CAPEX includes it."""
+    u_w_per_m2k = 800.0
+    cfg = _orc_with("evaporator", cost_basis="area", overall_heat_transfer_coefficient_W_per_m2K=u_w_per_m2k)
+    cfg["economic"].update(hx_area_cost_usd_per_m2=300.0, hx_fixed_cost_usd=1.0e4)
+    wf = Workflow(cfg)
+    wf.run()
+    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    assert isinstance(surface, GraphSurface)
+    ka = surface._mean_node_detail(SizingBasis.AVERAGE)["evaporator"]["kA"]  # noqa: SLF001
+    assert ka > 0.0
+    expected = installed_cost(PPI_HX * (300.0 * ka / u_w_per_m2k + 1.0e4))
+    economic = wf._economic  # noqa: SLF001
+    assert isinstance(economic, DoubletEconomicComponent)
+    assert economic.state.CAPEX_surface_plant.get_fresh() == pytest.approx(
+        _SURFACE_COST_PINS["hydro_ORC_electric.yml"][0] + expected,
+        rel=_REL,
+    )
+
+
+@pytest.mark.parametrize(
+    ("node", "settings", "match"),
+    [
+        (
+            "orc_desuperheater",
+            {"cost_basis": "area", "overall_heat_transfer_coefficient_W_per_m2K": 800.0},
+            "needs a HeatExchanger",
+        ),
+        ("evaporator", {"cost_basis": "area"}, "positive number"),
+        (
+            "evaporator",
+            {"cost_basis": "area", "overall_heat_transfer_coefficient_W_per_m2K": 0.0},
+            "positive number",
+        ),
+        (
+            "evaporator",
+            {"overall_heat_transfer_coefficient_W_per_m2K": 800.0},
+            "read only with cost_basis: area",
+        ),
+        ("evaporator", {"cost_basis": "volume"}, "must be one of"),
+        ("orc_turbine", {"cost_basis": "duty"}, "apply only to a HeatExchanger"),
+    ],
+)
+def test_heat_exchanger_cost_basis_is_checked_at_load(
+    node: str,
+    settings: dict[str, object],
+    match: str,
+) -> None:
+    """An exchanger cost basis that cannot be priced fails when the config loads, naming the node."""
+    with pytest.raises(ConfigError, match=rf"{node}.*{match}"):
+        Workflow(_orc_with(node, **settings))

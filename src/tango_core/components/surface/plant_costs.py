@@ -16,18 +16,26 @@ port wiring, where a negative base would give NaN.
 
 Known scope limits:
 
-- **District-heating and ORC heat exchangers are not costed.** Only
-  ``SimpleHeatExchanger`` coolers and condensers are (as cooling towers), so a
+- **Heat exchangers cost nothing by default.** Each ``HeatExchanger`` and
+  ``SimpleHeatExchanger`` that is not a cooler or condenser is priced by
+  ``heat_exchanger_area_cost`` or ``heat_exchanger_duty_cost``, whose
+  coefficients default to 0 in the economic config. Until they are set, a
   pure direct-heat plant has a plant capital cost of 0, and its LCOH
-  understates the true cost.
+  understates the true cost. Coolers and condensers are priced by
+  ``cooling_tower_cost`` instead, never as heat exchangers too: the tower
+  cost already covers the equipment that rejects their heat, so pricing
+  them both ways would count it twice.
 - **No cost-year interpolation.** One fixed-year cost-index snapshot
   (``core/economic_constants.py``) is used, since tango has no calendar.
 """
 
 from __future__ import annotations
 
+from enum import StrEnum
+
 from tango_core.core.economic_constants import (
     BEC_MARKUP,
+    PPI_HX,
     PPI_PE,
     PPI_PIPE,
     PPI_PUMP,
@@ -36,6 +44,17 @@ from tango_core.core.economic_constants import (
     X_IC_SURFACE,
     X_PC_SURFACE,
 )
+
+
+class HxCostBasis(StrEnum):
+    """What a heat exchanger's capital cost is sized on, set per node by ``cost_basis``."""
+
+    DUTY = "duty"
+    """Its run-mean heat duty ``|Q|``. The default."""
+    AREA = "area"
+    """Its area, ``kA / U``: TESPy's run-mean ``kA`` over the node's ``overall_heat_transfer_coefficient_W_per_m2K``.
+    Only a two-sided ``HeatExchanger`` has a ``kA``."""
+
 
 DEFAULT_TEMPERATURE_RANGE_K: float = 0.0
 """Condensation temperature range (K) passed to the BAC regression; no template sets one."""
@@ -217,6 +236,27 @@ def cooling_parasitic_power(
         DEFAULT_TEMPERATURE_RANGE_K,
     )
     return abs(q_w) * fraction
+
+
+def heat_exchanger_area_cost(area_m2: float, cost_per_m2: float, fixed_cost: float) -> float:
+    """Primary equipment cost ($) of a heat exchanger sized on its area: ``PPI_HX*(a*A + b)``.
+
+    Args:
+        area_m2: Heat-transfer area (m²).
+        cost_per_m2: ``a``, the cost per m² before the cost index.
+        fixed_cost: ``b``, the cost per exchanger before the cost index.
+    """
+    return PPI_HX * (cost_per_m2 * area_m2 + fixed_cost)
+
+
+def heat_exchanger_duty_cost(q_w: float, cost_per_w: float) -> float:
+    """Primary equipment cost ($) of a heat exchanger sized on its heat duty: ``PPI_HX*c*|Q|``.
+
+    Args:
+        q_w: Run-mean heat duty (W); its magnitude is used.
+        cost_per_w: ``c``, the cost per W before the cost index.
+    """
+    return PPI_HX * cost_per_w * abs(q_w)
 
 
 def surface_pipe_cost(length_m: float, diameter_m: float) -> float:

@@ -115,7 +115,14 @@ class DrillingQuantity:
 
 @dataclass(frozen=True)
 class CostContext:
-    """Inputs to a component's costs that come from the rest of the circuit, gathered by the economic component.
+    """Inputs to a component's costs that the economic component holds, passed to every component.
 
-    It has no fields while no component's cost depends on the rest of the circuit.
+    Each price defaults to 0, which leaves that equipment at no capital cost.
     """
+
+    hx_area_cost_usd_per_m2: float = 0.0
+    """Heat-exchanger cost per m² of area, before the cost index (``a`` in ``PPI_HX*(a*A + b)``)."""
+    hx_fixed_cost_usd: float = 0.0
+    """Heat-exchanger cost per exchanger priced on area, before the cost index (``b``)."""
+    hx_duty_cost_usd_per_W: float = 0.0  # noqa: N815
+    """Heat-exchanger cost per W of heat duty, before the cost index (``c`` in ``PPI_HX*c*|Q|``)."""

@@ -147,6 +147,16 @@ class DoubletEconomicComponent(EconomicComponent):
     well SECTION (see ``_compute_well_capex``'s docstring for what counts as
     one section). GenGEO's default cost basis."""
 
+    hx_area_cost_usd_per_m2: float = Field(default=0.0, ge=0.0, frozen=True)
+    """Heat-exchanger cost per m² of area, before the cost index, for exchangers with
+    ``cost_basis: area`` (``a`` in ``PPI_HX*(a*A + b)``). Defaults to 0: not costed."""
+    hx_fixed_cost_usd: float = Field(default=0.0, ge=0.0, frozen=True)
+    """Heat-exchanger cost per exchanger with ``cost_basis: area``, before the cost index (``b``).
+    Defaults to 0."""
+    hx_duty_cost_usd_per_W: float = Field(default=0.0, ge=0.0, frozen=True)  # noqa: N815
+    """Heat-exchanger cost per W of heat duty, before the cost index, for exchangers with
+    ``cost_basis: duty``, the default (``c`` in ``PPI_HX*c*|Q|``). Defaults to 0: not costed."""
+
     state: EconomicState = Field(default_factory=EconomicState)
     """Final economic results, computed once after the last timestep."""
 
@@ -170,9 +180,12 @@ class DoubletEconomicComponent(EconomicComponent):
         s = self.state
 
         drilling = [quantity for c in components.values() for quantity in c.drilling_quantities()]
-        items = [
-            item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, CostContext())
-        ]
+        context = CostContext(
+            hx_area_cost_usd_per_m2=self.hx_area_cost_usd_per_m2,
+            hx_fixed_cost_usd=self.hx_fixed_cost_usd,
+            hx_duty_cost_usd_per_W=self.hx_duty_cost_usd_per_W,
+        )
+        items = [item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, context)]
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
         surface = surfaces[0] if surfaces else None
 

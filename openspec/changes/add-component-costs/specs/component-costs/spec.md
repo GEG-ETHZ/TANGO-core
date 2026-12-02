@@ -116,7 +116,7 @@ Startup power SHALL be the loop's total frictional pressure loss at the first ac
 
 ### Requirement: Plant heat exchangers report a cost item
 
-Every `HeatExchanger` and `SimpleHeatExchanger` node SHALL report a `SURFACE_PLANT` cost item, priced on area when its `cost_basis` is `AREA` and on heat duty otherwise. The cost coefficients SHALL default to 0.
+Every `HeatExchanger` node, and every `SimpleHeatExchanger` node that is not a cooler or condenser (those are priced as cooling towers), SHALL report a `SURFACE_PLANT` cost item, priced on area when its `cost_basis` is `AREA` and on heat duty otherwise. The cost coefficients SHALL default to 0.
 
 #### Scenario: Default coefficients
 
