@@ -6,11 +6,13 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from tango_core.components.well.base import WellRole
 
 
@@ -126,3 +128,70 @@ class CostContext:
     """Heat-exchanger cost per exchanger priced on area, before the cost index (``b``)."""
     hx_duty_cost_usd_per_W: float = 0.0  # noqa: N815
     """Heat-exchanger cost per W of heat duty, before the cost index (``c`` in ``PPI_HX*c*|Q|``)."""
+
+
+@dataclass
+class RunningMean:
+    """One quantity's running totals over the accepted steps that reported it: enough for its time-weighted mean.
+
+    While every step has the same length the mean is the plain mean,
+    computed as one (``total / count``), exactly as ``time_weighted_mean``
+    computes it over a recorded history; otherwise each value counts for
+    the length of its step.
+    """
+
+    total: float = 0.0
+    """Sum of the values."""
+    weighted_total: float = 0.0
+    """Sum of each value times the length of its step (s)."""
+    count: int = 0
+    """Number of steps added."""
+    duration_s: float = 0.0
+    """Summed length of the steps added (s)."""
+    first_dt_s: float = 0.0
+    """Length of the first step added (s)."""
+    uniform: bool = True
+    """Whether every step added so far has had the first one's length."""
+
+    def add(self, value: float, dt: float) -> None:
+        """Add one accepted step's value and the step's length (s)."""
+        if self.count == 0:
+            self.first_dt_s = dt
+        elif dt != self.first_dt_s:
+            self.uniform = False
+        self.total += value
+        self.weighted_total += value * dt
+        self.duration_s += dt
+        self.count += 1
+
+    def mean(self) -> float:
+        """The time-weighted mean over the steps added, or 0.0 before any."""
+        if self.count == 0:
+            return 0.0
+        if self.uniform:
+            return self.total / self.count
+        return self.weighted_total / self.duration_s
+
+
+@dataclass
+class SizingAccumulators:
+    """Running totals of the quantities a component's costs and output are sized on, over every accepted step.
+
+    Updated on every accepted step whatever the component's
+    ``save_interval``, so sizing does not depend on how much of the run is
+    recorded. Costs are not accumulated, since they are nonlinear in size:
+    the component sizes from these totals, then prices.
+    """
+
+    quantities: dict[str, RunningMean] = field(default_factory=dict)
+    """One entry per quantity name, created the first time a step reports it."""
+
+    def add(self, values: Mapping[str, float], dt: float) -> None:
+        """Add one accepted step: each reported quantity's value, and the step's length (s)."""
+        for name, value in values.items():
+            self.quantities.setdefault(name, RunningMean()).add(value, dt)
+
+    def mean(self, name: str) -> float:
+        """The time-weighted mean of ``name`` over the steps that reported it, or 0.0 if none did."""
+        running = self.quantities.get(name)
+        return running.mean() if running is not None else 0.0

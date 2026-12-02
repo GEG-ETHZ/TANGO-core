@@ -113,6 +113,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
+from tango_core.core.costs import SizingAccumulators
 from tango_core.core.errors import ConfigError
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream, StreamHistory
@@ -163,6 +164,11 @@ class Component(BaseModel, ABC, StateMethods):
     """Time axis of this component's recorded history: the step behind each
     recorded entry (see ``record_step``)."""
 
+    sizing: SizingAccumulators = Field(default_factory=SizingAccumulators)
+    """Running totals of the quantities this component's costs and output are
+    sized on (``_sizing_quantities``), over every accepted step whatever
+    ``save_interval`` is."""
+
     keeps_external_state: ClassVar[bool] = False
     """Whether part of this component's memory across steps lives outside
     ``state``, in an external simulator that only ``accept_timestep()``
@@ -172,6 +178,9 @@ class Component(BaseModel, ABC, StateMethods):
     _held_records: list[tuple[TimeStep, list[Any]]] = PrivateAttr(default_factory=list)
     """Steps solved earlier in the current sync interval, each with a copy of
     the state ``record_step`` would have recorded for it (see ``hold_step_record``)."""
+    _held_sizing: list[tuple[float, dict[str, float]]] = PrivateAttr(default_factory=list)
+    """Every step solved earlier in the current sync interval, recorded or not: its
+    length (s) and its sizing quantities, added to ``sizing`` once the interval is accepted."""
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -258,15 +267,33 @@ class Component(BaseModel, ABC, StateMethods):
         """
         self.state = copy.deepcopy(snapshot)
 
-    def record_step(self, step: TimeStep) -> None:
-        """Record this component's state for an accepted ``step``, with the step itself.
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The current step's values of the quantities this component's costs and output are sized on.
 
-        Appends ``step`` to ``time_history`` whenever ``record()`` pushes
-        state, so the two stay aligned under ``save_interval`` thinning.
+        Read after each accepted step into ``sizing``. A component that sizes
+        nothing returns an empty dict.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning an empty dict, so that a new kind
+                of component never sizes its equipment on nothing by omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement _sizing_quantities(). Return an empty dict if nothing "
+            "it reports is sized on its run.",
+        )
+
+    def record_step(self, step: TimeStep) -> None:
+        """Add an accepted ``step`` to ``sizing``, and record this component's state for it, with the step itself.
+
+        ``sizing`` takes every accepted step. ``time_history`` takes ``step``
+        whenever ``record()`` pushes state, so the two stay aligned under
+        ``save_interval`` thinning.
 
         Args:
             step: The step that was just accepted.
         """
+        self.sizing.add(self._sizing_quantities(), step.dt)
         if not self.is_recorded(step.index):
             return
         self.time_history.record(step)
@@ -282,20 +309,31 @@ class Component(BaseModel, ABC, StateMethods):
         solves; ``record_held_steps`` records the copies from the pass that
         is accepted.
 
+        Its sizing quantities are held for every step, recorded or not.
+
         Args:
             step: The step that was just solved.
         """
+        self._held_sizing.append((step.dt, self._sizing_quantities()))
         if self.is_recorded(step.index):
             self._held_records.append(
                 (step, [copy.deepcopy(state) for state, _ in self._state_history_pairs()]),
             )
 
     def discard_held_steps(self) -> None:
-        """Drop the held records, at the start of each pass over a sync interval."""
+        """Drop the held records and sizing quantities, at the start of each pass over a sync interval."""
         self._held_records.clear()
+        self._held_sizing.clear()
 
     def record_held_steps(self) -> None:
-        """Record the held copies in step order, then drop them; called once the interval is accepted."""
+        """Add the held sizing quantities and record the held copies, in step order, then drop them.
+
+        Called once the interval is accepted, so a step the convergence loop
+        solved again is counted once.
+        """
+        for dt, values in self._held_sizing:
+            self.sizing.add(values, dt)
+        self._held_sizing.clear()
         for step, states in self._held_records:
             self.time_history.record(step)
             for state, (_, history) in zip(states, self._state_history_pairs(), strict=True):

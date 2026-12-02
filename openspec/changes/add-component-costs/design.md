@@ -160,18 +160,15 @@ Alternative considered: size on the thermosiphon's whole driving power at the fi
 
 ### D13: Sizing quantities accumulate on every accepted step
 
-Every component keeps running totals of the quantities it sizes on, in a `SizingAccumulators` field next to `time_history`. They are updated on every accepted step, whatever `save_interval` is (including `None`):
+Every component keeps running totals of the quantities it sizes on, in a `SizingAccumulators` field (`sizing`) next to `time_history`. They are updated on every accepted step, whatever `save_interval` is (including `None`). Each quantity has its own `RunningMean`: the sum of its values, the sum of each value times its step length, the count, and the elapsed time. A quantity is counted only over the steps that report it, so a quantity present on some steps only (D12's pump-mode power) has its mean over those steps.
 
-- the time integral and the elapsed time (mean = integral ÷ time);
-- the running maximum;
-- the value at the first step;
-- for a quantity with a condition (D12's pump-mode steps), the integral and time over the steps that meet it.
+D12 adds the value at the first step. A running maximum is added with the first sizing basis that needs one.
 
 `record_step` updates them before its `save_interval` check. The sub-stepped path (`hold_step_record` / `record_held_steps`) holds each step's contribution and adds it only when the interval is accepted, so a step re-solved by the convergence loop is counted once. Each component names its quantities by implementing `_sizing_quantities()`, which returns the current step's values; the base class raises `NotImplementedError`.
 
 Costs are not accumulated: they are nonlinear in size (pump power to the 0.7, turbine power to the 0.745, cooling duty to the 0.8), so the component sizes first and then costs. Energy over the run (net electric and thermal) is an accumulated integral too. Per-year totals, which D8's year-by-year cash flow needs, are added in that change.
 
-For `save_interval = 1`, mean = Σ value·Δt ÷ Σ Δt equals today's `time_weighted_mean` over the history up to floating-point summation order. No golden changes, and the pinned unit tests compare at a tolerance that allows for summation order.
+While every step has the same length the mean is computed as `Σ value ÷ count`, otherwise as `Σ value·Δt ÷ Σ Δt`, with the same operations in the same order as `time_weighted_mean` over a history recorded at `save_interval = 1`. So the means are bit-identical to today's, and no golden or pinned value changes.
 
 ### D14: Plant heat exchangers report a cost item, zero by default
 

@@ -15,7 +15,7 @@ from tango_core.core.component import FlowComponent
 from tango_core.core.constants import GRAVITY
 from tango_core.core.costs import CostCategory, CostItem, DrillingQuantity, SizingBasis
 from tango_core.core.stream import Stream
-from tango_core.core.time_stepping import TimeStep, time_weighted_mean
+from tango_core.core.time_stepping import TimeStep
 
 if TYPE_CHECKING:
     from tango_core.core.costs import CostContext
@@ -119,22 +119,26 @@ class WellComponent(FlowComponent):
         """
         return []
 
-    def _downhole_pump_item(self, basis: SizingBasis, pump_power_watts: list[float]) -> CostItem:
-        """The downhole pump's electricity draw, sized on ``basis`` over this well's own steps.
+    def _sizing_quantities(self) -> dict[str, float]:
+        """Size nothing: a well's drilling is priced from its geometry. A pumped well overrides this."""
+        return {}
 
-        Its capital cost is not modeled, so the item carries the parasitic
-        power only.
+    def _downhole_pump_item(self, basis: SizingBasis) -> CostItem:
+        """The downhole pump's electricity draw, sized on ``basis`` over every one of this well's steps.
+
+        Read from ``sizing``'s ``pump_power_watts``, which a pumped well's
+        ``_sizing_quantities`` reports. Its capital cost is not modeled, so
+        the item carries the parasitic power only.
 
         Args:
             basis: Which part of the run sizes the pump.
-            pump_power_watts: The pump's recorded power draw (W), one value per recorded step.
 
         Returns:
             One item, named ``downhole_pump``.
         """
         match basis:
             case SizingBasis.AVERAGE:
-                power_w = time_weighted_mean(pump_power_watts, self.time_history.dt)
+                power_w = self.sizing.mean("pump_power_watts")
         return CostItem(
             name="downhole_pump",
             category=CostCategory.DRILLING,

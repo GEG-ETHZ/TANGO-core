@@ -21,7 +21,7 @@ import pytest
 import yaml
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
-from tango_core.components.surface.graph import GraphSurface, GraphSurfaceHistory
+from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.surface.plant_costs import (
     cooling_tower_cost,
     installed_cost,
@@ -30,11 +30,17 @@ from tango_core.components.surface.plant_costs import (
     turbine_generator_cost,
 )
 from tango_core.components.well.base import WellRole
-from tango_core.components.well.lumped import LumpedProductionWellWithPump, ProductionWellWithPumpHistory
-from tango_core.core.costs import CostCategory, CostContext, CostItem, DrillingQuantity, SizingBasis
+from tango_core.components.well.lumped import LumpedProductionWellWithPump
+from tango_core.core.costs import (
+    CostCategory,
+    CostContext,
+    CostItem,
+    DrillingQuantity,
+    SizingAccumulators,
+    SizingBasis,
+)
 from tango_core.core.economic_constants import PPI_HX, PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
 from tango_core.core.errors import ConfigError
-from tango_core.core.time_stepping import TimeHistory
 from tango_core.workflows.workflow import Workflow
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
@@ -103,15 +109,33 @@ def _constant_history(detail: dict[str, dict[str, float]]) -> dict[str, dict[str
     }
 
 
+def _sizing(series: dict[str, list[float]], durations: tuple[float, ...] = _DURATIONS) -> SizingAccumulators:
+    """Accumulators fed one step at a time, as ``record_step`` feeds them, from each quantity's per-step values."""
+    sizing = SizingAccumulators()
+    for step, dt in enumerate(durations):
+        sizing.add({name: values[step] for name, values in series.items()}, dt)
+    return sizing
+
+
 def _surface(
     node_history: dict[str, dict[str, list[float]]] | None = None,
     *,
     record_node_detail: bool = True,
 ) -> GraphSurface:
-    """A ``GraphSurface`` with ``_NODES`` and a fixed two-step history, built without a TESPy network.
+    """A ``GraphSurface`` with ``_NODES`` and two fixed steps in its sizing accumulators, built without TESPy.
 
     By default each node's run mean is its ``_NODE_DETAIL`` value.
     """
+    nodes = _constant_history(_NODE_DETAIL) if node_history is None else node_history
+    series = {
+        "net_power_W": [1.9e6, 1.7e6],
+        "net_thermal_W": [0.0, 4.0e5],
+        **{
+            f"node_detail/{node}/{quantity}": values
+            for node, quantities in nodes.items()
+            for quantity, values in quantities.items()
+        },
+    }
     return GraphSurface.model_construct(
         well_spacing=1000.0,
         pipe_diameter=0.3,
@@ -119,12 +143,7 @@ def _surface(
         common=SimpleNamespace(surface_temperature=288.15, fluid_name="H2O"),
         approach_temperature=7.0,
         record_node_detail=record_node_detail,
-        history=GraphSurfaceHistory(
-            net_power_W=[1.9e6, 1.7e6],
-            net_thermal_W=[0.0, 4.0e5],
-            node_history=_constant_history(_NODE_DETAIL) if node_history is None else node_history,
-        ),
-        time_history=TimeHistory(t_start=[0.0, 1.0], dt=list(_DURATIONS)),
+        sizing=_sizing(series),
     )
 
 
@@ -289,8 +308,7 @@ def test_production_pump_parasitic_power() -> None:
     """A pumped well reports its pump's draw as the time-weighted mean over its own steps, at no capital cost."""
     well = LumpedProductionWellWithPump.model_construct(
         component_idx=3,
-        history=ProductionWellWithPumpHistory(pump_power_watts=[8.0e4, 4.0e4]),
-        time_history=TimeHistory(t_start=[0.0, 1.0], dt=list(_DURATIONS)),
+        sizing=_sizing({"pump_power_watts": [8.0e4, 4.0e4]}),
     )
     [item] = well.cost_items(SizingBasis.AVERAGE, CostContext())
     assert (item.name, item.category, item.capex_usd) == ("downhole_pump", CostCategory.DRILLING, 0.0)
@@ -532,3 +550,33 @@ def test_heat_exchanger_cost_basis_is_checked_at_load(
     """An exchanger cost basis that cannot be priced fails when the config loads, naming the node."""
     with pytest.raises(ConfigError, match=rf"{node}.*{match}"):
         Workflow(_orc_with(node, **settings))
+
+
+# ---------------------------------------------------------------------------
+# Sizing does not depend on what is recorded (design D13)
+# ---------------------------------------------------------------------------
+
+
+def _costs_with_save_interval(save_interval: int | None) -> tuple[dict[str, list[CostItem]], dict[str, Any]]:
+    """``EGS_electric`` (a turbine, a condenser, a pumped production well) over 6 steps, every component
+    recording at ``save_interval``: each component's cost items, and the economic results.
+    """
+    cfg = yaml.safe_load((_TEMPLATES / "EGS_electric.yml").read_text(encoding="utf-8"))
+    cfg["sim_config"]["num_tsteps"] = 6
+    for block in cfg["components"].values():
+        block["save_interval"] = save_interval
+    wf = Workflow(cfg)
+    wf.run()
+    components = wf._orchestrator.components  # noqa: SLF001
+    items = {name: c.cost_items(SizingBasis.AVERAGE, CostContext()) for name, c in components.items()}
+    return items, wf.to_dict()["economic"]["state"]
+
+
+@pytest.mark.parametrize("save_interval", [3, None])
+def test_recording_less_of_the_run_does_not_change_costs(save_interval: int | None) -> None:
+    """Every cost item and economic result is the same at ``save_interval: 3`` or ``None`` as at 1."""
+    items, economic = _costs_with_save_interval(save_interval)
+    reference_items, reference_economic = _costs_with_save_interval(1)
+    assert items == reference_items
+    assert economic == reference_economic
+    assert any(item.parasitic_power_W > 0.0 for item in items["production_well_upper"])

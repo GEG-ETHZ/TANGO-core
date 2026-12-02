@@ -34,7 +34,7 @@ flowchart TB
 2. **Build.** Each entry under `components:` names a `type` and a `variant`. `components/registry.py` maps that pair to a class, for example `("reservoir", "lumped")` → `LumpedReservoir`, and the class is built straight from the YAML. The object holds exactly what the file says ([object == config](https://github.com/GEG-ETHZ/TANGO-core/blob/main/CONTRIBUTING.md#rule-object-is-config)).
 3. **Choose how to solve.** When `sim_config.injection_mode` is set, the workflow picks `SystemBCIteration`, which iterates every timestep until the circuit closes. Every shipped example sets it. Without it, the workflow picks `SystemDirect`, which makes one pass per timestep.
 4. **Step through time.** `SimConfig.time_stepping_for()` gives the run's subsystems and their time grids, which split the run into sync intervals (see [time stepping](https://github.com/GEG-ETHZ/TANGO-core/blob/main/docs/runtime/time-stepping.md)); with the `num_tsteps`/`dt_years` shorthand, every step is its own interval. For each interval, the components are solved in circuit order: injection well → reservoir → production well(s) → surface plant → back to the injection well, each subsystem through its own steps. Each component turns its inlet `Stream` into an outlet `Stream`.
-5. **Price it.** After the last timestep, the economics component reads the solved components and their histories once and computes CAPEX, OPEX and LCOE. It never feeds back into the physics.
+5. **Price it.** After the last timestep, the economics component asks each solved component for its costs and output once and computes CAPEX, OPEX and LCOE. It never feeds back into the physics.
 6. **Save.** `results_export.write_results` writes the config with every solved value (reloadable), a per-step CSV and an economics CSV.
 
 ## The ideas you need
@@ -51,7 +51,7 @@ flowchart TB
 
 **Economics is one central component.** The wells, reservoir and plant hold no cost logic. `components/economic/doublet.py::DoubletEconomicComponent` reads all of them after the last timestep and prices them by category: wells (one drilling-cost formula per well section), the surface plant (per TESPy node: turbine and generator, injection pump, cooler/condenser), surface pipes, and fixed permitting and exploration costs. It then computes OPEX and LCOE from the run-averaged net power. The reservoir is not costed, and neither is a direct-heat exchanger. Costing each component inside the component itself is not implemented.
 
-**History.** After each timestep, every component appends its state to a matching history (`*History`), and the step itself to `time_history`. Economics and the CSV export read these histories, not just the final value, and weight each entry by the length of its step.
+**History.** After each timestep, every component appends its state to a matching history (`*History`), and the step itself to `time_history`, every `save_interval` steps. The CSV export reads these histories. Costs and output are sized instead from running totals (`sizing`) that every component updates on every accepted step whatever its `save_interval`, weighting each step by its length, so recording less of the run does not change them.
 
 ## The folders
 

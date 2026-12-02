@@ -121,7 +121,7 @@ from tango_core.core.locked_state import LockedState
 from tango_core.core.policies import ComponentRole
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
-from tango_core.core.time_stepping import TimeStep, time_weighted_mean
+from tango_core.core.time_stepping import TimeStep
 
 if TYPE_CHECKING:
     from tespy.connections import Connection
@@ -219,6 +219,9 @@ def _check_node_keys(name: str, cfg: dict[str, Any]) -> None:
             f"{sorted(_NODE_KEYS)}, plus {sorted(p + '{N}' for p in _PORT_SUFFIXED_ATTRS)}.",
         )
 
+
+_NODE_DETAIL_PREFIX = "node_detail/"
+"""Prefix of a node quantity's name in ``GraphSurface.sizing``: ``node_detail/<node>/<quantity>``."""
 
 _COOLING_SUBTYPES = ("cooler", "condenser")
 """``Subtype`` values of a ``SimpleHeatExchanger`` priced as a cooling tower rather than as a heat exchanger."""
@@ -735,40 +738,45 @@ class GraphSurface(SurfaceComponent):
                 cost = heat_exchanger_duty_cost(detail.get("Q", 0.0), context.hx_duty_cost_usd_per_W)
         return CostItem(f"heat_exchanger:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost))
 
+    def _sizing_quantities(self) -> dict[str, float]:
+        """Net power and heat, and every node quantity in ``node_detail`` (``P``, ``Q``, ``kA``, ...).
+
+        Node quantities are named ``node_detail/<node>/<quantity>``; none are
+        reported with ``record_node_detail`` off.
+        """
+        values = {
+            "net_power_W": self.state.net_power_W.get_fresh(),
+            "net_thermal_W": self.state.net_thermal_W.get_fresh(),
+        }
+        for node_name, quantities in self.state.node_detail.get_fresh().items():
+            for quantity, value in quantities.items():
+                values[f"{_NODE_DETAIL_PREFIX}{node_name}/{quantity}"] = value
+        return values
+
     def _mean_node_detail(self, basis: SizingBasis) -> dict[str, dict[str, float]]:
-        """Each node's recorded quantities (``P``, ``Q``, ...), reduced over this surface's steps by ``basis``."""
-        match basis:
-            case SizingBasis.AVERAGE:
-                durations = self.time_history.dt
-                return {
-                    node_name: {
-                        quantity: time_weighted_mean(values, durations)
-                        for quantity, values in quantities.items()
-                    }
-                    for node_name, quantities in self.history.node_history.items()
-                }
+        """Each node's quantities (``P``, ``Q``, ...), reduced by ``basis`` over every step that reported them."""
+        detail: dict[str, dict[str, float]] = {}
+        for name, running in self.sizing.quantities.items():
+            if not name.startswith(_NODE_DETAIL_PREFIX):
+                continue
+            node_name, _, quantity = name.removeprefix(_NODE_DETAIL_PREFIX).rpartition("/")
+            match basis:
+                case SizingBasis.AVERAGE:
+                    detail.setdefault(node_name, {})[quantity] = running.mean()
+        return detail
 
     def net_output(self, basis: SizingBasis) -> NetOutput:
-        """Net electric and thermal power from the recorded ``net_power_W`` and ``net_thermal_W``.
+        """Net electric and thermal power over every step this surface took, from ``sizing``.
 
         Both are already net of every ``role: net_electric`` node (turbines
         positive, pumps negative). For ``SizingBasis.AVERAGE`` each is the
-        mean over this surface's recorded steps, weighted by step length. A
-        surface that recorded no steps (``save_interval: None``) reports 0.
+        mean over this surface's steps, weighted by step length, whatever its
+        ``save_interval``. A surface that took no steps reports 0.
         """
         match basis:
             case SizingBasis.AVERAGE:
-                durations = self.time_history.dt
-                electric_w = (
-                    time_weighted_mean(self.history.net_power_W, durations)
-                    if self.history.net_power_W
-                    else 0.0
-                )
-                thermal_w = (
-                    time_weighted_mean(self.history.net_thermal_W, durations)
-                    if self.history.net_thermal_W
-                    else 0.0
-                )
+                electric_w = self.sizing.mean("net_power_W")
+                thermal_w = self.sizing.mean("net_thermal_W")
         return NetOutput(electric_W=electric_w, thermal_W=thermal_w)
 
     def init(self) -> None:

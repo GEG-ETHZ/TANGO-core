@@ -19,16 +19,15 @@ from pydantic import ValidationError
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
-from tango_core.components.well.lumped import LumpedProductionWellWithPump, ProductionWellWithPumpHistory
+from tango_core.components.well.lumped import LumpedProductionWellWithPump
 from tango_core.components.well.numerical import NumericalWell
 from tango_core.core.constants import YEAR_TO_SECOND
-from tango_core.core.costs import CostContext, SizingBasis
+from tango_core.core.costs import CostContext, SizingAccumulators, SizingBasis
 from tango_core.core.errors import ConfigError
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import (
     FixedGrid,
     SyncRule,
-    TimeHistory,
     TimesGrid,
     TimeStep,
     TimeStepping,
@@ -260,23 +259,17 @@ def test_economic_net_power_is_time_weighted() -> None:
         {"component_idx": -1, "project_maturity": "green_field", "discount_rate": 0.095},
     )
     assert isinstance(economic, DoubletEconomicComponent)
-    durations = [1.0, 99.0]
-    surface = SimpleNamespace(
-        history=SimpleNamespace(net_power_W=[10.0, 1.0], net_thermal_W=[0.0, 2.0]),
-        time_history=TimeHistory(t_start=[0.0, 1.0], dt=durations),
-        power_plant={},
-        common=SimpleNamespace(surface_temperature=290.0),
-        approach_temperature=5.0,
-    )
-    surface.net_output = lambda basis: GraphSurface.net_output(surface, basis)  # type: ignore[arg-type]
-    well = LumpedProductionWellWithPump.model_construct(
-        component_idx=3,
-        history=ProductionWellWithPumpHistory(pump_power_watts=[4.0, 0.0, 1.0]),
-        time_history=TimeHistory(t_start=[0.0, 20.0, 50.0], dt=[20.0, 30.0, 50.0]),
-    )
+    surface_sizing = SizingAccumulators()
+    for net_power_w, net_thermal_w, dt in [(10.0, 0.0, 1.0), (1.0, 2.0, 99.0)]:
+        surface_sizing.add({"net_power_W": net_power_w, "net_thermal_W": net_thermal_w}, dt)
+    surface = GraphSurface.model_construct(sizing=surface_sizing)
+    pump_sizing = SizingAccumulators()
+    for pump_power_w, dt in [(4.0, 20.0), (0.0, 30.0), (1.0, 50.0)]:
+        pump_sizing.add({"pump_power_watts": pump_power_w}, dt)
+    well = LumpedProductionWellWithPump.model_construct(component_idx=3, sizing=pump_sizing)
     [pump] = well.cost_items(SizingBasis.AVERAGE, CostContext())
     assert pump.parasitic_power_W == pytest.approx((4.0 * 20.0 + 1.0 * 50.0) / 100.0)
-    power_w, thermal_w = economic._read_net_power(surface, pump.parasitic_power_W)  # type: ignore[arg-type]  # noqa: SLF001
+    power_w, thermal_w = economic._read_net_power(surface, pump.parasitic_power_W)  # noqa: SLF001
     assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - (4.0 * 20.0 + 1.0 * 50.0) / 100.0)
     assert thermal_w == pytest.approx(2.0 * 99.0 / 100.0)
 
@@ -489,3 +482,30 @@ def test_everything_on_six_month_steps_stays_close_to_the_one_year_run(all_one_y
     )
     for value, reference in zip(_lcoe_and_net_power(fine), _lcoe_and_net_power(all_one_year), strict=True):
         assert value == pytest.approx(reference, rel=_SUBSYSTEM_TOLERANCE)
+
+
+def test_sub_steps_are_sized_once_each_however_often_the_loop_solves_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A surface on 6-month steps under 1-year wells: its sizing counts each of its 50 steps once (design D13).
+
+    The closed loop's enthalpy iteration solves each interval more than once,
+    and the surface's first step of every interval is held, not recorded
+    directly, so both paths into the accumulators are covered.
+    """
+    solves = 0
+    solve = GraphSurface.solve
+
+    def counting_solve(self: GraphSurface, inlet: Stream, step: TimeStep) -> Stream:
+        nonlocal solves
+        solves += 1
+        return solve(self, inlet, step)
+
+    monkeypatch.setattr(GraphSurface, "solve", counting_solve)
+    wf = _run(_wells_and_surface(_fixed(1.0, 25), _fixed(0.5, 50)))
+    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    assert isinstance(surface, GraphSurface)
+    assert solves > 50
+    net_power = surface.sizing.quantities["net_power_W"]
+    assert net_power.count == 50
+    assert net_power.mean() == time_weighted_mean(surface.history.net_power_W, surface.time_history.dt)

@@ -404,7 +404,7 @@ class LumpedProductionWellWithPump(WellComponent):
     """Per-timestep record of the well state."""
 
     def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
-        """Report the downhole pump's electricity draw, averaged over this well's own steps.
+        """Report the downhole pump's electricity draw, averaged over every one of this well's steps.
 
         Args:
             basis: Which part of the run sizes the pump.
@@ -413,7 +413,11 @@ class LumpedProductionWellWithPump(WellComponent):
         Returns:
             One ``downhole_pump`` item.
         """
-        return [self._downhole_pump_item(basis, self.history.pump_power_watts)]
+        return [self._downhole_pump_item(basis)]
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The pump's power draw (W), which sizes its parasitic load."""
+        return {"pump_power_watts": self.state.pump_power_watts.get_fresh()}
 
     def _wellbore_losses(self, mdot: float, P_start: float, T_start: float) -> tuple[float, ...]:
         """Pure calc: friction + hydrostatic loss over this segment from a given starting state.

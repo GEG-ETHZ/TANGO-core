@@ -250,6 +250,10 @@ class GroupedSubsurfaceComponent(FlowComponent, ABC):
             for role, segment in zip(roles, self.segments(), strict=True)
         ]
 
+    def _sizing_quantities(self) -> dict[str, float]:
+        """Size nothing: the loop's drilling is priced from its geometry, and it carries no pump."""
+        return {}
+
     def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
         """Report no equipment beyond the drilling: the loop's segments carry no downhole pump.
 

@@ -343,6 +343,10 @@ class LumpedReservoir(ReservoirComponent):
         """
         return []
 
+    def _sizing_quantities(self) -> dict[str, float]:
+        """Size nothing: the reservoir reports no costs."""
+        return {}
+
     def drilling_quantities(self) -> list[DrillingQuantity]:
         """Report no drilling: the wells that reach the reservoir report their own.
 
