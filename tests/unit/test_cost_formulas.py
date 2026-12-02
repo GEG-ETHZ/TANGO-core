@@ -404,14 +404,16 @@ _SURFACE_COST_PINS: dict[str, tuple[float, float, float]] = {
     "CPG_electric.yml": (7491961.900330924, 1072395.9234325432, 1392986.420126196),
     "EGS_direct_heat.yml": (0.0, 303006.2140812491, -780051.368121928),
     "EGS_electric.yml": (18522762.129679434, 301802.8649273129, 6106250.354480337),
-    "hydro_ORC_electric.yml": (9622064.916532757, 653872.757526172, 7384122.015053317),
+    "hydro_ORC_electric.yml": (9796105.963757006, 653872.757526172, 7384122.015053317),
     "hydro_df_electric.yml": (23223551.116622478, 423371.3875362393, 7954866.10593522),
-    "hydro_direct_heat.yml": (0.0, 447722.2540509238, -1762537.2841970122),
+    "hydro_direct_heat.yml": (28975.87419921746, 447722.2540509238, -1762537.2841970122),
     "hydro_sf_electric.yml": (18824445.48280144, 425056.11794900475, 6658739.119423182),
     "hydro_sf_electric_5spot.yml": (4568811.156414252, 961560.8286216573, 2241036.3102258565),
 }
-"""Each template's ``CAPEX_surface_plant``, ``CAPEX_surface_pipes`` and ``net_power_W`` on a two-step run,
-recorded before the surface's cost formulas moved from the economic component into the surface."""
+"""Each template's ``CAPEX_surface_plant``, ``CAPEX_surface_pipes`` and ``net_power_W`` on a two-step run.
+
+A refactor of the cost code leaves every value unchanged; a change to the cost model changes the values
+it affects here, together with those templates' LCOE goldens in ``tests/regtest/test_templates.py``."""
 _NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
 
 

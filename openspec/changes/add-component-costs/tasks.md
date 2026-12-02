@@ -33,7 +33,7 @@ One commit each; every golden unchanged.
 
 One commit each. Update only the goldens each changes, from runs Chad has checked, and name them in the commit message.
 
-- [ ] 5.1 F23, running cost: `PumpOrValve` costed as a pump on its mean pump-mode power (D12, item 1).
+- [x] 5.1 F23, running cost: `PumpOrValve` costed as a pump on its mean pump-mode power (D12, item 1).
 - [ ] 5.2 F23, startup sizing: `delta_p_friction` history on numerical and grouped wells; `startup_friction_loss_Pa()` on every flow component; `CostContext.loop_friction_loss_Pa`; startup power (D12, item 2). Verify both D12 scenarios.
 
 ## 6. Docs and release

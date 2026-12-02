@@ -62,8 +62,8 @@ _CONFIGS: list[tuple[str, float]] = [
     ("EGS_direct_heat.yml", 0.09220403151106003),
     ("EGS_electric.yml", 1.0196783884745808),
     ("hydro_df_electric.yml", 0.4236438278706548),
-    ("hydro_direct_heat.yml", 0.03600456578455728),
-    ("hydro_ORC_electric.yml", 0.32694303779297584),
+    ("hydro_direct_heat.yml", 0.03601822426107131),
+    ("hydro_ORC_electric.yml", 0.3318584885060791),
     ("hydro_sf_electric.yml", 0.47191635645469593),
     # A change detector only: five-spot economics and well flows are still
     # those of a single doublet (#109), so this LCOE isn't a valid cost.

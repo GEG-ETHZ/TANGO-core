@@ -614,7 +614,11 @@ class GraphSurface(SurfaceComponent):
 
         - ``surface_pipe``: one run of length ``well_spacing``.
         - ``turbine:<node>``: every ``Turbine`` node.
-        - ``pump:<node>``: every ``Compressor`` node.
+        - ``pump:<node>``: every ``Compressor`` node, and every ``PumpOrValve``
+          node, which is a pump in hardware even when a step resolves it to a
+          valve (a thermosiphon does not start by itself). A
+          ``PumpOrValve`` is sized on its mean power over the steps on which
+          it resolved to a pump, 0 if it never did.
         - ``cooling_tower:<set_number>``: the coolers and condensers
           (``SimpleHeatExchanger`` with ``Subtype: cooler`` or ``condenser``)
           that share a ``set_number``, priced as one tower. Within a set, one
@@ -663,7 +667,9 @@ class GraphSurface(SurfaceComponent):
                 equipment.append(
                     CostItem(f"turbine:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)),
                 )
-            elif node_type == "Compressor":
+            elif node_type in ("Compressor", "PumpOrValve"):
+                # A PumpOrValve is a pump in hardware even on steps it resolves to a valve; its P is
+                # reported only on pump-mode steps, so its mean is the mean power while it pumps.
                 cost = pump_cost(node_detail.get(name, {}).get("P", 0.0))
                 equipment.append(CostItem(f"pump:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)))
             elif _is_priced_exchanger(cfg):
