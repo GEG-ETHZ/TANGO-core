@@ -276,7 +276,7 @@ def test_economic_net_power_is_time_weighted() -> None:
     )
     [pump] = well.cost_items(SizingBasis.AVERAGE, CostContext())
     assert pump.parasitic_power_W == pytest.approx((4.0 * 20.0 + 1.0 * 50.0) / 100.0)
-    power_w, thermal_w = economic._read_net_power(surface, {}, pump.parasitic_power_W)  # type: ignore[arg-type]  # noqa: SLF001
+    power_w, thermal_w = economic._read_net_power(surface, pump.parasitic_power_W)  # type: ignore[arg-type]  # noqa: SLF001
     assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - (4.0 * 20.0 + 1.0 * 50.0) / 100.0)
     assert thermal_w == pytest.approx(2.0 * 99.0 / 100.0)
 

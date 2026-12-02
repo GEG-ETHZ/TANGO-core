@@ -3,62 +3,43 @@
 
 r"""Doublet CAPEX/LCOE economic component for tango.
 
-Computes total CAPEX (wells, permitting, exploration, surface pipes,
-surface plant) and levelized cost (LCOE or LCOH, via ``MainProduct``) for
-a hydrothermal DOUBLET topology — one injection well, one production well
-(itself possibly split across several physics sub-components, or paired
-with a separate horizontal loop segment — see ``_compute_well_capex``),
-and a TESPy-node-based surface plant. Well costs use a single fixed
-formula (the ``gengeo`` model — see ``_well_section_cost``); its three
-coefficients are overridable ``Field``s, but the formula's SHAPE is not
-configurable, and no alternative well-cost model is supported. Only H2O
-is supported (no CO2-specific cost terms). This is not a general-purpose
-economic engine — it covers exactly the well/surface-plant shapes tango's
-own templates use today, nothing broader.
+Combines the costs the components report with the project-level costs into
+total CAPEX (wells, permitting, exploration, surface pipes, surface plant)
+and a levelized cost (LCOE or LCOH, via ``MainProduct``) for a hydrothermal
+DOUBLET: one injection well and one production well (itself possibly split
+across several sections, or paired with a horizontal loop segment; see
+``_compute_well_capex``), and a surface plant.
 
-Runs exactly once, after every physical timestep completes — see
+What each component costs comes from the component: the plant's equipment
+and pipe from the surface's ``cost_items`` (for ``GraphSurface``, the
+formulas in ``components/surface/plant_costs.py``), the downhole pumps' power
+from the wells' ``cost_items``, and the drilled sections from
+``drilling_quantities``. This component prices the drilling (a single fixed
+formula, the ``gengeo`` model, see ``_well_section_cost``; its three
+coefficients are overridable ``Field``s, its shape is not), and computes
+permitting, exploration, the capital recovery factor, O&M, and the
+levelized cost.
+
+Runs exactly once, after every physical timestep completes; see
 ``EconomicComponent``'s (``base.py``) and ``SystemDirect.finalize()``'s
-docstrings for why. Surface-plant CAPEX sizing and the LCOE denominator use
-the RUN-AVERAGED power/heat-duty of each turbine/pump/condenser node — the
-time-weighted mean over every recorded timestep, each weighted by the length
-of its step (``time_weighted_mean``), not any single timestep's
-snapshot — since a single timestep's value isn't representative of the
-plant's actual annual output/cost basis the way a full-run average is.
+docstrings for why. Equipment sizing and the LCOE denominator use run means,
+each component's time-weighted mean over its own steps, not any single
+timestep's value, which would not represent the plant's annual output or
+cost basis.
 
-Sign convention: ``GraphSurface``'s own TESPy wiring gives pumps POSITIVE
-node power (consumes energy) and turbines NEGATIVE (generates energy). Every
-cost formula that takes a fractional-exponent power of a raw node value
-(e.g. a pump/turbine equipment-cost curve) applies ``abs()`` to that value
-first, so it stays correct regardless of a given plant topology's exact
-port wiring — a bare negative number raised to a fractional power would
-otherwise silently NaN.
-
-Known scope limits (real gaps, not oversights — flagged so a caller can
-tell a config is hitting one rather than assume a wrong-looking number is
-a bug):
-- **Direct-heat district-heating exchanger equipment cost is not costed at
-  all.** A plain district-heating ``SimpleHeatExchanger`` node isn't
-  recognized by any surface-plant cost formula here (those only recognize
-  cooler/condenser/turbine/pump-style equipment), so ``CAPEX_surface_plant``
-  comes back exactly ``0.0`` for a pure direct-heat topology (e.g. AGS/EGS
-  direct-heat configs). ``CAPEX_total``/LCOH for such a config is therefore
-  real but understates true cost until a district-heat-exchanger cost
-  formula is added.
-- **No production-well-pump "lineshaft" cost add-on.** Would only ever
-  apply when a production pump's average power is negative;
-  ``LumpedProductionWellWithPump.pump_power_watts`` (``well/lumped.py``) is
-  non-negative by construction, so that condition can never arise here.
-- **No cost-year/PPI-table interpolation.** Uses a single fixed-year
-  cost-index snapshot (``core/economic_constants.py``) rather than
-  interpolating by calendar year, since tango has no calendar concept
-  (no ``start_date``) yet.
+Known scope limits:
+- **No production-well-pump "lineshaft" cost add-on.** It would only apply
+  when a production pump's average power is negative, which
+  ``pump_power_watts`` never is.
+- **No well-cost terms for CO2.** The drilling formula is the H2O one
+  whatever the fluid.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
@@ -66,28 +47,19 @@ from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.surface.base import SurfaceComponent
 from tango_core.components.well.base import WellRole
 from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
-from tango_core.core.costs import CostContext, DrillingQuantity, SizingBasis
+from tango_core.core.costs import CostCategory, CostContext, DrillingQuantity, SizingBasis
 from tango_core.core.economic_constants import (
-    BEC_MARKUP,
     EXPLORATION_BASE_COST_USD,
     PERMITTING_BASE_COST_USD,
     PPI_O_AND_G,
     PPI_O_AND_G_S,
-    PPI_PE,
     PPI_PERMIT,
-    PPI_PIPE,
-    PPI_PUMP,
-    PPI_T_G,
-    TEC_MULTIPLIER,
-    X_IC_SURFACE,
     X_IC_WELLS,
-    X_PC_SURFACE,
     X_PC_WELLS,
 )
 from tango_core.core.locked_state import LockedState
 from tango_core.core.policies import MainProduct, ProjectMaturity
 from tango_core.core.state_methods import StateMethods
-from tango_core.core.time_stepping import time_weighted_mean
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -97,82 +69,6 @@ if TYPE_CHECKING:
 # Default probability of success; not exposed as a tango config field
 # since nothing varies it yet.
 _DEFAULT_PROBABILITY_OF_SUCCESS: float = 0.95
-
-
-# Default temperature range, unset by every example this component is
-# scoped to — see the BAC regression note below.
-_DEFAULT_TEMPERATURE_RANGE_K: float = 0.0
-
-_BAC_COEFFS_WET: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (5.58e3, 0.0, -1.77e1, 1.96e2),
-    "condensing": (4.08e3, -1.54e-2, -1.24e1, 0.0),
-}
-_BAC_COEFFS_DRY: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (7.31e3, 0.0, 0.0, 1.23e3),
-    "condensing": (1.91e3, 0.0, 0.0, 0.0),
-}
-# Separate coefficient sets for PARASITIC POWER (cooling-tower fan/pump
-# electricity, a fraction of heat duty) — surface.py's
-# _get_parasitic_power_fraction_cooling/_condensing, NOT the cost
-# coefficients above (same BAC-regression formula shape, different fitted
-# constants). Needed for the LCOE denominator's net power, not for CAPEX.
-_BAC_POWER_COEFFS_WET: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (1.2, 0.0, -3.79e-3, 1.95e-2),
-    "condensing": (1.65, -6.24e-6, -5.03e-3, 0.0),
-}
-_BAC_POWER_COEFFS_DRY: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (7.65e-1, 0.0, 0.0, 1.28e-1),
-    "condensing": (0.619, 0.0, 0.0, 0.0),
-}
-_TOWER_DESIGN_COEFFICIENT: dict[tuple[str, str], float] = {
-    ("H2O", "CLOSED"): 1.0,
-    ("H2O", "OPEN"): 0.252,
-    ("CO2", "CLOSED"): 1.2,
-    # ("CO2", "OPEN") unsupported.
-}
-
-
-def _bac_regression(
-    coeffs: tuple[float, float, float, float],
-    dt_approach: float,
-    t_ambient: float,
-    dt_range: float,
-) -> float:
-    """Baltimore Aircoil regression model shape.
-
-    Shared by the cooler/condenser COST formula (``_BAC_COEFFS_WET``/``_DRY``)
-    and the cooler/condenser PARASITIC POWER formula
-    (``_BAC_POWER_COEFFS_WET``/``_DRY``) — same shape, different fitted
-    coefficients depending on which quantity is being estimated.
-
-    All temperature arguments are in Kelvin, matching every other
-    temperature in tango — there is no unit conversion at this function's
-    call sites, and none should be added without re-verifying the fitted
-    coefficients against real reference output, since no original source
-    for those coefficients is available to check the intended unit
-    against directly.
-
-    Args:
-        coeffs: ``(a, b, c, d)`` fitted regression coefficients — one of
-            ``_BAC_COEFFS_WET``/``_DRY`` (cost) or
-            ``_BAC_POWER_COEFFS_WET``/``_DRY`` (parasitic power fraction).
-        dt_approach: Approach temperature difference (K) — ``surface``'s
-            own ``approach_temperature``.
-        t_ambient: Ambient temperature (K) — ``common.surface_temperature``.
-        dt_range: Condensation temperature range (K) — always
-            ``_DEFAULT_TEMPERATURE_RANGE_K`` (0.0) at every call site in
-            this module today; kept as its own parameter (rather than a
-            hardcoded 0 inside this function) since it's a genuine,
-            independent term in the BAC regression's own formula, not an
-            artifact of how tango happens to call it.
-
-    Returns:
-        The regression's dimensionless output — either a cost multiplier
-        or a parasitic-power fraction, depending on which ``coeffs`` set
-        was passed in.
-    """
-    a, b, c, d = coeffs
-    return a / dt_approach + b * t_ambient + c * t_ambient / dt_approach + d / (dt_approach + dt_range)
 
 
 def _ls(value: float = 0.0) -> LockedState[float]:
@@ -266,28 +162,21 @@ class DoubletEconomicComponent(EconomicComponent):
         s = self.state
 
         drilling = [quantity for c in components.values() for quantity in c.drilling_quantities()]
+        items = [
+            item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, CostContext())
+        ]
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
         surface = surfaces[0] if surfaces else None
-        # The surface's costs are still computed below from its history, so only the
-        # other components are asked for cost items.
-        subsurface_items = [
-            item
-            for c in components.values()
-            if not isinstance(c, SurfaceComponent)
-            for item in c.cost_items(SizingBasis.AVERAGE, CostContext())
-        ]
-        subsurface_parasitic_w = sum((item.parasitic_power_W for item in subsurface_items), start=0.0)
-
-        node_detail = self._averaged_node_detail(surface)
 
         capex_well = self._compute_well_capex(drilling)
         capex_permitting = self._compute_permitting_capex()
         capex_exploration = self._compute_exploration_capex()
-        capex_pipes = self._compute_surface_pipe_capex(surface)
-        capex_plant = self._compute_surface_plant_capex(surface, node_detail)
+        capex_pipes = sum((i.capex_usd for i in items if i.category is CostCategory.SURFACE_PIPE), start=0.0)
+        capex_plant = sum((i.capex_usd for i in items if i.category is CostCategory.SURFACE_PLANT), start=0.0)
         capex_total = capex_well + capex_permitting + capex_exploration + capex_pipes + capex_plant
+        parasitic_w = sum((i.parasitic_power_W for i in items), start=0.0)
 
-        net_power_w, net_thermal_w = self._read_net_power(surface, node_detail, subsurface_parasitic_w)
+        net_power_w, net_thermal_w = self._read_net_power(surface, parasitic_w)
 
         s.CAPEX_well.update(capex_well)
         s.CAPEX_permitting.update(capex_permitting)
@@ -412,249 +301,30 @@ class DoubletEconomicComponent(EconomicComponent):
         return X_IC_WELLS * X_PC_WELLS * PPI_O_AND_G_S * EXPLORATION_BASE_COST_USD
 
     # ------------------------------------------------------------------
-    # Surface gathering pipes (surface.py:59-96)
-    # ------------------------------------------------------------------
-
-    def _compute_surface_pipe_capex(self, surface: SurfaceComponent | None) -> float:
-        """``C = X_PC*X_IC*PPI_Pipe*(2205*D^2+134)*L``, DOUBLET: L = well_spacing."""
-        if surface is None:
-            return 0.0
-        length_m: float = getattr(surface, "well_spacing", 0.0)
-        diameter_m = surface.pipe_diameter
-        return X_PC_SURFACE * X_IC_SURFACE * PPI_PIPE * (2205.0 * diameter_m**2 + 134.0) * length_m
-
-    # ------------------------------------------------------------------
-    # Surface plant (surface.py's PowerPlantCost — flexible_pp path)
-    # ------------------------------------------------------------------
-
-    def _averaged_node_detail(self, surface: SurfaceComponent | None) -> dict[str, dict[str, float]]:
-        """Time-weighted mean of each node's P/Q (and any other recorded quantity) over the whole run.
-
-        CAPEX sizing for a ``flexible_pp``-style surface plant uses the
-        time-weighted mean of each component's power/heat-duty history,
-        not any single timestep's value.
-        """
-        if surface is None:
-            return {}
-        history = getattr(surface, "history", None)
-        node_history: dict[str, dict[str, list[float]]] = getattr(history, "node_history", {})
-        durations = surface.time_history.dt
-        return {
-            node_name: {
-                quantity: time_weighted_mean(values, durations) for quantity, values in quantities.items()
-            }
-            for node_name, quantities in node_history.items()
-        }
-
-    def _compute_surface_plant_capex(
-        self,
-        surface: SurfaceComponent | None,
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """Turbine-generator + injection-pump + cooler/condenser cost, markup-adjusted.
-
-        Dispatches on ``power_plant.nodes.<name>.type`` (the same strings
-        GraphSurface itself uses to build the TESPy network) rather than
-        ``isinstance`` against TESPy classes directly — this component
-        reads ``history.node_history``'s already-collected per-timestep P/Q
-        values (averaged via ``_averaged_node_detail``, computed once in
-        ``solve()`` and threaded through), not live TESPy objects, so it
-        never needs to import ``tespy`` itself.
-        """
-        power_plant: dict[str, Any] = getattr(surface, "power_plant", {})
-        node_cfgs: dict[str, dict[str, Any]] = power_plant.get("nodes", {})
-        if not node_cfgs or not node_detail:
-            return 0.0
-
-        primary_equipment_cost = 0.0
-        primary_equipment_cost += self._turbine_generator_cost(node_cfgs, node_detail)
-        primary_equipment_cost += self._injection_pump_cost(node_cfgs, node_detail)
-        primary_equipment_cost += self._cooler_condenser_cost(surface, node_cfgs, node_detail)
-
-        total_equipment_cost = TEC_MULTIPLIER * primary_equipment_cost
-        bare_erected_cost = total_equipment_cost * BEC_MARKUP
-        return X_PC_SURFACE * X_IC_SURFACE * bare_erected_cost
-
-    def _turbine_generator_cost(
-        self,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """``Σ 0.67*PPI_T-G*(2830*(|W|/1e3)^0.745 + 3680*(|W|/1e3)^0.617)`` over Turbine nodes.
-
-        ``S_T_fluid`` (turbine cost multiplier) is 1.0 for H2O — omitted
-        (this component is H2O-only, see module docstring).
-        """
-        total = 0.0
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "Turbine":
-                continue
-            w_turbine = abs(node_detail.get(name, {}).get("P", 0.0))
-            total += (
-                0.67
-                * PPI_T_G
-                * (2830.0 * (w_turbine / 1.0e3) ** 0.745 + 3680.0 * (w_turbine / 1.0e3) ** 0.617)
-            )
-        return total
-
-    def _injection_pump_cost(
-        self,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """``Σ PPI_Pump*1750*(1.34*|W|/1e3)^0.7`` over Compressor nodes.
-
-        ``S_pump`` (pump material cost multiplier) is 1.0 for H2O — omitted.
-        """
-        total = 0.0
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "Compressor":
-                continue
-            w_pump = abs(node_detail.get(name, {}).get("P", 0.0))
-            total += PPI_PUMP * 1750.0 * (1.34 * w_pump / 1.0e3) ** 0.7
-        return total
-
-    def _cooler_condenser_cost(
-        self,
-        surface: SurfaceComponent | None,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """BAC regression cost, grouped by ``set_number`` (surface.py's cooler/condenser path).
-
-        Every ``SimpleHeatExchanger`` node with ``Subtype: cooler`` or
-        ``Subtype: condenser`` joins its ``set_number``'s group; a
-        singleton set (condenser only, no paired cooler — the case for
-        ``hydro_df_electric.yml``'s high_pressure_condenser/low_pressure_condenser) works
-        correctly: ``F_cooling -> 0``, cost reduces to the condensing term
-        alone.
-        """
-        if surface is None:
-            return 0.0
-        t_ambient = surface.common.surface_temperature
-        dt_approach = surface.approach_temperature
-        dt_range = _DEFAULT_TEMPERATURE_RANGE_K
-
-        sets: dict[Any, dict[str, Any]] = {}
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "SimpleHeatExchanger":
-                continue
-            subtype = str(cfg.get("Subtype", "")).lower()
-            if subtype not in ("cooler", "condenser"):
-                continue
-            set_number = cfg.get("set_number")
-            if set_number is None:
-                continue
-            design = str(cfg.get("design", "closed")).upper()
-            mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
-            entry = sets.setdefault(
-                set_number,
-                {"Q_cooler": 0.0, "Q_condenser": 0.0, "mode": mode, "design": design},
-            )
-            q = abs(node_detail.get(name, {}).get("Q", 0.0))
-            entry["Q_cooler" if subtype == "cooler" else "Q_condenser"] = q
-
-        total = 0.0
-        q_ref_bac = 1.0e6
-        for entry in sets.values():
-            coeffs = _BAC_COEFFS_WET if entry["mode"] == "WET" else _BAC_COEFFS_DRY
-            tdc = _TOWER_DESIGN_COEFFICIENT[(surface.common.fluid_name, entry["design"])]
-
-            q_cooler = entry["Q_cooler"]
-            q_condenser = entry["Q_condenser"]
-            f_cooling = q_cooler / (q_cooler + q_condenser + 1e-10)
-            bac_cooling = _bac_regression(coeffs["cooling"], dt_approach, t_ambient, dt_range)
-            bac_condensing = _bac_regression(coeffs["condensing"], dt_approach, t_ambient, dt_range)
-            c_ref_bac = (
-                PPI_PE
-                * q_ref_bac
-                * tdc
-                * (f_cooling * (bac_cooling / 1e3) + (1 - f_cooling) * (bac_condensing / 1e3))
-            )
-            total += c_ref_bac * ((q_cooler + q_condenser) / q_ref_bac) ** 0.8
-        return total
-
-    def _cooling_condenser_parasitic_power(
-        self,
-        surface: SurfaceComponent | None,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """Cooling-tower/condenser parasitic electric power (W) — surface.py's ``compute_cooler_condenser_power``.
-
-        Unlike the COST formula (which groups cooler+condenser by
-        ``set_number`` into one combined per-set calculation), this is a
-        plain per-node sum: each cooler/condenser's own averaged heat duty
-        times its own parasitic-power fraction (same BAC-regression
-        formula shape as the cost path, POWER coefficients instead of cost
-        coefficients — ``_BAC_POWER_COEFFS_WET``/``_DRY``). Subtracted from
-        gross electric output in ``_read_net_power`` — this is real
-        cooling-tower fan/pump electricity consumption, not thermal duty.
-        """
-        if surface is None:
-            return 0.0
-        t_ambient = surface.common.surface_temperature
-        dt_approach = surface.approach_temperature
-        dt_range = _DEFAULT_TEMPERATURE_RANGE_K
-
-        total = 0.0
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "SimpleHeatExchanger":
-                continue
-            subtype = str(cfg.get("Subtype", "")).lower()
-            if subtype not in ("cooler", "condenser"):
-                continue
-            mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
-            coeffs = _BAC_POWER_COEFFS_WET if mode == "WET" else _BAC_POWER_COEFFS_DRY
-            coeffs_key = "cooling" if subtype == "cooler" else "condensing"
-            q = abs(node_detail.get(name, {}).get("Q", 0.0))
-            fraction = _bac_regression(coeffs[coeffs_key], dt_approach, t_ambient, dt_range)
-            total += q * fraction
-        return total
-
-    # ------------------------------------------------------------------
     # LCOE (economic.py:588-634)
     # ------------------------------------------------------------------
 
-    def _read_net_power(
-        self,
-        surface: SurfaceComponent | None,
-        node_detail: dict[str, dict[str, float]],
-        subsurface_parasitic_w: float,
-    ) -> tuple[float, float]:
-        """Run-averaged net electric/thermal power (W) — see module docstring.
+    def _read_net_power(self, surface: SurfaceComponent | None, parasitic_w: float) -> tuple[float, float]:
+        """Run-averaged net electric and thermal power (W).
 
-        Net electric power is ``turbine + surface_pump -
-        (cooling_parasitic + condensing_parasitic) -
-        production_downhole_pump``. The first term is already correctly
-        netted in the surface's ``net_output`` (for ``GraphSurface``, the
-        mean of ``history.net_power_W``, a per-timestep sum of signed node contributions — turbines positive, surface pumps
-        negative — see that class's docstring); mean-of-sum equals
-        sum-of-means since the mean is linear, so averaging that series is
-        exactly equivalent to separately averaging then summing the
-        turbine/pump terms, not merely an approximation. The remaining two
-        terms (cooling-tower/condenser parasitic power, production
-        downhole pump) are NOT part of that surface-node sum at all —
-        this component adds them at the economic layer: the cooling from
-        ``_cooling_condenser_parasitic_power``, and the downhole pumps as
-        ``subsurface_parasitic_w``, the summed ``parasitic_power_W`` of the
-        other components' cost items, each averaged over its own steps.
+        Net electric power is the surface's own net output less the
+        parasitic power of every component's cost items: the cooling
+        towers' fans and the downhole pumps, which no surface node carries.
+        The surface's output (for ``GraphSurface``, the mean of
+        ``history.net_power_W``, a per-step sum of signed node
+        contributions: turbines positive, surface pumps negative) is already
+        net of its own pumps; since the mean is linear, averaging that sum
+        equals summing the averaged terms. Each parasitic load is averaged
+        over its own component's steps.
+
+        Args:
+            surface: The plant, or ``None`` for a run without one (net output 0).
+            parasitic_w: Summed ``parasitic_power_W`` of every component's cost items.
         """
         if surface is None:
             return 0.0, 0.0
         output = surface.net_output(SizingBasis.AVERAGE)
-        surface_power_w = output.electric_W
-        thermal_w = output.thermal_W
-
-        power_plant: dict[str, Any] = getattr(surface, "power_plant", {})
-        node_cfgs: dict[str, dict[str, Any]] = power_plant.get("nodes", {})
-        cooling_condensing_parasitic = self._cooling_condenser_parasitic_power(
-            surface,
-            node_cfgs,
-            node_detail,
-        )
-        power_w = surface_power_w - cooling_condensing_parasitic - subsurface_parasitic_w
-        return power_w, thermal_w
+        return output.electric_W - parasitic_w, output.thermal_W
 
     def _compute_lcoe(
         self,

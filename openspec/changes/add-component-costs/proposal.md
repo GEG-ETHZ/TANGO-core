@@ -55,7 +55,7 @@ None. No specs exist yet in `openspec/specs/`.
 
 - `core/`: `CostItem`, `CostCategory` (`StrEnum`), `SizingBasis` (`StrEnum`, `AVERAGE` only for now), `DrillingQuantity`; `FlowComponent.cost_items` raising `NotImplementedError`.
 - `components/well/`, `grouped_subsurface.py`: drilling quantities, replacing `well_sections()`, `WellSection` and `HasWellSections` (design open question 3).
-- `components/surface/graph.py`: plant cost items and cooling parasitic power, taking over `_compute_surface_plant_capex`, the cooler and condenser code and the BAC coefficients from `doublet.py`.
+- `components/surface/graph.py` and a new `components/surface/plant_costs.py`: plant cost items and cooling parasitic power, taking over `_compute_surface_plant_capex`, the cooler and condenser code and the BAC coefficients from `doublet.py`.
 - `components/reservoir/`: explicit empty cost list.
 - `components/economic/`: `doublet.py` reduced to project-level costs, drilling pricing, financing and levelized cost; `base.py` `solve(components, lifetime)`.
 - `orchestrators/system_direct.py` `finalize()`, `workflows/workflow.py`: pass components and lifetime instead of setting private attributes.

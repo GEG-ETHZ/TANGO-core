@@ -77,6 +77,14 @@ from typing import TYPE_CHECKING, Any
 from pydantic import Field
 
 from tango_core.components.surface.base import NetOutput, SurfaceComponent
+from tango_core.components.surface.plant_costs import (
+    cooling_parasitic_power,
+    cooling_tower_cost,
+    installed_cost,
+    pump_cost,
+    surface_pipe_cost,
+    turbine_generator_cost,
+)
 from tango_core.core.constants import (
     BAR_TO_PA,
     C_TO_K_OFFSET,
@@ -85,7 +93,7 @@ from tango_core.core.constants import (
     KJ_PER_KG_TO_J_PER_KG,
     PA_TO_BAR,
 )
-from tango_core.core.costs import SizingBasis
+from tango_core.core.costs import CostCategory, CostItem, SizingBasis
 from tango_core.core.errors import (
     ConfigError,
     CoolingLimitError,
@@ -113,7 +121,7 @@ from tango_core.core.time_stepping import TimeStep, time_weighted_mean
 if TYPE_CHECKING:
     from tespy.connections import Connection
 
-    from tango_core.core.costs import DrillingQuantity
+    from tango_core.core.costs import CostContext, DrillingQuantity
 
 logger = logging.getLogger(__name__)
 
@@ -526,6 +534,127 @@ class GraphSurface(SurfaceComponent):
             An empty list.
         """
         return []
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+        """Report the gathering pipe, the plant's equipment, and its cooling towers' fan power.
+
+        Equipment is sized on each node's mean power or heat duty over this
+        surface's own steps (``basis``), from ``history.node_history``, and
+        priced with the formulas of ``plant_costs``, installed:
+
+        - ``surface_pipe``: one run of length ``well_spacing``.
+        - ``turbine:<node>``: every ``Turbine`` node.
+        - ``pump:<node>``: every ``Compressor`` node.
+        - ``cooling_tower:<set_number>``: the coolers and condensers
+          (``SimpleHeatExchanger`` with ``Subtype: cooler`` or ``condenser``)
+          that share a ``set_number``, priced as one tower. Within a set, one
+          cooler and one condenser are counted; a later node of the same
+          subtype replaces an earlier one, and the first node sets the
+          tower's ``cooling_tower_mode`` and ``design``.
+        - ``cooling_fans:<node>``: every cooler and condenser, with or
+          without a ``set_number``: no capital cost, and the electricity its
+          tower draws to reject its heat as parasitic power.
+
+        Other nodes, such as district-heating and ORC heat exchangers, are not
+        costed.
+
+        Args:
+            basis: Which part of the run sizes the equipment.
+            context: Unused.
+
+        Returns:
+            The items, in the order above, nodes in config order.
+
+        Raises:
+            ConfigError: ``record_node_detail`` is off, so there is no node
+                history to size the equipment on.
+        """
+        if not self.record_node_detail:
+            raise ConfigError(
+                "surface: costing the plant needs each node's power and heat duty, but record_node_detail is "
+                "false. Set record_node_detail: true (the default) in a config with an economic block.",
+            )
+        node_detail = self._mean_node_detail(basis)
+        nodes: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        t_ambient = self.common.surface_temperature
+        dt_approach = self.approach_temperature
+
+        equipment: list[CostItem] = []
+        fans: list[CostItem] = []
+        towers: dict[Any, dict[str, Any]] = {}
+        for name, cfg in nodes.items():
+            node_type = cfg.get("type")
+            if node_type == "Turbine":
+                cost = turbine_generator_cost(node_detail.get(name, {}).get("P", 0.0))
+                equipment.append(
+                    CostItem(f"turbine:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)),
+                )
+            elif node_type == "Compressor":
+                cost = pump_cost(node_detail.get(name, {}).get("P", 0.0))
+                equipment.append(CostItem(f"pump:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)))
+            elif node_type == "SimpleHeatExchanger":
+                subtype = str(cfg.get("Subtype", "")).lower()
+                if subtype not in ("cooler", "condenser"):
+                    continue
+                mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
+                q_w = node_detail.get(name, {}).get("Q", 0.0)
+                fans.append(
+                    CostItem(
+                        f"cooling_fans:{name}",
+                        CostCategory.SURFACE_PLANT,
+                        0.0,
+                        parasitic_power_W=cooling_parasitic_power(
+                            q_w,
+                            condensing=subtype == "condenser",
+                            mode=mode,
+                            t_ambient=t_ambient,
+                            dt_approach=dt_approach,
+                        ),
+                    ),
+                )
+                set_number = cfg.get("set_number")
+                if set_number is None:
+                    continue
+                design = str(cfg.get("design", "closed")).upper()
+                tower = towers.setdefault(
+                    set_number,
+                    {"Q_cooler": 0.0, "Q_condenser": 0.0, "mode": mode, "design": design},
+                )
+                tower["Q_cooler" if subtype == "cooler" else "Q_condenser"] = abs(q_w)
+
+        for set_number, tower in towers.items():
+            cost = cooling_tower_cost(
+                tower["Q_cooler"],
+                tower["Q_condenser"],
+                mode=tower["mode"],
+                design=tower["design"],
+                fluid_name=self.common.fluid_name,
+                t_ambient=t_ambient,
+                dt_approach=dt_approach,
+            )
+            equipment.append(
+                CostItem(f"cooling_tower:{set_number}", CostCategory.SURFACE_PLANT, installed_cost(cost)),
+            )
+
+        pipe = CostItem(
+            "surface_pipe",
+            CostCategory.SURFACE_PIPE,
+            surface_pipe_cost(self.well_spacing, self.pipe_diameter),
+        )
+        return [pipe, *equipment, *fans]
+
+    def _mean_node_detail(self, basis: SizingBasis) -> dict[str, dict[str, float]]:
+        """Each node's recorded quantities (``P``, ``Q``, ...), reduced over this surface's steps by ``basis``."""
+        match basis:
+            case SizingBasis.AVERAGE:
+                durations = self.time_history.dt
+                return {
+                    node_name: {
+                        quantity: time_weighted_mean(values, durations)
+                        for quantity, values in quantities.items()
+                    }
+                    for node_name, quantities in self.history.node_history.items()
+                }
 
     def net_output(self, basis: SizingBasis) -> NetOutput:
         """Net electric and thermal power from the recorded ``net_power_W`` and ``net_thermal_W``.

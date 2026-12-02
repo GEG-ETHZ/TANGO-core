@@ -63,18 +63,9 @@ _FLOW_TYPES = sorted(
     {cls for cls in COMPONENT_REGISTRY.values() if issubclass(cls, FlowComponent)},
     key=lambda cls: cls.__name__,
 )
-# Flow types whose costs have not moved into them yet (task 3.3); each one leaves this set with its move.
-_NOT_YET_COSTED = {"GraphSurface"}
-_NOT_YET = pytest.mark.xfail(strict=True, reason="Its cost formulas have not moved into it yet.")
 
 
-@pytest.mark.parametrize(
-    "cls",
-    [
-        pytest.param(cls, marks=_NOT_YET if cls.__name__ in _NOT_YET_COSTED else (), id=cls.__name__)
-        for cls in _FLOW_TYPES
-    ],
-)
+@pytest.mark.parametrize("cls", _FLOW_TYPES, ids=lambda cls: cls.__name__)
 def test_every_registered_flow_type_implements_cost_items(cls: type[FlowComponent]) -> None:
     """Every flow type in the registry, grouped and external-model ones included, implements ``cost_items``."""
     assert cls.cost_items is not FlowComponent.cost_items, f"{cls.__name__} does not implement cost_items()"

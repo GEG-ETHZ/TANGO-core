@@ -21,12 +21,20 @@ import pytest
 import yaml
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
-from tango_core.components.surface.graph import GraphSurface
+from tango_core.components.surface.graph import GraphSurface, GraphSurfaceHistory
+from tango_core.components.surface.plant_costs import (
+    cooling_tower_cost,
+    pump_cost,
+    surface_pipe_cost,
+    turbine_generator_cost,
+)
 from tango_core.components.well.base import WellRole
 from tango_core.components.well.lumped import LumpedProductionWellWithPump, ProductionWellWithPumpHistory
-from tango_core.core.costs import CostCategory, CostContext, DrillingQuantity, SizingBasis
+from tango_core.core.costs import CostCategory, CostContext, CostItem, DrillingQuantity, SizingBasis
 from tango_core.core.economic_constants import PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
+from tango_core.core.errors import ConfigError
 from tango_core.core.time_stepping import TimeHistory
+from tango_core.workflows.workflow import Workflow
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
 _REL = 1e-12
@@ -86,27 +94,41 @@ _NODE_DETAIL: dict[str, dict[str, float]] = {
 """Run-mean power and heat duty of each node in ``_NODES`` (W)."""
 
 
-def _surface() -> SimpleNamespace:
-    """The attributes of a ``GraphSurface`` that the economic model reads, with fixed values.
+def _constant_history(detail: dict[str, dict[str, float]]) -> dict[str, dict[str, list[float]]]:
+    """A node history whose run mean is ``detail``: each quantity holds its value on both steps."""
+    return {
+        node: {quantity: [value, value] for quantity, value in quantities.items()}
+        for node, quantities in detail.items()
+    }
 
-    ``net_output`` is ``GraphSurface``'s own, bound to this stand-in, so the
-    pinned net power covers it too.
+
+def _surface(
+    node_history: dict[str, dict[str, list[float]]] | None = None,
+    *,
+    record_node_detail: bool = True,
+) -> GraphSurface:
+    """A ``GraphSurface`` with ``_NODES`` and a fixed two-step history, built without a TESPy network.
+
+    By default each node's run mean is its ``_NODE_DETAIL`` value.
     """
-    surface = SimpleNamespace(
+    return GraphSurface.model_construct(
         well_spacing=1000.0,
         pipe_diameter=0.3,
         power_plant={"nodes": _NODES},
         common=SimpleNamespace(surface_temperature=288.15, fluid_name="H2O"),
         approach_temperature=7.0,
-        history=SimpleNamespace(
+        record_node_detail=record_node_detail,
+        history=GraphSurfaceHistory(
             net_power_W=[1.9e6, 1.7e6],
             net_thermal_W=[0.0, 4.0e5],
-            node_history={"T1": {"P": [-2.4e6, -1.8e6]}, "cool1": {"Q": [-1.0e6, -2.0e6]}},
+            node_history=_constant_history(_NODE_DETAIL) if node_history is None else node_history,
         ),
         time_history=TimeHistory(t_start=[0.0, 1.0], dt=list(_DURATIONS)),
     )
-    surface.net_output = lambda basis: GraphSurface.net_output(surface, basis)  # type: ignore[arg-type]
-    return surface
+
+
+def _items(surface: GraphSurface) -> list[CostItem]:
+    return surface.cost_items(SizingBasis.AVERAGE, CostContext())
 
 
 # ---------------------------------------------------------------------------
@@ -178,42 +200,67 @@ def test_permitting_and_exploration(maturity: str, permitting_usd: float, explor
 
 def test_surface_pipe_capex() -> None:
     """One pipe run of length ``well_spacing``."""
-    capex = _economic()._compute_surface_pipe_capex(_surface())  # type: ignore[arg-type]  # noqa: SLF001
-    assert capex == pytest.approx(895951.2359141181, rel=_REL)
+    [pipe] = [item for item in _items(_surface()) if item.category is CostCategory.SURFACE_PIPE]
+    assert pipe.name == "surface_pipe"
+    assert pipe.capex_usd == pytest.approx(895951.2359141181, rel=_REL)
+    assert surface_pipe_cost(1000.0, 0.3) == pytest.approx(895951.2359141181, rel=_REL)
 
 
 def test_turbine_generator_cost() -> None:
-    """Every ``Turbine`` node, sized on the magnitude of its run-mean power."""
-    cost = _economic()._turbine_generator_cost(_NODES, _NODE_DETAIL)  # noqa: SLF001
-    assert cost == pytest.approx(1145151.5970239313, rel=_REL)
+    """Sized on the magnitude of the turbine's run-mean power."""
+    assert turbine_generator_cost(-2.0e6) == pytest.approx(1145151.5970239313, rel=_REL)
 
 
-def test_injection_pump_cost() -> None:
-    """Every ``Compressor`` node, sized on the magnitude of its run-mean power."""
-    cost = _economic()._injection_pump_cost(_NODES, _NODE_DETAIL)  # noqa: SLF001
-    assert cost == pytest.approx(115865.207263834, rel=_REL)
+def test_pump_cost() -> None:
+    """Sized on the magnitude of the pump's run-mean power."""
+    assert pump_cost(1.5e5) == pytest.approx(115865.207263834, rel=_REL)
 
 
-def test_cooler_condenser_cost_grouped_by_set() -> None:
-    """Coolers and condensers grouped by ``set_number``, wet and dry; other exchangers not costed."""
-    cost = _economic()._cooler_condenser_cost(_surface(), _NODES, _NODE_DETAIL)  # type: ignore[arg-type]  # noqa: SLF001
-    assert cost == pytest.approx(1497647.227553409, rel=_REL)
+def test_cooling_tower_cost_grouped_by_set() -> None:
+    """A wet tower with a cooler and a condenser, and a dry tower with a condenser only."""
+    wet = cooling_tower_cost(
+        1.0e6,
+        4.0e6,
+        mode="WET",
+        design="CLOSED",
+        fluid_name="H2O",
+        t_ambient=288.15,
+        dt_approach=7.0,
+    )
+    dry = cooling_tower_cost(
+        0.0,
+        2.5e6,
+        mode="DRY",
+        design="CLOSED",
+        fluid_name="H2O",
+        t_ambient=288.15,
+        dt_approach=7.0,
+    )
+    assert wet + dry == pytest.approx(1497647.227553409, rel=_REL)
 
 
 def test_surface_plant_capex() -> None:
-    """Turbine, pump, and cooler/condenser costs with the equipment and installation markups."""
-    capex = _economic()._compute_surface_plant_capex(_surface(), _NODE_DETAIL)  # type: ignore[arg-type]  # noqa: SLF001
-    assert capex == pytest.approx(8544282.103810593, rel=_REL)
+    """Turbine, pump, and one tower per cooler/condenser set, each installed; the heater is not costed."""
+    plant = [item for item in _items(_surface()) if item.category is CostCategory.SURFACE_PLANT]
+    assert [item.name for item in plant if item.capex_usd] == [
+        "turbine:T1",
+        "pump:P1",
+        "cooling_tower:1",
+        "cooling_tower:2",
+    ]
+    assert sum(item.capex_usd for item in plant) == pytest.approx(8544282.103810593, rel=_REL)
 
 
-def test_surface_plant_capex_is_zero_without_node_detail() -> None:
-    """Today's behavior without recorded node detail: a plant CAPEX of 0 (design D7 turns this into an error)."""
-    assert _economic()._compute_surface_plant_capex(_surface(), {}) == 0.0  # type: ignore[arg-type]  # noqa: SLF001
+def test_surface_plant_without_node_detail_is_an_error() -> None:
+    """Without node history there is nothing to size the plant on, so costing it raises (design D7)."""
+    with pytest.raises(ConfigError, match="record_node_detail"):
+        _items(_surface(record_node_detail=False))
 
 
-def test_averaged_node_detail_is_time_weighted() -> None:
+def test_node_detail_is_time_weighted() -> None:
     """Each node quantity averaged over the surface's own steps, weighted by step length."""
-    averaged = _economic()._averaged_node_detail(_surface())  # type: ignore[arg-type]  # noqa: SLF001
+    surface = _surface({"T1": {"P": [-2.4e6, -1.8e6]}, "cool1": {"Q": [-1.0e6, -2.0e6]}})
+    averaged = surface._mean_node_detail(SizingBasis.AVERAGE)  # noqa: SLF001
     assert averaged == {
         "T1": {"P": pytest.approx(-1.95e6, rel=_REL)},
         "cool1": {"Q": pytest.approx(-1.75e6, rel=_REL)},
@@ -225,10 +272,16 @@ def test_averaged_node_detail_is_time_weighted() -> None:
 # ---------------------------------------------------------------------------
 
 
+_COOLING_PARASITIC_W = 346712.56171428575
+"""Cooling-tower fan power of ``_surface()``'s coolers and condensers."""
+
+
 def test_cooling_condenser_parasitic_power() -> None:
     """Per node, heat duty times its BAC power fraction; not grouped by set."""
-    power_w = _economic()._cooling_condenser_parasitic_power(_surface(), _NODES, _NODE_DETAIL)  # type: ignore[arg-type]  # noqa: SLF001
-    assert power_w == pytest.approx(346712.56171428575, rel=_REL)
+    fans = [item for item in _items(_surface()) if item.name.startswith("cooling_fans:")]
+    assert [item.name for item in fans] == ["cooling_fans:cool1", "cooling_fans:cond1", "cooling_fans:cond2"]
+    assert all(item.capex_usd == 0.0 for item in fans)
+    assert sum(item.parasitic_power_W for item in fans) == pytest.approx(_COOLING_PARASITIC_W, rel=_REL)
 
 
 def test_production_pump_parasitic_power() -> None:
@@ -245,7 +298,8 @@ def test_production_pump_parasitic_power() -> None:
 
 def test_net_power() -> None:
     """Surface net power less cooling and production-pump parasitic power; thermal power as recorded."""
-    power_w, thermal_w = _economic()._read_net_power(_surface(), _NODE_DETAIL, _PUMP_PARASITIC_W)  # type: ignore[arg-type]  # noqa: SLF001
+    parasitic_w = _COOLING_PARASITIC_W + _PUMP_PARASITIC_W
+    power_w, thermal_w = _economic()._read_net_power(_surface(), parasitic_w)  # noqa: SLF001
     assert power_w == pytest.approx(1353287.4382857142, rel=_REL)
     assert thermal_w == pytest.approx(3.0e5, rel=_REL)
 
@@ -311,3 +365,55 @@ def test_every_template_records_node_detail(template: Path) -> None:
     cfg = yaml.safe_load(template.read_text(encoding="utf-8"))
     for block in _surface_blocks(cfg):
         assert block.get("record_node_detail", True) is True
+
+
+_SURFACE_COST_PINS: dict[str, tuple[float, float, float]] = {
+    "AGS_ORC_electric.yml": (3513475.6094422876, 4790623.904229016, 1766720.922807163),
+    "AGS_ORC_electric_grouped_subsurface.yml": (1465834.604547255, 4080173.2473337655, 526748.4987871533),
+    "AGS_ORC_electric_raft.yml": (2389855.9588965047, 4080173.2473337655, 1059701.2471069673),
+    "AGS_direct_heat.yml": (0.0, 4790623.904229016, 0.0),
+    "CO2_AGS_ORC_electric.yml": (2280738.3053177935, 8384626.710651917, 987314.649341166),
+    "CO2_AGS_direct_heat.yml": (0.0, 6777594.027208533, 0.0),
+    "CO2_AGS_electric.yml": (7355213.296164205, 8547450.250493165, 2409147.817948526),
+    "CO2_EGS_ORC_electric.yml": (3636345.6406952157, 569926.8838191801, 1128309.9418540017),
+    "CO2_EGS_direct_heat.yml": (824274.3435410835, 492472.7955603902, -24502.484378112644),
+    "CO2_EGS_electric.yml": (16421929.500929289, 853774.6649891473, 6467327.231880629),
+    "CPG_direct_heat.yml": (2597458.3541161474, 628412.7418120608, -104082.61894184412),
+    "CPG_electric.yml": (7491961.900330924, 1072395.9234325432, 1392986.420126196),
+    "EGS_direct_heat.yml": (0.0, 303006.2140812491, -780051.368121928),
+    "EGS_electric.yml": (18522762.129679434, 301802.8649273129, 6106250.354480337),
+    "hydro_ORC_electric.yml": (9622064.916532757, 653872.757526172, 7384122.015053317),
+    "hydro_df_electric.yml": (23223551.116622478, 423371.3875362393, 7954866.10593522),
+    "hydro_direct_heat.yml": (0.0, 447722.2540509238, -1762537.2841970122),
+    "hydro_sf_electric.yml": (18824445.48280144, 425056.11794900475, 6658739.119423182),
+    "hydro_sf_electric_5spot.yml": (4568811.156414252, 961560.8286216573, 2241036.3102258565),
+}
+"""Each template's ``CAPEX_surface_plant``, ``CAPEX_surface_pipes`` and ``net_power_W`` on a two-step run,
+recorded before the surface's cost formulas moved from the economic component into the surface."""
+_NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
+
+
+@pytest.mark.parametrize(
+    "template",
+    [
+        pytest.param(name, marks=pytest.mark.slow if name in _NEEDS_RAFT else (), id=name)
+        for name in _SURFACE_COST_PINS
+    ],
+)
+def test_template_surface_costs_are_unchanged(template: str) -> None:
+    """The surface's cost items give each template the plant and pipe CAPEX and net power it had before."""
+    if template in _NEEDS_RAFT:
+        pytest.importorskip("geg_raft")
+    cfg = yaml.safe_load((_TEMPLATES / template).read_text(encoding="utf-8"))
+    cfg["sim_config"]["num_tsteps"] = 2
+    wf = Workflow(cfg)
+    wf.run()
+    economic = wf._economic  # noqa: SLF001
+    assert isinstance(economic, DoubletEconomicComponent)
+    s = economic.state
+    computed = (
+        s.CAPEX_surface_plant.get_fresh(),
+        s.CAPEX_surface_pipes.get_fresh(),
+        s.net_power_W.get_fresh(),
+    )
+    assert computed == pytest.approx(_SURFACE_COST_PINS[template], rel=_REL, abs=1e-6)

@@ -50,8 +50,8 @@ systems, so one network can't decide which of the two the plant needs.
   e.g. an ORC feed pump's negative power is reported as itself.
 - A loop that resolves to a passive valve has no startup pump costed (#57).
 - *[TANGO]* A `PumpOrValve` that runs as a pump is never costed:
-  `DoubletEconomicComponent._injection_pump_cost` only counts nodes whose
-  config type is `Compressor` (#72).
+  `GraphSurface.cost_items` prices a pump only for nodes whose config type
+  is `Compressor` (#72).
 - *[TANGO]* A plain `type: Valve` node tagged `role: net_electric` is
   accepted and silently left out of the net-power sum
   (`GraphSurface._build_bundle`). A Valve does no work, so the tag can only
