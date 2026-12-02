@@ -403,7 +403,7 @@ def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent]]:
             order += [(segment_name, comp) for segment_name in SEGMENT_NAMES]
         else:
             order.append((name, comp))
-        idx = comp.next  # type: ignore[attr-defined]  # every outer-circuit component has this field, just not declared on the shared base
+        idx = comp.next  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # every outer-circuit component has this field, just not declared on the shared base
     return order
 
 
@@ -505,7 +505,7 @@ def _add_subsurface_points(
             h_kj[name] = [profile_h[-1] for profile_h, _ in profiles[name]]
             p_bar[name] = [profile_p[-1] for _, profile_p in profiles[name]]
             continue
-        history = comp.history  # type: ignore[attr-defined]  # every outer-circuit component has this field, just not declared on the shared base
+        history = comp.history  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # every outer-circuit component has this field, just not declared on the shared base
         h_cells = getattr(history, "h_cells", None)
         p_cells = getattr(history, "P_cells", None)
         if h_cells and p_cells:
@@ -534,7 +534,7 @@ def _add_subsurface_points(
     # Second pass: every component's outlet is known now, including the
     # upstream neighbor of the loop's first component.
     for i, (name, comp) in enumerate(outer_order):
-        pump_power = getattr(comp.history, "pump_power_watts", None)  # type: ignore[attr-defined]  # see above
+        pump_power = getattr(comp.history, "pump_power_watts", None)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # see above
         if name not in profiles or not pump_power:
             continue
         upstream_name, upstream = outer_order[i - 1]

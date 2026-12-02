@@ -354,7 +354,7 @@ class SystemBCIteration(SystemDirect):
         )
         # The configured cold-start condition is a temperature; convert it to
         # the stream's enthalpy once, here, with the circuit fluid's own backend.
-        common = surface.common if surface is not None else inj_well.common  # type: ignore[attr-defined]
+        common = surface.common if surface is not None else inj_well.common  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
         h = FluidState.with_PT(common.fluid_name, P, T, common.coolprop_backend).H
         self._pending_inlets[0] = Stream.fresh(h=h, P=P, mass_rate=self.mass_rate)
 

@@ -96,6 +96,10 @@ typecheck:
     # TODO: expand to `uv run mypy .` once tests/ are clean
     uv run mypy src/tango_core/
 
+# Type-check tango with ty, alongside mypy (config: [tool.ty] in pyproject.toml)
+typecheck-ty:
+    uv run ty check src/
+
 # Run test suite. No args/--fast: fast subset (matches pre-push). --perf: perf tests only. --all: everything.
 test *args:
     #!/usr/bin/env bash
