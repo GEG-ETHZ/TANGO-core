@@ -47,7 +47,7 @@ from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.surface.base import SurfaceComponent
 from tango_core.components.well.base import WellRole
 from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
-from tango_core.core.costs import CostCategory, CostContext, DrillingQuantity, SizingBasis
+from tango_core.core.costs import CostCategory, CostContext, CostItem, DrillingQuantity, OmBasis, SizingBasis
 from tango_core.core.economic_constants import (
     EXPLORATION_BASE_COST_USD,
     PERMITTING_BASE_COST_USD,
@@ -71,6 +71,11 @@ if TYPE_CHECKING:
 _DEFAULT_PROBABILITY_OF_SUCCESS: float = 0.95
 
 
+def _category_capex(items: list[CostItem], category: CostCategory) -> float:
+    """Summed ``capex_usd`` of the items of one category ($)."""
+    return sum((i.capex_usd for i in items if i.category is category), start=0.0)
+
+
 def _ls(value: float = 0.0) -> LockedState[float]:
     ls: LockedState[float] = LockedState(value)
     ls.mark_stale()
@@ -91,16 +96,18 @@ class EconomicState(StateMethods):
     """
 
     CAPEX_well: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Capital cost of the injection, horizontal, and production wells, divided by the drilling
-    success probability ($); only the production well is charged for ``BROWN_FIELD``."""
+    """Capital cost of the wells ($): the drilling, each asset group priced once and divided by the
+    drilling success probability (only production is charged for ``BROWN_FIELD``), plus the
+    ``DRILLING`` cost items, such as a downhole pump (whose capital cost is not modeled)."""
     CAPEX_permitting: LockedState[float] = field(default_factory=_ls)  # noqa: N815
     """Capital cost of permitting ($)."""
     CAPEX_exploration: LockedState[float] = field(default_factory=_ls)  # noqa: N815
     """Capital cost of exploration ($)."""
     CAPEX_surface_pipes: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Capital cost of the surface pipe between the two wellheads, one run of length ``well_spacing`` ($)."""
+    """Capital cost of the ``SURFACE_PIPE`` cost items ($): for ``GraphSurface``, one run of length
+    ``well_spacing`` between the wellheads."""
     CAPEX_surface_plant: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Capital cost of the surface-plant equipment ($)."""
+    """Capital cost of the ``SURFACE_PLANT`` cost items ($): the surface plant's installed equipment."""
     CAPEX_total: LockedState[float] = field(default_factory=_ls)  # noqa: N815
     """Sum of all CAPEX categories above ($)."""
     net_power_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
@@ -112,7 +119,8 @@ class EconomicState(StateMethods):
     specific_investment_cost: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """CAPEX_total per unit of main-product power ($/kW) -- see ``_compute_specific_investment_cost``."""
     OPEX: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))  # noqa: N815
-    """Net annual O&M cost ($/yr) -- see ``_compute_opex``."""
+    """Net annual O&M cost ($/yr): the O&M fraction of the CAPEX that takes it, plus the fixed O&M of
+    the items that carry their own, less the by-product credit -- see ``_compute_opex``."""
 
 
 class DoubletEconomicComponent(EconomicComponent):
@@ -168,15 +176,29 @@ class DoubletEconomicComponent(EconomicComponent):
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
         surface = surfaces[0] if surfaces else None
 
-        capex_well = self._compute_well_capex(drilling)
+        fraction_items = [i for i in items if i.om_basis is OmBasis.CAPEX_FRACTION]
+        drilling_capex = self._compute_well_capex(drilling)
         capex_permitting = self._compute_permitting_capex()
         capex_exploration = self._compute_exploration_capex()
-        capex_pipes = sum((i.capex_usd for i in items if i.category is CostCategory.SURFACE_PIPE), start=0.0)
-        capex_plant = sum((i.capex_usd for i in items if i.category is CostCategory.SURFACE_PLANT), start=0.0)
+        capex_well = drilling_capex + _category_capex(items, CostCategory.DRILLING)
+        capex_pipes = _category_capex(items, CostCategory.SURFACE_PIPE)
+        capex_plant = _category_capex(items, CostCategory.SURFACE_PLANT)
         capex_total = capex_well + capex_permitting + capex_exploration + capex_pipes + capex_plant
+        # The O&M fraction applies to the project-level CAPEX and to the items that take it (D10);
+        # summed in the same order as capex_total, so it equals capex_total when every item does.
+        om_capex = (
+            drilling_capex
+            + _category_capex(fraction_items, CostCategory.DRILLING)
+            + capex_permitting
+            + capex_exploration
+            + _category_capex(fraction_items, CostCategory.SURFACE_PIPE)
+            + _category_capex(fraction_items, CostCategory.SURFACE_PLANT)
+        )
+        fixed_om = sum((i.fixed_om_usd_per_year for i in items if i.om_basis is OmBasis.FIXED), start=0.0)
         parasitic_w = sum((i.parasitic_power_W for i in items), start=0.0)
 
         net_power_w, net_thermal_w = self._read_net_power(surface, parasitic_w)
+        annual_om = self._compute_opex(capex_total, om_capex, fixed_om, net_power_w, net_thermal_w)
 
         s.CAPEX_well.update(capex_well)
         s.CAPEX_permitting.update(capex_permitting)
@@ -186,11 +208,11 @@ class DoubletEconomicComponent(EconomicComponent):
         s.CAPEX_total.update(capex_total)
         s.net_power_W.update(net_power_w)
         s.net_thermal_W.update(net_thermal_w)
-        s.LCOE.update(self._compute_lcoe(capex_total, net_power_w, net_thermal_w, project_years))
+        s.LCOE.update(self._compute_lcoe(capex_total, annual_om, net_power_w, net_thermal_w, project_years))
         s.specific_investment_cost.update(
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),
         )
-        s.OPEX.update(self._compute_opex(capex_total, net_power_w, net_thermal_w))
+        s.OPEX.update(annual_om)
 
     # ------------------------------------------------------------------
     # Wells (gengeo model only — see module docstring's scope-limit list)
@@ -329,12 +351,14 @@ class DoubletEconomicComponent(EconomicComponent):
     def _compute_lcoe(
         self,
         capex_total: float,
+        annual_om: float,
         net_power_w: float,
         net_thermal_w: float,
         project_years: float,
     ) -> float:
-        r"""``CAPEX*(CRF+F_OM) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``.
+        r"""``(CAPEX*CRF + O&M) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``.
 
+        ``annual_om`` is the net annual O&M from ``_compute_opex``.
         ``project_years`` is ``t`` in the capital recovery factor: the
         project lifetime, where the run's time grid ends.
 
@@ -348,15 +372,16 @@ class DoubletEconomicComponent(EconomicComponent):
         if capex_total <= 0:
             return float("nan")
 
-        main_power_w, bi_power_w, bi_price = self._main_and_byproduct_power(net_power_w, net_thermal_w)
+        main_power_w, _bi_power_w, _bi_price = self._main_and_byproduct_power(net_power_w, net_thermal_w)
         if main_power_w <= 0:
             return float("nan")
 
         d = self.discount_rate
         t = project_years
         crf = d * (1.0 + d) ** t / ((1.0 + d) ** t - 1.0)
-        f_om = self.opex_cost_fraction - (bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price) / capex_total
-        return capex_total * (crf + f_om) / (main_power_w * W_TO_KW * self.capacity_factor * YEAR_TO_HOUR)
+        return (capex_total * crf + annual_om) / (
+            main_power_w * W_TO_KW * self.capacity_factor * YEAR_TO_HOUR
+        )
 
     def _main_and_byproduct_power(
         self,
@@ -403,20 +428,33 @@ class DoubletEconomicComponent(EconomicComponent):
             return float("nan")
         return capex_total / (main_power_w * W_TO_KW)
 
-    def _compute_opex(self, capex_total: float, net_power_w: float, net_thermal_w: float) -> float:
-        """Net annual O&M cost ($/yr) -- ``f_om * CAPEX_total``, exposed as its own dollar value.
+    def _compute_opex(
+        self,
+        capex_total: float,
+        om_capex: float,
+        fixed_om: float,
+        net_power_w: float,
+        net_thermal_w: float,
+    ) -> float:
+        """Net annual O&M cost ($/yr): each item's O&M from its own basis, less the by-product credit (D10).
 
-        ``f_om`` (``opex_cost_fraction`` minus the by-product revenue
-        credit) is exactly ``_compute_lcoe``'s own intermediate term --
-        this is literally the SAME annual operating cost figure LCOE's
-        formula already charges internally, just reported directly rather
-        than folded into one levelized ratio. Can come out NEGATIVE for a
-        strong by-product revenue stream (the credit exceeds the base O&M
-        fraction) -- that's the same behavior ``f_om`` already has inside
-        ``_compute_lcoe``, not a new edge case introduced here.
+        ``opex_cost_fraction * om_capex + fixed_om - credit``, where
+        ``om_capex`` is the CAPEX the fraction applies to (the project-level
+        costs and every ``OmBasis.CAPEX_FRACTION`` item), ``fixed_om`` the
+        summed ``fixed_om_usd_per_year`` of the ``OmBasis.FIXED`` items, and
+        the credit the by-product's annual revenue. The same figure is the
+        O&M term of ``_compute_lcoe``. It can be negative when the by-product
+        revenue exceeds the O&M.
+
+        Args:
+            capex_total: Total CAPEX ($); with none, the O&M is undefined (NaN).
+            om_capex: CAPEX the O&M fraction applies to ($).
+            fixed_om: Summed fixed O&M of the ``FIXED`` items ($/yr).
+            net_power_w: Run-averaged net electric power (W).
+            net_thermal_w: Run-averaged net thermal power (W).
         """
         if capex_total <= 0:
             return float("nan")
         _main_power_w, bi_power_w, bi_price = self._main_and_byproduct_power(net_power_w, net_thermal_w)
-        f_om = self.opex_cost_fraction - (bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price) / capex_total
-        return f_om * capex_total
+        credit = bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price
+        return self.opex_cost_fraction * om_capex + fixed_om - credit

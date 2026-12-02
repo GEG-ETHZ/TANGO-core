@@ -352,6 +352,7 @@ def test_project_lifetime_comes_from_end() -> None:
     s = economic.state
     lcoe_over_two_years = economic._compute_lcoe(  # noqa: SLF001
         s.CAPEX_total.get_fresh(),
+        s.OPEX.get_fresh(),
         s.net_power_W.get_fresh(),
         s.net_thermal_W.get_fresh(),
         2.0,

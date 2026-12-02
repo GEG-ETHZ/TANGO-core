@@ -331,11 +331,13 @@ def test_levelized_cost_investment_cost_and_opex(
 ) -> None:
     """LCOE (or LCOH), CAPEX per kW and net O&M, with the other product as a by-product credit."""
     economic = _economic(main_product=main_product)
-    args = (_CAPEX_TOTAL_USD, _NET_POWER_W, _NET_THERMAL_W)
+    power = (_NET_POWER_W, _NET_THERMAL_W)
+    # Every cost takes the O&M fraction, so the fraction applies to the whole CAPEX and there is no fixed O&M.
+    annual_om = economic._compute_opex(_CAPEX_TOTAL_USD, _CAPEX_TOTAL_USD, 0.0, *power)  # noqa: SLF001
     computed = (
-        economic._compute_lcoe(*args, _LIFETIME_YEARS),  # noqa: SLF001
-        economic._compute_specific_investment_cost(*args),  # noqa: SLF001
-        economic._compute_opex(*args),  # noqa: SLF001
+        economic._compute_lcoe(_CAPEX_TOTAL_USD, annual_om, *power, _LIFETIME_YEARS),  # noqa: SLF001
+        economic._compute_specific_investment_cost(_CAPEX_TOTAL_USD, *power),  # noqa: SLF001
+        annual_om,
     )
     assert computed == pytest.approx((lcoe, specific_investment_cost, opex), rel=_REL)
 
@@ -343,7 +345,8 @@ def test_levelized_cost_investment_cost_and_opex(
 @pytest.mark.parametrize(("capex_usd", "net_power_w"), [(0.0, _NET_POWER_W), (_CAPEX_TOTAL_USD, 0.0)])
 def test_levelized_cost_is_nan_without_capex_or_output(capex_usd: float, net_power_w: float) -> None:
     """No CAPEX or no main-product output gives NaN, not a meaningless number."""
-    assert math.isnan(_economic()._compute_lcoe(capex_usd, net_power_w, _NET_THERMAL_W, _LIFETIME_YEARS))  # noqa: SLF001
+    lcoe = _economic()._compute_lcoe(capex_usd, 0.0, net_power_w, _NET_THERMAL_W, _LIFETIME_YEARS)  # noqa: SLF001
+    assert math.isnan(lcoe)
 
 
 # ---------------------------------------------------------------------------

@@ -9,9 +9,10 @@ import dataclasses
 
 import pytest
 
+from tango_core.components.economic.doublet import DoubletEconomicComponent, EconomicState
 from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.components.reservoir.lumped import LumpedReservoir
-from tango_core.components.surface.base import SurfaceComponent
+from tango_core.components.surface.base import NetOutput, SurfaceComponent
 from tango_core.components.well.base import WellRole
 from tango_core.components.well.lumped import (
     LumpedInjectionWell,
@@ -19,7 +20,8 @@ from tango_core.components.well.lumped import (
     LumpedProductionWellWithPump,
 )
 from tango_core.core.component import FlowComponent
-from tango_core.core.costs import CostCategory, CostContext, CostItem, OmBasis, SizingBasis
+from tango_core.core.constants import YEAR_TO_SECOND
+from tango_core.core.costs import CostCategory, CostContext, CostItem, DrillingQuantity, OmBasis, SizingBasis
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 
@@ -163,3 +165,88 @@ def test_cost_item_is_frozen() -> None:
     item = CostItem(name="item", category=CostCategory.SURFACE_PLANT, capex_usd=1.0)
     with pytest.raises(dataclasses.FrozenInstanceError):
         item.capex_usd = 2.0  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# The economic component combines what the components report
+# ---------------------------------------------------------------------------
+
+_MODULE_CAPEX_USD = 4.0e6
+_MODULE_OM_USD_PER_YEAR = 1.0e5
+_MODULE_NET_POWER_W = 2.0e6
+_MODULE_PARASITIC_W = 1.0e5
+_LIFETIME_S = 30.0 * YEAR_TO_SECOND
+
+
+class _ModulePlant(SurfaceComponent):
+    """A surface that is not a TESPy network: one module with a capital cost, a fixed O&M and a parasitic load."""
+
+    om_basis: OmBasis = OmBasis.FIXED
+
+    def init(self) -> None:
+        """Nothing to set up."""
+
+    def solve(self, inlet: Stream, step: TimeStep) -> Stream:  # noqa: ARG002
+        """Pass the stream through."""
+        return inlet
+
+    def net_output(self, basis: SizingBasis) -> NetOutput:  # noqa: ARG002
+        """A fixed net output."""
+        return NetOutput(electric_W=_MODULE_NET_POWER_W, thermal_W=0.0)
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Nothing drilled."""
+        return []
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+        """One module, with its own O&M unless ``om_basis`` says otherwise."""
+        fixed = self.om_basis is OmBasis.FIXED
+        return [
+            CostItem(
+                name="module",
+                category=CostCategory.SURFACE_PLANT,
+                capex_usd=_MODULE_CAPEX_USD,
+                om_basis=self.om_basis,
+                fixed_om_usd_per_year=_MODULE_OM_USD_PER_YEAR if fixed else 0.0,
+                parasitic_power_W=_MODULE_PARASITIC_W,
+            ),
+        ]
+
+
+def _solved(om_basis: OmBasis) -> EconomicState:
+    economic = DoubletEconomicComponent.from_dict(
+        {"component_idx": -1, "project_maturity": "green_field", "discount_rate": 0.095},
+    )
+    assert isinstance(economic, DoubletEconomicComponent)
+    economic.solve({"surface": _ModulePlant.model_construct(om_basis=om_basis)}, _LIFETIME_S)
+    return economic.state
+
+
+def test_a_surface_that_is_not_a_tespy_network_is_costed() -> None:
+    """Its plant item counts in the plant and total CAPEX, and its parasitic load comes off its net output."""
+    s = _solved(OmBasis.FIXED)
+    assert s.CAPEX_surface_plant.get_fresh() == _MODULE_CAPEX_USD
+    assert s.CAPEX_surface_pipes.get_fresh() == 0.0
+    assert s.CAPEX_total.get_fresh() == pytest.approx(
+        s.CAPEX_well.get_fresh()
+        + s.CAPEX_permitting.get_fresh()
+        + s.CAPEX_exploration.get_fresh()
+        + _MODULE_CAPEX_USD,
+        rel=1e-12,
+    )
+    assert s.net_power_W.get_fresh() == _MODULE_NET_POWER_W - _MODULE_PARASITIC_W
+
+
+def test_an_item_with_its_own_om_replaces_the_fraction() -> None:
+    """A ``FIXED`` item adds its own O&M and is left out of the fraction; the rest of the CAPEX keeps it (D10)."""
+    fixed = _solved(OmBasis.FIXED)
+    fraction = _solved(OmBasis.CAPEX_FRACTION)
+    opex_cost_fraction = 0.045
+    capex_total = fixed.CAPEX_total.get_fresh()
+    assert fraction.CAPEX_total.get_fresh() == capex_total
+    assert fraction.OPEX.get_fresh() == pytest.approx(opex_cost_fraction * capex_total, rel=1e-12)
+    assert fixed.OPEX.get_fresh() == pytest.approx(
+        opex_cost_fraction * (capex_total - _MODULE_CAPEX_USD) + _MODULE_OM_USD_PER_YEAR,
+        rel=1e-12,
+    )
+    assert fixed.LCOE.get_fresh() < fraction.LCOE.get_fresh()
