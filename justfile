@@ -148,8 +148,8 @@ test *args:
 hash-src:
     uv run python tools/hash_tango.py --stage
 
-# Run all quality checks in CI order: format → lint → typecheck → test
-check: fmt lint typecheck test
+# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test
+check: fmt lint typecheck typecheck-ty test
 
 # The gitleaks hook only checks each commit's staged changes; run this to scan the whole history, e.g. before pushing rewritten history.
 # prek builds the gitleaks version pinned in .pre-commit-config.yaml, so nothing else needs installing.
