@@ -88,7 +88,7 @@ Two more rules are checked when the workflow is built:
 
 ## What a step does
 
-Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, and RAFT's clock. No component stores a step length of its own.
+Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, the Gringarten reservoir's record of past injection temperatures, and RAFT's clock. No component stores a step length of its own.
 
 After an interval is accepted, every component records each of its steps in it: it appends its state to its history and the step to its `time_history`, so entry `i` of every history list belongs to step `i` of `time_history`, also under `save_interval` thinning. A component that took several steps in the interval keeps a copy of its state after each earlier step (`hold_step_record`), since later steps and later passes overwrite `state`; the copies from the accepted pass are recorded in order. Components on different grids therefore have histories of different lengths, each with its own time axis.
 

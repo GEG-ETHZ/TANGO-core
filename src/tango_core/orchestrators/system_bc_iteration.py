@@ -214,7 +214,7 @@ class SystemBCIteration(SystemDirect):
 
         Duck-typed via ``isinstance`` against the abstract ``ReservoirComponent``
         base, same pattern as ``_find_surface`` — works for any concrete
-        reservoir type (today just ``LumpedReservoir``), not one hardcoded
+        reservoir type (``LumpedReservoir``, ``GringartenReservoir``), not one hardcoded
         class. A topology with no reservoir at all (e.g. AGS's closed loop)
         legitimately has no fracking physics to check; callers must treat
         ``None`` as "nothing to check," not an error.
@@ -261,7 +261,7 @@ class SystemBCIteration(SystemDirect):
         Checks the limit both ways (see ``InjectionPolicy``'s class
         docstring): pressure-induced (``inj_well.outlet.P`` vs.
         ``fluid_utils.target_reservoir_pressure()``) and flow-induced
-        (``self.mass_rate`` vs. ``fluid_utils.fracking_flow()``). Called
+        (``self.mass_rate`` vs. ``reservoir.fracking_flow_threshold()``). Called
         against whatever state the circuit is in *right now* — callers are
         responsible for calling this only once a pass has actually been
         solved (``inj_well.outlet`` populated).
@@ -286,14 +286,11 @@ class SystemBCIteration(SystemDirect):
                 f"fracking threshold ({p_res_in_no_frack * PA_TO_MPA:.4g} MPa).",
             )
 
-        well_spacing = getattr(reservoir, "well_spacing", None)
         fluid_name = getattr(getattr(inj_well, "common", None), "fluid_name", None)
         backend = getattr(getattr(inj_well, "common", None), "coolprop_backend", None)
-        if well_spacing is None or fluid_name is None or backend is None:
-            # No known way to compute the flow-induced threshold for this
-            # reservoir/well combination — skip rather than guess. Every
-            # concrete reservoir type today (LumpedReservoir) declares
-            # well_spacing, and every concrete well type declares common.
+        if fluid_name is None or backend is None:
+            # No fluid to evaluate the threshold with: skip rather than guess.
+            # Every concrete well type today declares common.
             return
         inj_outlet_state = FluidState.with_HP(
             fluid_name,
@@ -301,12 +298,7 @@ class SystemBCIteration(SystemDirect):
             inj_outlet_P,
             backend,
         )
-        max_flow = fluid_utils.fracking_flow(
-            thickness=reservoir.thickness,
-            permeability=reservoir.permeability,
-            hydro_static_pressure=reservoir.hydro_static_pressure,
-            over_pressure_percentage=reservoir.over_pressure_percentage,
-            well_spacing=well_spacing,
+        max_flow = reservoir.fracking_flow_threshold(
             wellbore_diameter=inj_well.diameter,
             mu=inj_outlet_state.mu,
             rho=inj_outlet_state.rho,

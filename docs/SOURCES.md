@@ -18,6 +18,16 @@ details were checked against the DOI registry's metadata; "as cited in"
 means the value was confirmed in a source that cites it, not in the original
 itself. Keep entries alphabetical by key.
 
+## AbateWhitt1995
+
+Abate, J. & Whitt, W. (1995). Numerical inversion of Laplace transforms of
+probability distributions. *ORSA Journal on Computing*, 7(1), 36–43.
+<https://doi.org/10.1287/ijoc.7.1.36>
+
+- **Used for:** the Euler algorithm that inverts the Gringarten fracture
+  drawdown from Laplace space (`components/reservoir/gringarten.py`).
+- **Verified:** Crossref.
+
 ## Adams2015
 
 Adams, B.M., Kuehn, T.H., Bielicki, J.M., Randolph, J.B., & Saar, M.O.
@@ -105,6 +115,21 @@ Case Studies and Environmental Impact*, 4th ed.
 - **Verified:** as cited in [Ahmad2023](#ahmad2023); the book itself was not
   checked.
 
+## Gringarten1975
+
+Gringarten, A.C., Witherspoon, P.A., & Ohnishi, Y. (1975). Theory of heat
+extraction from fractured hot dry rock. *Journal of Geophysical Research*,
+80(8), 1120–1124. <https://doi.org/10.1029/JB080i008p01120>
+
+- **Used for:** heat extraction from parallel fractures in impermeable rock,
+  the `gringarten` reservoir (`components/reservoir/gringarten.py`) used by
+  the EGS templates.
+- **Verified:** Crossref. The model's Laplace-space solution was re-derived
+  from its governing equations (fracture energy balance, 1-D conduction into
+  the rock to a no-flux midplane) and checked against its single-fracture
+  erfc limit and the total heat in the rock (`tests/unit/test_gringarten_reservoir.py`);
+  the paper's own notation was not compared line by line.
+
 ## Haaland1983
 
 Haaland, S.E. (1983). Simple and explicit formulas for the friction factor
@@ -139,6 +164,17 @@ geothermal energy).
   achievable in most configurations". Used rather than the 70% pump-only
   figure because downhole pump power is billed as electricity.
 - **Verified:** read directly.
+
+## Witherspoon1980
+
+Witherspoon, P.A., Wang, J.S.Y., Iwai, K., & Gale, J.E. (1980). Validity of
+cubic law for fluid flow in a deformable rock fracture. *Water Resources
+Research*, 16(6), 1016–1024. <https://doi.org/10.1029/WR016i006p01016>
+
+- **Used for:** the cubic law for flow through a fracture, Q = w³·H·ΔP /
+  (12·μ·L), that sets the `gringarten` reservoir's pressure drop and
+  flow-induced fracking threshold (`components/reservoir/gringarten.py`).
+- **Verified:** Crossref.
 
 ## Zhang2011
 
