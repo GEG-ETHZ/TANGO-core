@@ -20,12 +20,12 @@ import test_model_wrapper_lifecycle as lifecycle
 import yaml
 from external_model_examples import EXAMPLE_CONFIG, example_geometry
 from fake_raft_model import FakeRaftModel
+from test_model_wrapper_lifecycle import RaftWrapperDriver
+
 from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
 from tango_core.external.raft_wrapper import RaftWrapper, RaftWrapperHistory
 from tango_core.results_export import keep_external_outputs
 from tango_core.workflows.workflow import Workflow
-from test_model_wrapper_lifecycle import RaftWrapperDriver
-
 from tango_universal_connector.client import connect
 from tango_universal_connector.errors import ExternalProtocolError
 

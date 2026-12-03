@@ -16,6 +16,7 @@ from enum import StrEnum
 from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
+
 from tango_core.external.loop_messages import MESSAGE_CONFIG, LoopSettings, LoopTrialInputs, LoopTrialResult
 from tango_core.external.model_wrapper import TrialMode
 

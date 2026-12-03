@@ -328,7 +328,8 @@ exclude = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["tango_core"]
+# The packages of this repository: tango_core in src/, and those in packages/.
+known-first-party = ["tango_core", "tango_universal_connector"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.format]

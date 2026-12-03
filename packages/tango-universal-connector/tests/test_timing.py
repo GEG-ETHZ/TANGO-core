@@ -77,7 +77,7 @@ def test_the_backend_times_every_call_and_the_server_part_of_it(
     assert trials.calls_without_server_time == 0
     assert 0.0 < trials.server_seconds <= trials.round_trip_seconds
     assert trials.between_processes_seconds == pytest.approx(
-        trials.round_trip_seconds - trials.server_seconds
+        trials.round_trip_seconds - trials.server_seconds,
     )
 
 

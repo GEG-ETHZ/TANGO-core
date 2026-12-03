@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import httpx
 from pydantic import ValidationError
-from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
 
+from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
 from tango_universal_connector.wire import ErrorKind, ErrorResponse
 
 MAX_ECHOED_BODY_CHARS = 500

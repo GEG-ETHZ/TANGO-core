@@ -17,8 +17,8 @@ from typing import Literal, cast, get_args
 
 import uvicorn
 from fastapi import FastAPI
-from tango_core.external.raft_wrapper import RaftBackend
 
+from tango_core.external.raft_wrapper import RaftBackend
 from tango_universal_connector.server import create_app
 
 RaftVerbosity = Literal["quiet", "lite", "full"]
@@ -44,7 +44,9 @@ def argument_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--template", type=Path, required=True, help="RAFT config template, with its mesh.")
     parser.add_argument(
-        "--host", default=DEFAULT_HOST, help=f"Address to listen on (default {DEFAULT_HOST})."
+        "--host",
+        default=DEFAULT_HOST,
+        help=f"Address to listen on (default {DEFAULT_HOST}).",
     )
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"Port (default {DEFAULT_PORT}).")
     parser.add_argument(

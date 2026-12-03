@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import uvicorn
@@ -25,7 +25,7 @@ POLL_SECONDS = 0.01
 
 
 @contextmanager
-def serving(app: FastAPI) -> Iterator[str]:
+def serving(app: FastAPI) -> Generator[str, None, None]:
     """Serve ``app`` on a free local port while the context is open, and yield its base URL."""
     server = uvicorn.Server(uvicorn.Config(app, host=LOCALHOST, port=0, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)

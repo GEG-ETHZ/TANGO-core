@@ -34,9 +34,9 @@ from typing import Any, TypeVar
 
 import httpx
 from pydantic import BaseModel, ValidationError
+
 from tango_core.core.errors import ConfigError
 from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
-
 from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError, error_from_answer
 from tango_universal_connector.timing import SERVER_TIMING_HEADER, CallTimings, TimingLog, server_seconds
 from tango_universal_connector.wire import (
@@ -207,7 +207,10 @@ class HttpBackend:
             raise RuntimeError("HttpBackend.commit() called with no trial to commit.")
         try:
             self._call(
-                "POST", f"/v1/sessions/{session_id}/commit", CommitRequest(trial_id=trial_id), SessionStatus
+                "POST",
+                f"/v1/sessions/{session_id}/commit",
+                CommitRequest(trial_id=trial_id),
+                SessionStatus,
             )
         except ExternalExecutionError:
             if self.status().last_committed_trial_id != trial_id:
@@ -264,7 +267,7 @@ class HttpBackend:
             return answer_type.model_validate_json(answer.content)
         except ValidationError as error:
             raise ExternalProtocolError(
-                f"The answer to {method} {path} does not match the API: {error}"
+                f"The answer to {method} {path} does not match the API: {error}",
             ) from error
 
     def _send(self, method: str, path: str, body: BaseModel | None) -> httpx.Response:

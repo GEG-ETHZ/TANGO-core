@@ -20,8 +20,8 @@ import pytest
 from fake_raft_model import FakeRaftModel
 from live_server import serving
 from served import ServedStandIn, serve_stand_in
-from tango_core.external.raft_wrapper import RaftBackend
 
+from tango_core.external.raft_wrapper import RaftBackend
 from tango_universal_connector.server import create_app
 
 

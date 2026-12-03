@@ -18,9 +18,9 @@ import pytest
 from external_model_examples import ONE_YEAR, example_geometry, example_settings, example_trial_inputs
 from fastapi.testclient import TestClient
 from served import STAND_IN_NAME, ServedStandIn
+
 from tango_core.core.errors import ComponentSolveError, ConfigError, TangoError
 from tango_core.external.loop_messages import InjectionWellheadInputs
-
 from tango_universal_connector.client import HttpBackend
 from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError
 from tango_universal_connector.wire import CONTRACT, CONTRACT_VERSION, ErrorKind
@@ -38,7 +38,8 @@ def started_backend(served: ServedStandIn, tmp_path: Path) -> HttpBackend:
 
 
 def forwarding_client(
-    server: TestClient, handle_commit: Callable[[httpx.Request], httpx.Response]
+    server: TestClient,
+    handle_commit: Callable[[httpx.Request], httpx.Response],
 ) -> httpx.Client:
     """Return a client that sends commits to ``handle_commit`` and every other request to ``server``."""
 
@@ -378,7 +379,8 @@ def test_a_model_that_reports_no_diagnostics_answers_with_a_protocol_error(
 
 
 def test_a_backend_that_goes_away_releases_its_session(
-    served_stand_in: ServedStandIn, tmp_path: Path
+    served_stand_in: ServedStandIn,
+    tmp_path: Path,
 ) -> None:
     """When nothing refers to a backend any more, as when a TANGO run ends, its session is released."""
     backend = started_backend(served_stand_in, tmp_path)

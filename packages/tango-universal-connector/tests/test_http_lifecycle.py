@@ -18,6 +18,7 @@ from external_model_examples import ONE_YEAR, example_geometry, example_trial_in
 from served import ServedStandIn
 from stand_in_loop import StandInBackend
 from stand_in_wrapper import StandInWrapper
+
 from tango_core.core.specs import Common
 
 test_the_model_starts_on_the_first_trial = lifecycle.test_the_model_starts_on_the_first_trial

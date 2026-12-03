@@ -24,18 +24,18 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import httpx
-import tango_core
 import yaml
 from compare_results import result_differences
 from time_breakdown import TimeBreakdown, breakdown_in_process, breakdown_over_http, markdown
 
+import tango_core
 from tango_universal_connector.timing import TIMINGS_FILE_ENV
 
 DESCRIPTION = "Run TANGO's RAFT example with RAFT in process and over HTTP, and compare the results."
@@ -113,12 +113,16 @@ def started(
     log_path: Path,
     cwd: Path | None = None,
     env: Mapping[str, str] | None = None,
-) -> Iterator[subprocess.Popen[bytes]]:
+) -> Generator[subprocess.Popen[bytes], None, None]:
     """Start ``command``, its output in ``log_path``; stop it when the context closes, however it closes."""
     with log_path.open("wb") as log:
         environment = None if env is None else {**os.environ, **env}
         process = subprocess.Popen(
-            list(command), cwd=cwd, env=environment, stdout=log, stderr=subprocess.STDOUT
+            list(command),
+            cwd=cwd,
+            env=environment,
+            stdout=log,
+            stderr=subprocess.STDOUT,
         )
     try:
         yield process
@@ -175,7 +179,7 @@ def wait_until_listening(server: subprocess.Popen[bytes], url: str, log_path: Pa
 
 
 @contextmanager
-def serving_raft(port: int, log_path: Path) -> Iterator[str]:
+def serving_raft(port: int, log_path: Path) -> Generator[str, None, None]:
     """Serve RAFT on ``port`` while the context is open, with its output in ``log_path``; yield its URL.
 
     Raises:
@@ -227,12 +231,12 @@ def summary(runs: Sequence[Run], wall_times: dict[str, float], found: list[str])
         )
         (lcoe,) = column(run.save_dir, "econ.csv", "LCOE [USD/kWh]")
         lines.append(
-            f"| {run.name} | {temperatures} | {trials} | {float(lcoe):.6f} | {wall_times[run.name]:.0f} |"
+            f"| {run.name} | {temperatures} | {trials} | {float(lcoe):.6f} | {wall_times[run.name]:.0f} |",
         )
     lines.append("")
     lines.append(
         f"{len(found)} differences in results.yml, smry.csv and econ.csv "
-        "(wall-time fields and the raft.server_url setting left out)."
+        "(wall-time fields and the raft.server_url setting left out).",
     )
     return "\n".join(lines + [f"- {line}" for line in found[:LISTED_DIFFERENCES]])
 
@@ -250,7 +254,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--years", type=int, default=3, help="Simulated years (default 3).")
     parser.add_argument("--port", type=int, default=8765, help="The RAFT server's port (default 8765).")
     parser.add_argument(
-        "--out", type=Path, default=Path("demo/out"), help="Where runs and logs go (default demo/out)."
+        "--out",
+        type=Path,
+        default=Path("demo/out"),
+        help="Where runs and logs go (default demo/out).",
     )
     arguments = parser.parse_args(argv)
     out_dir = arguments.out.resolve()
@@ -265,7 +272,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         environments = {"in_process": None, "over_http": {TIMINGS_FILE_ENV: str(timings_file)}}
         wall_times = {
             run.name: run_timed(
-                tango_run_command(run), out_dir / f"{run.name}.log", TANGO_ROOT, environments[run.name]
+                tango_run_command(run),
+                out_dir / f"{run.name}.log",
+                TANGO_ROOT,
+                environments[run.name],
             )
             for run in runs
         }
