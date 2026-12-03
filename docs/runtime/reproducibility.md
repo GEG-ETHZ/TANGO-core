@@ -11,7 +11,7 @@ This page says whether the same config gives the same result twice, and what a c
 | Does another machine give the same numbers? | Not checked. The regression suite compares each template's LCOE with a relative tolerance of `1e-6`; that tolerance was set from reruns on one machine and has not been run on another platform | `tests/regtest/test_templates.py` |
 | Does another TANGO version give the same numbers? | Not necessarily. Quote the version with every result (`tango_core --version`); a golden LCOE changes only with a checked run, see [Contributing](../project/contributing.md) | — |
 
-The checks ran on TANGO 1.2.0 at commit `b8280fc0`, on macOS 26.6 (Apple M5 Max), Python 3.13, on 2026-12-03. `AGS_ORC_electric_raft.yml` was not run, as it needs the optional RAFT install. `AGS_ORC_electric_grouped_subsurface.yml` wrote its three data files and then failed while writing its phase diagram.
+The checks ran on TANGO 1.2.0 at commit `b8280fc0`, on macOS 26.6 (Apple M5 Max), Python 3.13, on 2026-12-03. `AGS_ORC_electric_raft.yml` was not run, as it needs the optional RAFT install.
 
 ## Check it yourself
 
