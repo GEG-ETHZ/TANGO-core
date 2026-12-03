@@ -59,10 +59,10 @@ InputsT = TypeVar("InputsT")
 ResultT = TypeVar("ResultT")
 """What one trial returns."""
 
-SetupContraT = TypeVar("SetupContraT", contravariant=True)
-SettingsCoT = TypeVar("SettingsCoT", covariant=True)
-InputsContraT = TypeVar("InputsContraT", contravariant=True)
-ResultCoT = TypeVar("ResultCoT", covariant=True)
+SetupT_contra = TypeVar("SetupT_contra", contravariant=True)
+SettingsT_co = TypeVar("SettingsT_co", covariant=True)
+InputsT_contra = TypeVar("InputsT_contra", contravariant=True)
+ResultT_co = TypeVar("ResultT_co", covariant=True)
 
 
 class TrialMode(StrEnum):
@@ -72,18 +72,18 @@ class TrialMode(StrEnum):
     """Each trial restarts from the accepted state; ``accept`` commits it."""
 
 
-class ModelBackend(Protocol[SetupContraT, SettingsCoT, InputsContraT, ResultCoT]):
+class ModelBackend(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, ResultT_co]):
     """One way of reaching an external model: in process today, over HTTP later."""
 
-    def describe(self, setup: SetupContraT) -> SettingsCoT:
-        """Report the model's effective settings for ``setup``, writing only values TANGO owns; starts nothing."""
+    def describe(self, setup: SetupT_contra) -> SettingsT_co:
+        """Report the model's settings for ``setup``, writing only what TANGO owns; starts nothing."""
         ...
 
     def start(self, run_dir: Path, output_dir: Path | None) -> None:
         """Start the model in ``run_dir``; keep its own output files in ``output_dir`` if one is given."""
         ...
 
-    def trial(self, t_start: float, t_end: float, inputs: InputsContraT) -> ResultCoT:
+    def trial(self, t_start: float, t_end: float, inputs: InputsT_contra) -> ResultT_co:
         """Run one trial from the committed state at ``t_start`` (s) to ``t_end`` (s).
 
         A failure raises a ``TangoError`` and leaves the committed state as it was.
@@ -159,7 +159,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
         self._output_dir = Path(directory).resolve()
 
     def accept(self) -> None:
-        """Commit the last successful trial, advance the accepted time by its length, and write the work counters.
+        """Commit the last successful trial, advance the accepted time, and write the work counters.
 
         Raises:
             RuntimeError: No trial is pending.
@@ -196,7 +196,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
         return settings
 
     def _trial(self, inputs: InputsT, dt_seconds: float) -> ResultT:
-        """Run one trial over the next ``dt_seconds`` from the accepted state, check and record it, and keep it pending.
+        """Run one trial over the next ``dt_seconds`` from the accepted state; check, record, keep it pending.
 
         Raises:
             RuntimeError: ``prepare`` has not run.
@@ -245,7 +245,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
 
     @abstractmethod
     def _check_result(self, t_start: float, t_end: float, inputs: InputsT, result: ResultT) -> None:
-        """Raise a ``TangoError`` if a trial's result breaks what TANGO relies on; the error names the time window."""
+        """Raise a ``TangoError`` if a trial's result breaks what TANGO relies on, naming the time window."""
         raise NotImplementedError
 
     @abstractmethod
@@ -258,7 +258,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
 
     @abstractmethod
     def _record_accepted_trial(self) -> None:
-        """Record what the model reports about the trial about to be committed; called by ``accept`` before the commit."""
+        """Record what the model reports about the trial about to be committed; ``accept`` calls it first."""
         raise NotImplementedError
 
     # ------------------------------------------------------------------
@@ -266,7 +266,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
     # ------------------------------------------------------------------
 
     def _start(self) -> None:
-        """Create the run directory, register its removal at exit, and have the backend start the model in it."""
+        """Create the run directory, register its removal at exit, and have the backend start the model."""
         run_dir = Path(tempfile.mkdtemp(prefix=f"tango_{self.model_name.lower()}_"))
         atexit.register(shutil.rmtree, run_dir, ignore_errors=True)
         self._backend().start(run_dir, self._output_dir)

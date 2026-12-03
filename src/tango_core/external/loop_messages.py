@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from tango_core.core.specs import Common
 
 MESSAGE_CONFIG = ConfigDict(frozen=True, allow_inf_nan=False, extra="forbid", use_attribute_docstrings=True)
-"""Configuration shared by every loop message: frozen, finite, no unknown fields, field docstrings in the schema."""
+"""Shared by every loop message: frozen, finite, no unknown fields, field docstrings in the schema."""
 
 SETTINGS_REL_TOL = 1e-9
 """Relative tolerance for a model's setting to count as TANGO's value: float noise only."""
@@ -45,7 +45,7 @@ class WellheadCondition(StrEnum):
 
 
 REQUIRED_INJECTION_CONDITIONS = frozenset({WellheadCondition.MASS_RATE, WellheadCondition.TEMPERATURE})
-"""What the coupling fixes at the injection wellhead: TANGO sets the loop's mass rate and injection temperature."""
+"""What the coupling fixes at the injection wellhead: TANGO sets the mass rate and injection temperature."""
 REQUIRED_PRODUCTION_CONDITIONS = frozenset({WellheadCondition.PRESSURE})
 """What the coupling fixes at the production wellhead: the pressure the surface plant needs."""
 
@@ -138,7 +138,7 @@ class WellheadValues(BaseModel):
     temperature: float = Field(gt=0)
     """Temperature (K)."""
     mass_rate: float
-    """Mass rate in the direction of flow (kg/s): into the loop at the injection wellhead, out at the production wellhead."""
+    """Mass rate along the flow (kg/s): into the loop at the injection wellhead, out at the production one."""
 
 
 class LoopTrialResult(BaseModel):
@@ -212,7 +212,8 @@ def loop_settings_mismatches(common: Common, geometry: LoopGeometry, settings: L
         for given, expected in zip(settings.segment_lengths, geometry.segment_lengths, strict=True)
     ):
         mismatches.append(
-            f"segment lengths {list(settings.segment_lengths)} m vs the loop's {list(geometry.segment_lengths)} m",
+            f"segment lengths {list(settings.segment_lengths)} m vs the loop's "
+            f"{list(geometry.segment_lengths)} m",
         )
     for wellhead, given_conditions, required in (
         ("injection", settings.injection_wellhead_conditions, REQUIRED_INJECTION_CONDITIONS),
@@ -220,7 +221,8 @@ def loop_settings_mismatches(common: Common, geometry: LoopGeometry, settings: L
     ):
         if given_conditions != required:
             mismatches.append(
-                f"the {wellhead} wellhead fixes {sorted(given_conditions)}; the coupling needs {sorted(required)}",
+                f"the {wellhead} wellhead fixes {sorted(given_conditions)}; "
+                f"the coupling needs {sorted(required)}",
             )
     return mismatches
 
@@ -239,7 +241,7 @@ def loop_mass_rate_mismatches(
     result: LoopTrialResult,
     rel_tol: float,
 ) -> list[MassRateMismatch]:
-    """Return each wellhead whose mass rate differs from the one TANGO sent; empty when the loop conserves mass.
+    """Return each wellhead whose mass rate differs from the one TANGO sent; empty if the loop conserves mass.
 
     Each wrapper words the error itself, so its users read it in their model's terms.
 

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
 
-"""``RaftWrapper`` and ``RaftBackend``: drive RAFT, an external wellbore and rock simulator, one tango timestep at a time.
+"""``RaftWrapper`` and ``RaftBackend``: drive RAFT, a wellbore and rock simulator, one timestep at a time.
 
 RAFT (GEG-ETHZ/RAFT, the optional ``raft`` dependency group) solves flow and heat in
 a well embedded in a 3D finite-element model of the surrounding rock. Its
@@ -156,7 +156,7 @@ _CONDITION_OF_GROUP_FIELD: dict[tuple[str, str], WellheadCondition] = {
     ("thermal", "temperature"): WellheadCondition.TEMPERATURE,
     ("hydraulics", "pressure"): WellheadCondition.PRESSURE,
 }
-"""A RAFT boundary-condition field and type, set by the coupling (``function: external``) -> what it holds fixed."""
+"""A RAFT boundary-condition field and type set by the coupling (``function: external``) -> what it fixes."""
 
 
 def _raft_model_class() -> Any:
@@ -345,7 +345,7 @@ class RaftModelBackend(ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs,
     """What ``RaftWrapper`` needs from a backend: the loop's four operations, and RAFT's diagnostics."""
 
     def diagnostics(self) -> object:
-        """Return RAFT's diagnostics of the last successful trial: a ``RaftTrialDiagnostics``, or it as JSON."""
+        """Return RAFT's diagnostics of the last successful trial: a ``RaftTrialDiagnostics`` or its JSON."""
         ...
 
 
@@ -412,7 +412,7 @@ class RaftBackend:
         )
 
     def describe(self, setup: LoopGeometry) -> LoopSettings:
-        """Read RAFT's template, write the well size TANGO owns into it, and report its settings; starts nothing.
+        """Read RAFT's template, write the well size TANGO owns into it, report its settings; starts nothing.
 
         Raises:
             ConfigError: The template is missing or malformed, or its well groups
@@ -519,7 +519,8 @@ class RaftBackend:
             )
         except ValidationError as exc:
             raise ConvergenceError(
-                f"Between t = {t_start:.6g} s and {t_end:.6g} s, RAFT returned well values tango cannot use: {exc}",
+                f"Between t = {t_start:.6g} s and {t_end:.6g} s, RAFT returned well values "
+                f"tango cannot use: {exc}",
             ) from exc
 
     def commit(self) -> None:
@@ -664,7 +665,7 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
         return self._raft
 
     def _check_settings(self, common: Common, setup: LoopGeometry, settings: LoopSettings) -> None:
-        """Raise ``ConfigError`` if RAFT's template disagrees with the tango config's fluid, site or geometry."""
+        """Raise ``ConfigError`` if the template disagrees with the tango config's fluid, site or geometry."""
         _check_supported_fluid(common)
         _check_site_settings(common, settings, self.template)
         _check_alignment(settings, setup, self.template)
@@ -687,8 +688,9 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
             first = mismatches[0]
             well_end = "inlet" if first.wellhead == "injection" else "outlet"
             raise ConfigError(
-                f"Between t = {t_start:.6g} s and {t_end:.6g} s, RAFT's well {well_end} carries {first.mass_rate!r} "
-                f"kg/s but the loop's mass rate is {inputs.injection_wellhead.mass_rate!r} kg/s. Mass flow is "
+                f"Between t = {t_start:.6g} s and {t_end:.6g} s, RAFT's well {well_end} carries "
+                f"{first.mass_rate!r} kg/s but the loop's mass rate is "
+                f"{inputs.injection_wellhead.mass_rate!r} kg/s. Mass flow is "
                 "constant along a sealed loop (perforation_conductance 0) up to RAFT's solver tolerance; a "
                 "smaller NR_tol in the RAFT template tightens it.",
             )
@@ -793,7 +795,7 @@ def _check_supported_fluid(common: Common) -> None:
 
 
 def _check_site_settings(common: Common, settings: LoopSettings, template: str) -> None:
-    """Raise if the fluid, rock properties or initial temperature profile RAFT reports differ from ``common``."""
+    """Raise if RAFT's fluid, rock properties or initial temperature profile differ from ``common``."""
     mismatches = loop_site_mismatches(common, settings, RAFT_SETTING_NAMES)
     if mismatches:
         raise ConfigError(
