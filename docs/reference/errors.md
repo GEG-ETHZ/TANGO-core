@@ -26,10 +26,10 @@ A failure happens at one of three stages:
 | [`WellPressureCollapseError`](core.md#tango_core.core.errors.WellPressureCollapseError) | run | `components/well/numerical.py` | config |
 | [`FrackingViolationError`](core.md#tango_core.core.errors.FrackingViolationError) | run, under `injection_mode: manual-fracking-check` | `orchestrators/system_bc_iteration.py` | config |
 | [`InvalidPowerStateError`](core.md#tango_core.core.errors.InvalidPowerStateError) | run | `components/surface/graph.py`, `components/well/numerical.py`, `components/well/lumped.py` | config |
-| [`ValveCannotRaisePressureError`](core.md#tango_core.core.errors.ValveCannotRaisePressureError)<br/>a `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
-| [`NegativeNetPowerError`](core.md#tango_core.core.errors.NegativeNetPowerError)<br/>a `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
-| [`NegativeNetThermalError`](core.md#tango_core.core.errors.NegativeNetThermalError)<br/>a `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
-| [`PassivePressureRiseError`](core.md#tango_core.core.errors.PassivePressureRiseError)<br/>a `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
+| [`ValveCannotRaisePressureError`](core.md#tango_core.core.errors.ValveCannotRaisePressureError)<br/>an `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
+| [`NegativeNetPowerError`](core.md#tango_core.core.errors.NegativeNetPowerError)<br/>an `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
+| [`NegativeNetThermalError`](core.md#tango_core.core.errors.NegativeNetThermalError)<br/>an `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
+| [`PassivePressureRiseError`](core.md#tango_core.core.errors.PassivePressureRiseError)<br/>an `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
 | [`CoolingLimitError`](core.md#tango_core.core.errors.CoolingLimitError) | run | `components/surface/graph.py` | config |
 | [`StaleAccessError`](core.md#tango_core.core.errors.StaleAccessError)<br/>a `LockedStateError` | run | `core/locked_state.py` | bug in a component |
 | [`FreshAccessError`](core.md#tango_core.core.errors.FreshAccessError)<br/>a `LockedStateError` | run | `core/locked_state.py` | bug in a component |

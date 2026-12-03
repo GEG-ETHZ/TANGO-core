@@ -11,7 +11,7 @@ One run of a template took 1.2 to 3.2 seconds on the laptop named below and need
 | Write | The three data files, and one phase diagram of about 5 MB per fluid | 0.4 to 1.1 s | `write_results`, `write_phase_diagrams` |
 | Whole run | `tango_core run <config> --save-dir DIR` | 1.2 to 3.2 s | `src/tango_core/cli.py` |
 
-Each range is over the medians of three runs per template, each run in its own process. Start and build, solve, and peak memory (220 to 310 MB) cover the 18 templates that run without RAFT. Write and whole run cover 17 of them: `AGS_ORC_electric_grouped_subsurface.yml` failed while writing its phase diagram.
+Each range is over the medians of three runs per template, each run in its own process. Start and build, solve, and peak memory (220 to 310 MB) cover the 18 templates that run without RAFT. Write and whole run cover 17 of them: `AGS_ORC_electric_grouped_subsurface.yml` was not timed with its phase diagrams.
 
 | Template | Start and build | Solve | Write | Whole run |
 |---|---|---|---|---|
@@ -24,7 +24,7 @@ Measured on TANGO 1.2.0 at commit `b8280fc0`, on macOS 26.6 (Apple M5 Max), Pyth
 
 ## What follows from it
 
-1. **Skip the files you do not read.** `--no-save` leaves out the write stage. In Python, `Workflow(config).run()` writes no result files; an optimization reads its objectives from the solved object.
+1. **Skip the files you do not read.** `--no-save` leaves out the write stage. In Python, `Workflow(config).run()` writes no result files (a RAFT subsurface writes its own into a temporary directory, deleted when the process exits); an optimization reads its objectives from the solved object.
 2. **Keep the process for many runs.** A process that runs many configs one after the other pays the start once. Whether that is safe is covered in [Reproducibility](reproducibility.md).
 3. **More numeric threads do not help.** The solve took the same time with the numeric libraries limited to one thread and to four (`OMP_NUM_THREADS` and its siblings), on the three templates checked. To use several cores, run several processes, as `PymooConfig.n_processes` does.
 4. **Look inside the solve with the loop levels.** Which loop repeats how often is described in [How a run iterates](index.md).
