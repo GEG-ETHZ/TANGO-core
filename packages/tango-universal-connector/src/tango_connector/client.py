@@ -1,0 +1,288 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
+"""``HttpBackend``: TANGO's ``ModelBackend`` for a subsurface-loop model served over the REST API.
+
+A wrapper reaches the model through the same four operations as in its own process:
+
+=============  ====================================================================
+``describe``   ``GET /v1/info`` (check the contract), then ``POST /v1/sessions``
+``start``      nothing on the wire: the server starts the model on the first trial
+``trial``      ``POST /v1/sessions/{session_id}/trial`` with a new trial id
+``commit``     ``POST /v1/sessions/{session_id}/commit`` naming that trial id
+=============  ====================================================================
+
+``status`` and ``close`` exist only across a process boundary: the first resolves a commit
+whose answer was lost, the second releases the session on the server. A session is also
+released when nothing refers to its backend any more, or when the process exits. ``diagnostics``
+returns what the model reports about its last trial beyond the loop's result, as JSON for
+the model's wrapper to validate (RAFT: ``RaftTrialDiagnostics``).
+
+Every call is timed, together with the server's own share of it (``timing``); ``timings``
+holds the totals by route, reported when the backend is released.
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+import re
+import time
+import weakref
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, TypeVar
+
+import httpx
+from pydantic import BaseModel, ValidationError
+from tango_core.core.errors import ConfigError
+from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
+
+from tango_connector.errors import ExternalExecutionError, ExternalProtocolError, error_from_answer
+from tango_connector.timing import SERVER_TIMING_HEADER, CallTimings, TimingLog, server_seconds
+from tango_connector.wire import (
+    CONTRACT,
+    CONTRACT_VERSION,
+    TIME_REL_TOL,
+    CommitRequest,
+    ServiceInfo,
+    SessionCreated,
+    SessionStatus,
+    TrialRequest,
+    TrialResponse,
+)
+
+AnswerT = TypeVar("AnswerT", bound=BaseModel)
+
+logger = logging.getLogger(__name__)
+
+SESSION_PATH = re.compile(r"^/v1/sessions/[^/]+")
+"""A path inside one session; the session's id is replaced in the routes timings are kept by."""
+SESSION_ROUTE = "/v1/sessions/{session_id}"
+
+TRIAL_TIMEOUT_SECONDS = 3600.0
+"""How long ``connect``'s client waits for an answer: one trial of a model like RAFT takes minutes."""
+CONNECT_TIMEOUT_SECONDS = 10.0
+"""How long ``connect``'s client waits to reach the server."""
+
+
+def release_session(client: httpx.Client, session_id: str) -> None:
+    """Release ``session_id`` on the server; a failure is logged, as this also runs when the process exits."""
+    try:
+        answer = client.delete(f"/v1/sessions/{session_id}")
+    except httpx.HTTPError as error:
+        logger.warning("Could not release session %s on %s: %s", session_id, client.base_url, error)
+        return
+    if answer.is_error:
+        logger.warning(
+            "Could not release session %s on %s: HTTP %d %s",
+            session_id,
+            client.base_url,
+            answer.status_code,
+            answer.text[:200],
+        )
+
+
+def connect(server_url: str) -> HttpBackend:
+    """Return a backend to the model server at ``server_url``, waiting up to an hour for each answer."""
+    timeout = httpx.Timeout(TRIAL_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
+    return HttpBackend(httpx.Client(base_url=server_url, timeout=timeout))
+
+
+class HttpBackend:
+    """Reaches a subsurface-loop model on a server through the REST API. Implements ``ModelBackend``.
+
+    The caller builds the ``httpx.Client``, with the server's base URL and the timeouts a
+    trial of its model needs. Connection failures and timeouts raise
+    ``ExternalExecutionError``; answers that break the API raise ``ExternalProtocolError``;
+    TANGO errors the model raised on the server are raised here with the same types.
+    """
+
+    def __init__(self, client: httpx.Client) -> None:
+        """Send every request through ``client``."""
+        self._client = client
+        self._session_id: str | None = None
+        self._start_requested = False
+        self._next_trial_id = 1
+        self._pending_trial_id: int | None = None
+        # Releases the session on the server once, at close(), garbage collection or exit.
+        self._release: weakref.finalize[[httpx.Client, str], HttpBackend] | None = None
+        self._timing_log = TimingLog()
+        weakref.finalize(self, self._timing_log.report)
+
+    @property
+    def session_id(self) -> str | None:
+        """The session on the server; ``None`` before ``describe`` and after ``close``."""
+        return self._session_id
+
+    @property
+    def timings(self) -> Mapping[str, CallTimings]:
+        """Every call so far and the server's share of its time, by route; reported when released."""
+        return self._timing_log.by_route
+
+    @property
+    def read_timeout_seconds(self) -> float | None:
+        """How long the client waits for an answer (s); ``None``: without limit."""
+        return self._client.timeout.read
+
+    def describe(self, setup: LoopGeometry) -> LoopSettings:
+        """Open a session on the server for ``setup`` and return the model's effective settings.
+
+        A session this backend already holds is released first. Nothing is started.
+
+        Raises:
+            ConfigError: The server speaks another contract or version.
+        """
+        info = self._call("GET", "/v1/info", None, ServiceInfo)
+        if (info.contract, info.contract_version) != (CONTRACT, CONTRACT_VERSION):
+            raise ConfigError(
+                f"The server at {self._client.base_url} serves {info.model} under the {info.contract!r} "
+                f"contract, version {info.contract_version!r}; this backend speaks {CONTRACT!r}, "
+                f"version {CONTRACT_VERSION!r}.",
+            )
+        self.close()
+        created = self._call("POST", "/v1/sessions", setup, SessionCreated)
+        self._session_id = created.session_id
+        self._release = weakref.finalize(self, release_session, self._client, created.session_id)
+        self._start_requested = False
+        self._pending_trial_id = None
+        return created.settings
+
+    def start(self, run_dir: Path, output_dir: Path | None) -> None:
+        """Allow trials; the server starts the model, in its own run directory, on the first trial.
+
+        ``run_dir`` is not used: the model runs on its server.
+
+        Raises:
+            ConfigError: ``output_dir`` is given. A model reached over HTTP keeps its files on
+                its server; fetching them is not part of this prototype.
+            RuntimeError: ``describe`` has not opened a session.
+        """
+        del run_dir
+        self._require_session("start")
+        if output_dir is not None:
+            raise ConfigError(
+                f"A model reached over HTTP keeps its files on its server, so it cannot write them to "
+                f"{output_dir}; leave the output directory unset for this model.",
+            )
+        self._start_requested = True
+
+    def trial(self, t_start: float, t_end: float, inputs: LoopTrialInputs) -> LoopTrialResult:
+        """Run one trial on the server from the committed state at ``t_start`` (s) to ``t_end`` (s).
+
+        A failure leaves no trial pending.
+
+        Raises:
+            RuntimeError: ``start`` has not run.
+            ExternalProtocolError: The answer is for another trial.
+        """
+        session_id = self._require_session("trial")
+        if not self._start_requested:
+            raise RuntimeError("HttpBackend.trial() called before start().")
+        self._pending_trial_id = None
+        trial_id = self._next_trial_id
+        self._next_trial_id += 1
+        request = TrialRequest(trial_id=trial_id, t_start=t_start, t_end=t_end, inputs=inputs)
+        answer = self._call("POST", f"/v1/sessions/{session_id}/trial", request, TrialResponse)
+        if answer.trial_id != trial_id or not math.isclose(answer.t_end, t_end, rel_tol=TIME_REL_TOL):
+            raise ExternalProtocolError(
+                f"The server answered trial {trial_id}, ending at t = {t_end!r} s, with trial "
+                f"{answer.trial_id}, ending at t = {answer.t_end!r} s.",
+            )
+        self._pending_trial_id = trial_id
+        return answer.result
+
+    def commit(self) -> None:
+        """Commit the last successful trial.
+
+        If the commit's answer is lost, the session's status decides: the commit stands if
+        the server kept that trial, and the error is raised if it did not.
+
+        Raises:
+            RuntimeError: No trial is pending.
+            ExternalExecutionError: The commit did not reach the model.
+        """
+        session_id = self._require_session("commit")
+        trial_id = self._pending_trial_id
+        if trial_id is None:
+            raise RuntimeError("HttpBackend.commit() called with no trial to commit.")
+        try:
+            self._call(
+                "POST", f"/v1/sessions/{session_id}/commit", CommitRequest(trial_id=trial_id), SessionStatus
+            )
+        except ExternalExecutionError:
+            if self.status().last_committed_trial_id != trial_id:
+                raise
+        self._pending_trial_id = None
+
+    def diagnostics(self) -> dict[str, Any]:
+        """Return the model's own diagnostics of the pending trial, as JSON; their meaning is the model's.
+
+        Raises:
+            ExternalProtocolError: The model reports no diagnostics, no trial is pending, or the
+                answer is not a JSON object.
+        """
+        session_id = self._require_session("diagnostics")
+        path = f"/v1/sessions/{session_id}/diagnostics"
+        answer = self._send("GET", path, None)
+        try:
+            body: object = answer.json()
+        except ValueError as error:
+            raise ExternalProtocolError(f"The answer to GET {path} is not JSON: {error}") from error
+        if not isinstance(body, dict):
+            raise ExternalProtocolError(f"The answer to GET {path} is not a JSON object.")
+        return body
+
+    def status(self) -> SessionStatus:
+        """Return where the session stands on the server."""
+        session_id = self._require_session("status")
+        return self._call("GET", f"/v1/sessions/{session_id}/status", None, SessionStatus)
+
+    def close(self) -> None:
+        """Release the session on the server, with its model and run directory; without one, do nothing.
+
+        The backend forgets the session even if the server cannot be reached; that failure is
+        logged (see ``release_session``), so ``close`` is safe in a ``finally`` block.
+        """
+        release = self._release
+        self._release = None
+        self._session_id = None
+        self._start_requested = False
+        self._pending_trial_id = None
+        if release is not None:
+            release()
+
+    def _require_session(self, operation: str) -> str:
+        """Return the session id, or raise ``RuntimeError`` naming ``operation`` if there is none."""
+        if self._session_id is None:
+            raise RuntimeError(f"HttpBackend.{operation}() called without a session; call describe() first.")
+        return self._session_id
+
+    def _call(self, method: str, path: str, body: BaseModel | None, answer_type: type[AnswerT]) -> AnswerT:
+        """Send one request and return its answer as ``answer_type``."""
+        answer = self._send(method, path, body)
+        try:
+            return answer_type.model_validate_json(answer.content)
+        except ValidationError as error:
+            raise ExternalProtocolError(
+                f"The answer to {method} {path} does not match the API: {error}"
+            ) from error
+
+    def _send(self, method: str, path: str, body: BaseModel | None) -> httpx.Response:
+        """Send one request and return the answer, raising the matching error for an error answer."""
+        content = None if body is None else body.model_dump(mode="json")
+        begun = time.perf_counter()
+        try:
+            answer = self._client.request(method, path, json=content)
+        except httpx.HTTPError as error:
+            raise ExternalExecutionError(
+                f"{method} {path} failed on the way to or from the model's server "
+                f"({type(error).__name__}): {error}",
+            ) from error
+        self._timing_log.record(
+            f"{method} {SESSION_PATH.sub(SESSION_ROUTE, path)}",
+            time.perf_counter() - begun,
+            server_seconds(answer.headers.get(SERVER_TIMING_HEADER)),
+        )
+        if answer.is_error:
+            raise error_from_answer(method, path, answer)
+        return answer
