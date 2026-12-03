@@ -20,7 +20,7 @@ repos:
 
   # Fast checks (run on both commit and push just to be safe)
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.5
+    rev: v0.17.6
     hooks:
       - id: ruff
         args: [ --fix ]
@@ -50,7 +50,7 @@ repos:
   # every commit that is not on a remote yet.
   # Every file has a copyright and license (SPDX header or REUSE.toml).
   - repo: https://github.com/fsfe/reuse-tool
-    rev: v6.2.0
+    rev: v6.3.0
     hooks:
       - id: reuse
 
@@ -98,6 +98,13 @@ repos:
       - id: mypy
         name: mypy
         entry: uv run mypy src/
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]
+      - id: ty
+        name: ty
+        entry: uv run ty check src/
         language: system
         types: [python]
         pass_filenames: false

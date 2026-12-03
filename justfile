@@ -96,6 +96,10 @@ typecheck:
     # TODO: expand to `uv run mypy .` once tests/ are clean
     uv run mypy src/tango_core/
 
+# Type-check tango with ty, alongside mypy (config: [tool.ty] in pyproject.toml)
+typecheck-ty:
+    uv run ty check src/
+
 # Run test suite. No args/--fast: fast subset (matches pre-push). --perf: perf tests only. --all: everything.
 test *args:
     #!/usr/bin/env bash
@@ -144,8 +148,8 @@ test *args:
 hash-src:
     uv run python tools/hash_tango.py --stage
 
-# Run all quality checks in CI order: format → lint → typecheck → test
-check: fmt lint typecheck test
+# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test
+check: fmt lint typecheck typecheck-ty test
 
 # The gitleaks hook only checks each commit's staged changes; run this to scan the whole history, e.g. before pushing rewritten history.
 # prek builds the gitleaks version pinned in .pre-commit-config.yaml, so nothing else needs installing.
@@ -216,7 +220,8 @@ apps:
     set -eu
     uv run python applications/demo_hydro_sf_electric/demo_hydro_sf_electric.py
     uv run python applications/demo_well_mesh_convergence/demo_well_mesh_convergence.py
-    # Every opt_* app: --smoke runs a 2-generation, population-6 search plus
+    # Every opt_* app: --smoke runs a 2-generation, population-6 search over
+    # ±1% around the template's design point (OptApp.smoke_bounds), plus
     # the app's own relaxations (see tango_core.pymoo_api.OptApp.smoke_args), into
     # a throwaway --save-dir, never outputs/. --no-plot then --plot-only
     # exercises the two-stage optimize/plot DVC split. Not tied to --slow: the
