@@ -28,6 +28,34 @@ class SizingBasis(StrEnum):
     """Time-weighted mean over the component's steps: each value counts by the length of its step."""
 
 
+class StartupPumpSizing(StrEnum):
+    """How the power of the pump that starts a thermosiphon's flow is estimated.
+
+    A thermosiphon carries itself once its production leg is hotter, and so
+    lighter, than its injection leg. Before then nothing drives the flow, so
+    a plant whose flow no production-well pump starts needs a surface pump
+    to get it going. That pump has to beat the loop's friction without help
+    from buoyancy: wall friction in the wells and the surface pipe, the
+    reservoir's Darcy drop, and the plant's passive pressure drops. The
+    turbine is bypassed and control valves are open, so neither counts.
+    """
+
+    NONE = "none"
+    """No startup pump: a ``PumpOrValve`` is priced on its running pump power only."""
+    FIRST_STEP_FRICTION = "first_step_friction"
+    """The loop's friction at its first step, at the design mass rate, with no help from buoyancy.
+
+    This is a sufficient startup power rather than the least one: the run
+    shows that the design flow carries itself, so a pump that pushes it
+    against the full friction gets the plant going. A slower startup flow
+    may also carry itself on a smaller pump, but whether one does, and how
+    much smaller it can be, takes solving the loop at reduced flows, since
+    a slower flow lets both the production and the injection leg exchange
+    more heat with the rock. Against a start from a cold loop at the design
+    flow it errs slightly low, because the first step's production leg is
+    already warm."""
+
+
 class CostCategory(StrEnum):
     """Which capital-cost total in the economic component's state an item counts toward.
 
@@ -128,6 +156,14 @@ class CostContext:
     """Heat-exchanger cost per exchanger priced on area, before the cost index (``b``)."""
     hx_duty_cost_usd_per_W: float = 0.0  # noqa: N815
     """Heat-exchanger cost per W of heat duty, before the cost index (``c`` in ``PPI_HX*c*|Q|``)."""
+    loop_friction_loss_Pa: float = 0.0  # noqa: N815
+    """Pressure (Pa) a pump must supply to start the circuit's flow, per ``StartupPumpSizing``: the sum of
+    every component's ``startup_friction_loss_Pa``. 0 under ``StartupPumpSizing.NONE``, and when a
+    production-well pump starts the flow (a component's ``starts_flow``)."""
+
+
+FRICTION_LOSS_QUANTITY = "friction_loss_Pa"
+"""Name in a component's ``sizing`` of the pressure (Pa) its flow loses to friction on a step."""
 
 
 @dataclass
@@ -152,11 +188,14 @@ class RunningMean:
     """Length of the first step added (s)."""
     uniform: bool = True
     """Whether every step added so far has had the first one's length."""
+    first: float = 0.0
+    """The first value added."""
 
     def add(self, value: float, dt: float) -> None:
         """Add one accepted step's value and the step's length (s)."""
         if self.count == 0:
             self.first_dt_s = dt
+            self.first = value
         elif dt != self.first_dt_s:
             self.uniform = False
         self.total += value
@@ -195,3 +234,8 @@ class SizingAccumulators:
         """The time-weighted mean of ``name`` over the steps that reported it, or 0.0 if none did."""
         running = self.quantities.get(name)
         return running.mean() if running is not None else 0.0
+
+    def first(self, name: str) -> float:
+        """The value of ``name`` on the first step that reported it, or 0.0 if none did."""
+        running = self.quantities.get(name)
+        return running.first if running is not None else 0.0

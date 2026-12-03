@@ -14,6 +14,7 @@ from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.components.reservoir.lumped import LumpedReservoir
 from tango_core.components.surface.base import NetOutput, SurfaceComponent
 from tango_core.components.well.base import WellRole
+from tango_core.components.well.grouped_subsurface import profile_friction_loss_Pa
 from tango_core.components.well.lumped import (
     LumpedInjectionWell,
     LumpedProductionWell,
@@ -21,7 +22,22 @@ from tango_core.components.well.lumped import (
 )
 from tango_core.core.component import FlowComponent
 from tango_core.core.constants import YEAR_TO_SECOND
-from tango_core.core.costs import CostCategory, CostContext, CostItem, DrillingQuantity, OmBasis, SizingBasis
+from tango_core.core.costs import (
+    FRICTION_LOSS_QUANTITY,
+    CostCategory,
+    CostContext,
+    CostItem,
+    DrillingQuantity,
+    OmBasis,
+    RunningMean,
+    SizingAccumulators,
+    SizingBasis,
+    StartupPumpSizing,
+)
+from tango_core.core.fluid_state import FluidState
+from tango_core.core.fluid_utils import mean_velocity, pressure_drop_friction, reynolds_number
+from tango_core.core.physics_models import FrictionModel, compute_friction_factor
+from tango_core.core.specs import Common
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 
@@ -85,6 +101,151 @@ def test_flow_component_without_drilling_quantities_raises_naming_the_class() ->
     """The base raises instead of drilling an unimplemented component for free."""
     with pytest.raises(NotImplementedError, match="_FlowWithoutCostItems"):
         _FlowWithoutCostItems.model_construct().drilling_quantities()
+
+
+@pytest.mark.parametrize("cls", _FLOW_TYPES, ids=lambda cls: cls.__name__)
+def test_every_registered_flow_type_implements_startup_friction_loss(cls: type[FlowComponent]) -> None:
+    """Every flow type in the registry says what its flow loses to friction, even if that is nothing."""
+    assert cls.startup_friction_loss_Pa is not FlowComponent.startup_friction_loss_Pa, (
+        f"{cls.__name__} does not implement startup_friction_loss_Pa()"
+    )
+
+
+def test_flow_component_without_startup_friction_loss_raises_naming_the_class() -> None:
+    """The base raises instead of leaving an unimplemented component's friction out of the startup pump."""
+    with pytest.raises(NotImplementedError, match="_FlowWithoutCostItems"):
+        _FlowWithoutCostItems.model_construct().startup_friction_loss_Pa()
+
+
+def test_running_mean_keeps_the_first_value() -> None:
+    """The first value added stays the first, whatever comes after; a quantity never reported gives 0."""
+    running = RunningMean()
+    for value, dt in ((3.0, 1.0), (5.0, 2.0), (7.0, 1.0)):
+        running.add(value, dt)
+    assert running.first == 3.0
+    sizing = SizingAccumulators()
+    sizing.add({"a": 2.0}, 1.0)
+    sizing.add({"a": 4.0, "b": 6.0}, 1.0)
+    assert (sizing.first("a"), sizing.first("b"), sizing.first("never")) == (2.0, 6.0, 0.0)
+
+
+# ---------------------------------------------------------------------------
+# The friction a pump must beat to start a thermosiphon's flow
+# ---------------------------------------------------------------------------
+
+
+def _first_step_friction(friction_pa: float) -> SizingAccumulators:
+    """Accumulators whose first step lost ``friction_pa`` to friction, and a later step twice that."""
+    sizing = SizingAccumulators()
+    sizing.add({FRICTION_LOSS_QUANTITY: friction_pa}, 1.0)
+    sizing.add({FRICTION_LOSS_QUANTITY: 2.0 * friction_pa}, 1.0)
+    return sizing
+
+
+def _loop_friction(components: dict[str, FlowComponent], sizing: StartupPumpSizing) -> float:
+    economic = DoubletEconomicComponent.from_dict(
+        {
+            "component_idx": -1,
+            "project_maturity": "green_field",
+            "discount_rate": 0.095,
+            "startup_pump_sizing": sizing,
+        },
+    )
+    assert isinstance(economic, DoubletEconomicComponent)
+    return economic._loop_friction_loss(components)  # noqa: SLF001
+
+
+def _thermosiphon(production_pump_target_pa: float) -> dict[str, FlowComponent]:
+    """Injection well, reservoir, and production well with first-step friction 100, 200, and 300 Pa."""
+    return {
+        "injection_well": LumpedInjectionWell.model_construct(sizing=_first_step_friction(100.0)),
+        "reservoir": LumpedReservoir.model_construct(sizing=_first_step_friction(200.0)),
+        "production_well": LumpedProductionWellWithPump.model_construct(
+            sizing=_first_step_friction(300.0),
+            target_extraction_pressure=production_pump_target_pa,
+        ),
+    }
+
+
+def test_loop_friction_is_every_component_s_first_step_friction() -> None:
+    """Without a pump to start the flow, the startup pump beats each component's first-step friction, summed."""
+    assert _loop_friction(_thermosiphon(0.0), StartupPumpSizing.FIRST_STEP_FRICTION) == 600.0
+
+
+def test_production_well_pump_starts_the_flow() -> None:
+    """A production-well pump starts the flow itself, so there is no friction for a startup pump to beat."""
+    assert _loop_friction(_thermosiphon(5.0e6), StartupPumpSizing.FIRST_STEP_FRICTION) == 0.0
+
+
+def test_no_startup_pump_sizing() -> None:
+    """``StartupPumpSizing.NONE`` sizes no startup pump."""
+    assert _loop_friction(_thermosiphon(0.0), StartupPumpSizing.NONE) == 0.0
+
+
+def _water() -> Common:
+    return Common(
+        fluid_name="H2O",
+        rock_density=2650.0,
+        rock_cp=1000.0,
+        rock_k=2.1,
+        thermal_gradient=0.035,
+        surface_temperature=284.15,
+        surface_pressure=1.0e5,
+    )
+
+
+def test_profile_friction_is_darcy_weisbach_per_element() -> None:
+    """A reported profile's friction is each element's Darcy-Weisbach loss, at its nodes' mean density and viscosity."""
+    common = _water()
+    diameter, roughness, mass_rate = 0.15, 5.5e-5, 7.8
+    s_nodes = [0.0, 1000.0, 3000.0]
+    P_nodes = [1.0e7, 2.0e7, 3.0e7]
+    h_nodes = [2.0e5, 2.1e5, 2.2e5]
+    expected = 0.0
+    for i in range(2):
+        first = FluidState.with_HP("H2O", h_nodes[i], P_nodes[i], common.coolprop_backend)
+        second = FluidState.with_HP("H2O", h_nodes[i + 1], P_nodes[i + 1], common.coolprop_backend)
+        rho, mu = (first.rho + second.rho) / 2, (first.mu + second.mu) / 2
+        factor = compute_friction_factor(
+            FrictionModel.HAALAND,
+            reynolds_number(mass_rate, diameter, mu),
+            diameter,
+            roughness,
+        )
+        expected += pressure_drop_friction(
+            factor,
+            s_nodes[i + 1] - s_nodes[i],
+            diameter,
+            rho,
+            mean_velocity(mass_rate, rho, diameter),
+        )
+    computed = profile_friction_loss_Pa(
+        s_nodes,
+        P_nodes,
+        h_nodes,
+        [mass_rate, mass_rate],
+        diameter=diameter,
+        roughness=roughness,
+        friction_model=FrictionModel.HAALAND,
+        common=common,
+    )
+    assert computed == pytest.approx(expected, rel=1e-12)
+    assert computed > 0.0
+
+
+def test_profile_with_mismatched_lengths_is_rejected() -> None:
+    """An element count that doesn't match the nodes is an error, not a friction from misaligned arrays."""
+    with pytest.raises(ValueError, match="one mass rate per element"):
+        profile_friction_loss_Pa(
+            [0.0, 1000.0],
+            [1.0e7, 2.0e7],
+            [2.0e5, 2.1e5],
+            [7.8, 7.8],
+            diameter=0.15,
+            roughness=5.5e-5,
+            friction_model=FrictionModel.HAALAND,
+            common=_water(),
+        )
 
 
 def test_split_production_well_is_one_asset_group() -> None:
@@ -197,6 +358,10 @@ class _ModulePlant(SurfaceComponent):
     def drilling_quantities(self) -> list[DrillingQuantity]:
         """Nothing drilled."""
         return []
+
+    def startup_friction_loss_Pa(self) -> float:
+        """No friction."""
+        return 0.0
 
     def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
         """One module, with its own O&M unless ``om_basis`` says otherwise."""

@@ -416,8 +416,12 @@ class LumpedProductionWellWithPump(WellComponent):
         return [self._downhole_pump_item(basis)]
 
     def _sizing_quantities(self) -> dict[str, float]:
-        """The pump's power draw (W), which sizes its parasitic load."""
-        return {"pump_power_watts": self.state.pump_power_watts.get_fresh()}
+        """The step's friction loss, and the pump's power draw (W), which sizes its parasitic load."""
+        return {**super()._sizing_quantities(), "pump_power_watts": self.state.pump_power_watts.get_fresh()}
+
+    def starts_flow(self) -> bool:
+        """Whether the well has a pump (``target_extraction_pressure`` above 0), which also starts the flow."""
+        return self.target_extraction_pressure > 0.0
 
     def _wellbore_losses(self, mdot: float, P_start: float, T_start: float) -> tuple[float, ...]:
         """Pure calc: friction + hydrostatic loss over this segment from a given starting state.

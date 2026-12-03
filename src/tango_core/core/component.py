@@ -457,6 +457,39 @@ class FlowComponent(Component):
             "Return an empty list if it drills nothing.",
         )
 
+    def starts_flow(self) -> bool:
+        """Whether this component carries a pump that starts the circuit's flow, such as a production-well pump.
+
+        When any component of a circuit does, no surface pump is sized to
+        start the flow (see ``StartupPumpSizing``). Called once, after the run,
+        by the economic component.
+        """
+        return False
+
+    def startup_friction_loss_Pa(self) -> float:
+        """Report the pressure (Pa) this component's flow loses to friction on its first step.
+
+        This is its share of what a pump must supply to start a
+        thermosiphon's flow (``StartupPumpSizing.FIRST_STEP_FRICTION``):
+        losses that don't come back around the loop, such as wall friction or
+        a passive pressure drop, not the gravity head, which the other leg
+        gives back. Called once, after the run, by the economic component,
+        and only when no component ``starts_flow``.
+
+        Returns:
+            A magnitude (Pa); 0 for a component whose flow loses nothing.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning 0, so that a new kind of
+                component never leaves its friction out of the startup pump by
+                omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement startup_friction_loss_Pa(), so the pump that starts the "
+            "circuit's flow cannot be sized. Return 0.0 if its flow loses nothing to friction.",
+        )
+
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
         """Add ``(outlet, outlet_history)`` to ``StateMethods``'s default ``(state, history)`` pair."""
         pairs = super()._state_history_pairs()

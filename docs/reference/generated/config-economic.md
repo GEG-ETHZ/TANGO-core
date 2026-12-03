@@ -19,3 +19,4 @@
 | `hx_area_cost_usd_per_m2` | `float` | `0.0` | Heat-exchanger cost per m² of area, before the cost index, for exchangers with `cost_basis: area` (`a` in `PPI_HX*(a*A + b)`). Defaults to 0: not costed. |
 | `hx_fixed_cost_usd` | `float` | `0.0` | Heat-exchanger cost per exchanger with `cost_basis: area`, before the cost index (`b`). Defaults to 0. |
 | `hx_duty_cost_usd_per_W` | `float` | `0.0` | Heat-exchanger cost per W of heat duty, before the cost index, for exchangers with `cost_basis: duty`, the default (`c` in `PPI_HX*c*\|Q\|`). Defaults to 0: not costed. |
+| `startup_pump_sizing` | `StartupPumpSizing` | `<StartupPumpSizing.FIRST_STEP_FRICTION: 'first_step_friction'>` | How the pump that starts a thermosiphon's flow is sized (see `StartupPumpSizing`). Ignored when a production-well pump starts the flow. |

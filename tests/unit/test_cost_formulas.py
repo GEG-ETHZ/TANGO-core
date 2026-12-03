@@ -414,6 +414,32 @@ _SURFACE_COST_PINS: dict[str, tuple[float, float, float]] = {
 
 A refactor of the cost code leaves every value unchanged; a change to the cost model changes the values
 it affects here, together with those templates' LCOE goldens in ``tests/regtest/test_templates.py``."""
+_LOOP_FRICTION_PINS: dict[str, float] = {
+    "AGS_ORC_electric.yml": 725599.7593719503,
+    "AGS_ORC_electric_grouped_subsurface.yml": 78261.92701800863,
+    "AGS_ORC_electric_raft.yml": 79452.50360635416,
+    "AGS_direct_heat.yml": 155690.51128070446,
+    "CO2_AGS_ORC_electric.yml": 15047217.387528725,
+    "CO2_AGS_direct_heat.yml": 7179639.945621821,
+    "CO2_AGS_electric.yml": 280109.2217650482,
+    "CO2_EGS_ORC_electric.yml": 1722698.2463725118,
+    "CO2_EGS_direct_heat.yml": 1297561.25612472,
+    "CO2_EGS_electric.yml": 1466644.8040636645,
+    "CPG_direct_heat.yml": 1805944.1639914345,
+    "CPG_electric.yml": 1823516.5941740319,
+    "EGS_direct_heat.yml": 0.0,
+    "EGS_electric.yml": 0.0,
+    "hydro_ORC_electric.yml": 0.0,
+    "hydro_df_electric.yml": 0.0,
+    "hydro_direct_heat.yml": 0.0,
+    "hydro_sf_electric.yml": 0.0,
+    "hydro_sf_electric_5spot.yml": 0.0,
+}
+"""Each template's ``loop_friction_loss_Pa``: what a pump must supply to start its flow, from its first step.
+
+0 for the templates whose production well has a pump, which starts the flow. The others are
+thermosiphons; for those with numerical wells, each value matches a reconstruction from the first
+step's cell profiles and the plant's connection pressures to within 3e-15."""
 _NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
 
 
@@ -425,7 +451,10 @@ _NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
     ],
 )
 def test_template_surface_costs_are_unchanged(template: str) -> None:
-    """The surface's cost items give each template the plant and pipe CAPEX and net power it had before."""
+    """The surface's cost items give each template the plant and pipe CAPEX and net power it had before.
+
+    The run also gives each template's loop friction, the pressure a startup pump must supply.
+    """
     if template in _NEEDS_RAFT:
         pytest.importorskip("geg_raft")
     cfg = yaml.safe_load((_TEMPLATES / template).read_text(encoding="utf-8"))
@@ -441,6 +470,95 @@ def test_template_surface_costs_are_unchanged(template: str) -> None:
         s.net_power_W.get_fresh(),
     )
     assert computed == pytest.approx(_SURFACE_COST_PINS[template], rel=_REL, abs=1e-6)
+    loop_friction = economic._loop_friction_loss(wf._orchestrator.components)  # noqa: SLF001
+    assert loop_friction == pytest.approx(_LOOP_FRICTION_PINS[template], rel=_REL, abs=1e-6)
+
+
+_PLANT_NODES: dict[str, dict[str, Any]] = {
+    "inlet": {"type": "Source"},
+    "hx": {"type": "HeatExchanger"},
+    "turbine": {"type": "Turbine"},
+    "cooler": {"type": "SimpleHeatExchanger"},
+    "pov": {"type": "PumpOrValve"},
+    "outlet": {"type": "Sink"},
+    "closer": {"type": "CycleCloser"},
+}
+_PLANT_EDGES: dict[str, dict[str, Any]] = {
+    "1": {"source": "inlet", "target": "hx", "target_port": "in1"},
+    "2": {"source": "hx", "source_port": "out1", "target": "turbine"},
+    "3": {"source": "turbine", "target": "cooler"},
+    "4": {"source": "cooler", "target": "pov"},
+    "5": {"source": "pov", "target": "outlet"},
+    "6": {"source": "closer", "target": "hx", "target_port": "in2"},
+    "7": {"source": "hx", "source_port": "out2", "target": "closer"},
+}
+_FIRST_STEP_PRESSURES: dict[str, float] = {
+    "inlet": 7.0e6,
+    "hx:out1": 6.9e6,
+    "turbine": 3.0e6,
+    "cooler": 2.95e6,
+    "pov": 5.0e5,
+    "hx:out2": 2.0e6,
+    "closer": 2.1e6,
+}
+_FIRST_STEP_PIPE_FRICTION_PA = 5.0e3
+
+
+def _plant(
+    edges: dict[str, dict[str, Any]],
+    nodes: dict[str, dict[str, Any]] = _PLANT_NODES,
+    *,
+    record_node_detail: bool = True,
+) -> GraphSurface:
+    """A plant with first-step connection pressures ``_FIRST_STEP_PRESSURES``, and 10% higher ones on step two."""
+    series = {
+        "pipe_friction_loss_Pa": [_FIRST_STEP_PIPE_FRICTION_PA, 1.1 * _FIRST_STEP_PIPE_FRICTION_PA],
+        **{f"node_detail/{key}/p": [p, 1.1 * p] for key, p in _FIRST_STEP_PRESSURES.items()},
+    }
+    return GraphSurface.model_construct(
+        power_plant={"nodes": nodes, "edges": edges},
+        record_node_detail=record_node_detail,
+        sizing=_sizing(series),
+    )
+
+
+def test_startup_friction_counts_passive_drops_on_the_geofluid_path() -> None:
+    """The pipe's friction and each passive node's drop on the geofluid's path, at the first step.
+
+    The exchanger counts its geofluid side only, and the turbine and the pump-or-valve are left out.
+    """
+    expected = _FIRST_STEP_PIPE_FRICTION_PA + (7.0e6 - 6.9e6) + (3.0e6 - 2.95e6)
+    assert _plant(_PLANT_EDGES).startup_friction_loss_Pa() == pytest.approx(expected, rel=1e-12)
+
+
+def test_startup_friction_needs_node_detail() -> None:
+    """Without node pressures there is nothing to sum, which is an error rather than a startup pump of 0."""
+    with pytest.raises(ConfigError, match="record_node_detail"):
+        _plant(_PLANT_EDGES, record_node_detail=False).startup_friction_loss_Pa()
+
+
+def test_startup_friction_rejects_a_path_that_splits() -> None:
+    """A separator splits the geofluid's path, which then has no single sum of pressure drops."""
+    nodes = {**_PLANT_NODES, "sep": {"type": "DropletSeparator"}}
+    edges = {
+        "1": {"source": "inlet", "target": "sep"},
+        "2": {"source": "sep", "source_port": "out1", "target": "outlet"},
+        "3": {"source": "sep", "source_port": "out2", "target": "turbine"},
+    }
+    with pytest.raises(ConfigError, match="splits at 'sep'"):
+        _plant(edges, nodes).startup_friction_loss_Pa()
+
+
+def test_startup_friction_rejects_a_path_another_stream_joins() -> None:
+    """A stream joining the geofluid's path changes its flow, so its drops no longer add up along one chain."""
+    nodes = {**_PLANT_NODES, "mix": {"type": "Merge"}, "makeup": {"type": "Source"}}
+    edges = {
+        "1": {"source": "inlet", "target": "mix", "target_port": "in1"},
+        "2": {"source": "makeup", "target": "mix", "target_port": "in2"},
+        "3": {"source": "mix", "target": "outlet"},
+    }
+    with pytest.raises(ConfigError, match="joins it at 'mix'"):
+        _plant(edges, nodes).startup_friction_loss_Pa()
 
 
 def _with_tower_design(template: str, node: str, design: str) -> dict[str, Any]:

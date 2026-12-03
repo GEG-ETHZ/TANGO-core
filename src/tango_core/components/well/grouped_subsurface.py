@@ -103,9 +103,12 @@ from tango_core.components.well.numerical import (
     NumericalWell,
 )
 from tango_core.core.component import FlowComponent
-from tango_core.core.costs import DrillingQuantity
+from tango_core.core.costs import FRICTION_LOSS_QUANTITY, DrillingQuantity
 from tango_core.core.errors import ConfigError, ConvergenceError
+from tango_core.core.fluid_state import FluidState
+from tango_core.core.fluid_utils import mean_velocity, pressure_drop_friction, reynolds_number
 from tango_core.core.locked_state import LockedState
+from tango_core.core.physics_models import FrictionModel, compute_friction_factor
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
@@ -113,6 +116,8 @@ from tango_core.core.time_stepping import TimeStep
 from tango_core.external.raft_wrapper import LoopGeometry, RaftWrapper
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
@@ -174,6 +179,9 @@ class GroupedSubsurfaceState(StateMethods):
     within the numerical variant's shooting tolerance)."""
     heat_extracted_watts: LockedState[float] = field(default_factory=_ls_nan)
     """Rate of energy the fluid gains around the loop (W): ``mass_rate * (h_outlet - h_inlet)``."""
+    delta_p_friction: LockedState[float] = field(default_factory=_ls_nan)
+    """Frictional pressure loss around the loop, a positive magnitude (Pa): the wall friction of all
+    three segments."""
 
 
 @dataclass
@@ -188,6 +196,7 @@ class GroupedSubsurfaceHistory:
     T_outlet: list[float] = field(default_factory=list)
     P_outlet: list[float] = field(default_factory=list)
     heat_extracted_watts: list[float] = field(default_factory=list)
+    delta_p_friction: list[float] = field(default_factory=list)
 
     def record(self, state: GroupedSubsurfaceState) -> None:
         """Append ``state`` as one timestep entry."""
@@ -199,6 +208,79 @@ class GroupedSubsurfaceHistory:
         self.T_outlet.append(state.T_outlet.get_fresh())
         self.P_outlet.append(state.P_outlet.get_fresh())
         self.heat_extracted_watts.append(state.heat_extracted_watts.get_fresh())
+        self.delta_p_friction.append(state.delta_p_friction.get_fresh())
+
+
+def profile_friction_loss_Pa(
+    s_nodes: Sequence[float],
+    P_nodes: Sequence[float],
+    h_nodes: Sequence[float],
+    mass_rate_elements: Sequence[float],
+    *,
+    diameter: float,
+    roughness: float,
+    friction_model: FrictionModel,
+    common: Common,
+) -> float:
+    """Wall friction (Pa) along a well profile an external simulator reports, by tango's own friction model.
+
+    Each element between two nodes loses Darcy-Weisbach friction over its
+    length, with the fluid's density and viscosity averaged over its two
+    nodes and the friction factor from ``friction_model``: the same
+    calculation a numerical well makes per cell. This uses only the
+    profile's reported state, not how the simulator got it.
+
+    Args:
+        s_nodes: Distance (m) of each node along the well, in flow order.
+        P_nodes: Pressure (Pa) at each node.
+        h_nodes: Specific enthalpy (J/kg) at each node.
+        mass_rate_elements: Mass flow (kg/s) through each element; one fewer than the nodes.
+        diameter: Inner diameter (m).
+        roughness: Absolute wall roughness (m).
+        friction_model: Friction factor correlation.
+        common: Fluid name and property backend.
+
+    Returns:
+        The summed friction, a positive magnitude (Pa).
+
+    Raises:
+        ValueError: The profile's lengths don't match: ``s_nodes``,
+            ``P_nodes``, and ``h_nodes`` need one entry per node, and
+            ``mass_rate_elements`` one per element between them.
+    """
+    n_nodes = len(s_nodes)
+    if len(P_nodes) != n_nodes or len(h_nodes) != n_nodes or len(mass_rate_elements) != n_nodes - 1:
+        raise ValueError(
+            f"A well profile needs one pressure and enthalpy per node and one mass rate per element; got "
+            f"{n_nodes} nodes, {len(P_nodes)} pressures, {len(h_nodes)} enthalpies, and "
+            f"{len(mass_rate_elements)} mass rates.",
+        )
+    states = [
+        FluidState.with_HP(common.fluid_name, h, P, common.coolprop_backend)
+        for h, P in zip(h_nodes, P_nodes, strict=True)
+    ]
+    total = 0.0
+    for i, mass_rate in enumerate(mass_rate_elements):
+        flow = abs(mass_rate)
+        if flow == 0.0:
+            continue
+        rho = 0.5 * (states[i].rho + states[i + 1].rho)
+        mu = 0.5 * (states[i].mu + states[i + 1].mu)
+        friction_factor = compute_friction_factor(
+            friction_model,
+            reynolds_number(flow, diameter, mu),
+            diameter,
+            roughness,
+        )
+        length = abs(s_nodes[i + 1] - s_nodes[i])
+        total += pressure_drop_friction(
+            friction_factor,
+            length,
+            diameter,
+            rho,
+            mean_velocity(flow, rho, diameter),
+        )
+    return total
 
 
 class SegmentGeometry(Protocol):
@@ -251,8 +333,16 @@ class GroupedSubsurfaceComponent(FlowComponent, ABC):
         ]
 
     def _sizing_quantities(self) -> dict[str, float]:
-        """Size nothing: the loop's drilling is priced from its geometry, and it carries no pump."""
-        return {}
+        """The step's friction loss (``state.delta_p_friction``), for the startup pump.
+
+        The loop's drilling is priced from its geometry, and it carries no
+        pump, so nothing else is sized on its run.
+        """
+        return {FRICTION_LOSS_QUANTITY: self.state.delta_p_friction.get_fresh()}
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The loop's wall friction on its first step (Pa): its share of what starts a thermosiphon's flow."""
+        return self.sizing.first(FRICTION_LOSS_QUANTITY)
 
     def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
         """Report no equipment beyond the drilling: the loop's segments carry no downhole pump.
@@ -303,7 +393,8 @@ class GroupedSubsurfaceComponent(FlowComponent, ABC):
 
         ``P_inlet`` is the solved injection pressure, not ``inlet.P`` (a
         starting guess). The outlet's mass rate is the inlet's (constant mass
-        flow around the loop).
+        flow around the loop). ``state.delta_p_friction`` is left to the
+        variant, which knows its loop's friction at a different point.
         """
         s = self.state
         h_inlet = inlet.h.get_fresh()
@@ -425,6 +516,12 @@ class NumericalGroupedSubsurface(GroupedSubsurfaceComponent):
             outlet = self._march(inlet, P_in, step)
             residual = outlet.P.get_fresh() - P_outlet
             if abs(residual) <= _SHOOTING_REL_TOL * abs(P_outlet):
+                self.state.delta_p_friction.update(
+                    sum(
+                        (segment.state.delta_p_friction.get_fresh() for segment in self.segments()),
+                        start=0.0,
+                    ),
+                )
                 return self._record_loop_state(
                     inlet,
                     P_inlet=P_in,
@@ -512,6 +609,10 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
     raft: RaftWrapper
     """RAFT's config template and the RAFT model run from it, with RAFT's own
     per-timestep ``state``/``history``."""
+    friction_model: FrictionModel = Field(default=FrictionModel.HAALAND, frozen=True)
+    """Friction factor correlation tango uses to work out the loop's wall friction from the profile
+    RAFT reports (see ``accept_timestep``). RAFT reports no friction of its own; tango's
+    default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses."""
 
     def segments(self) -> tuple[WellSegment, WellSegment, WellSegment]:
         """Return the three segments in flow order."""
@@ -544,7 +645,11 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
         )
 
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
-        """Run one RAFT trial over this timestep, with RAFT solving for the injection pressure."""
+        """Run one RAFT trial over this timestep, with RAFT solving for the injection pressure.
+
+        The loop's friction is left to ``accept_timestep``, since RAFT's well
+        profile is recorded only for the trial that is accepted.
+        """
         result = self.raft.solve(inlet, step.dt, P_outlet)
         return self._record_loop_state(
             inlet,
@@ -565,8 +670,27 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
         self.raft.state = copy.deepcopy(snapshot["raft"])
 
     def accept_timestep(self) -> None:
-        """Keep RAFT's last trial for this timestep."""
+        """Keep RAFT's last trial for this timestep, and work out the loop's friction from its well profile.
+
+        RAFT's pressures mix the gravity head with friction and report no
+        friction on its own, so tango works out the loop's wall friction from
+        the profile RAFT reports (``profile_friction_loss_Pa``), which RAFT's
+        ``accept`` records.
+        """
         self.raft.accept()
+        profile = self.raft.state
+        self.state.delta_p_friction.update(
+            profile_friction_loss_Pa(
+                profile.s_nodes.get_fresh(),
+                profile.P_nodes.get_fresh(),
+                profile.h_nodes.get_fresh(),
+                profile.mass_rate_elements.get_fresh(),
+                diameter=self.injection_well.diameter,
+                roughness=self.injection_well.pipe_roughness,
+                friction_model=self.friction_model,
+                common=self.common,
+            ),
+        )
 
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
         """Add RAFT's ``(state, history)`` pair to the loop's own."""

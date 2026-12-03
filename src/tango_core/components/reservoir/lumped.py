@@ -38,6 +38,7 @@ from scipy.special import erfc  # type: ignore[import-untyped]
 
 from tango_core.components.reservoir.base import ReservoirComponent
 from tango_core.components.reservoir.wellpattern_impedance import WellPattern
+from tango_core.core.costs import FRICTION_LOSS_QUANTITY
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.fluid_utils import (
     fluid_cp,
@@ -344,8 +345,12 @@ class LumpedReservoir(ReservoirComponent):
         return []
 
     def _sizing_quantities(self) -> dict[str, float]:
-        """Size nothing: the reservoir reports no costs."""
-        return {}
+        """The step's Darcy pressure drop (``state.delta_p_darcy``), for the startup pump; it reports no costs."""
+        return {FRICTION_LOSS_QUANTITY: self.state.delta_p_darcy.get_fresh()}
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The Darcy pressure drop across the reservoir on its first step (Pa): its share of what starts the flow."""
+        return self.sizing.first(FRICTION_LOSS_QUANTITY)
 
     def drilling_quantities(self) -> list[DrillingQuantity]:
         """Report no drilling: the wells that reach the reservoir report their own.

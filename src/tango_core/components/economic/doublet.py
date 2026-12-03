@@ -47,7 +47,15 @@ from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.surface.base import SurfaceComponent
 from tango_core.components.well.base import WellRole
 from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
-from tango_core.core.costs import CostCategory, CostContext, CostItem, DrillingQuantity, OmBasis, SizingBasis
+from tango_core.core.costs import (
+    CostCategory,
+    CostContext,
+    CostItem,
+    DrillingQuantity,
+    OmBasis,
+    SizingBasis,
+    StartupPumpSizing,
+)
 from tango_core.core.economic_constants import (
     EXPLORATION_BASE_COST_USD,
     PERMITTING_BASE_COST_USD,
@@ -156,6 +164,9 @@ class DoubletEconomicComponent(EconomicComponent):
     hx_duty_cost_usd_per_W: float = Field(default=0.0, ge=0.0, frozen=True)  # noqa: N815
     """Heat-exchanger cost per W of heat duty, before the cost index, for exchangers with
     ``cost_basis: duty``, the default (``c`` in ``PPI_HX*c*|Q|``). Defaults to 0: not costed."""
+    startup_pump_sizing: StartupPumpSizing = Field(default=StartupPumpSizing.FIRST_STEP_FRICTION, frozen=True)
+    """How the pump that starts a thermosiphon's flow is sized (see ``StartupPumpSizing``). Ignored when a
+    production-well pump starts the flow."""
 
     state: EconomicState = Field(default_factory=EconomicState)
     """Final economic results, computed once after the last timestep."""
@@ -184,6 +195,7 @@ class DoubletEconomicComponent(EconomicComponent):
             hx_area_cost_usd_per_m2=self.hx_area_cost_usd_per_m2,
             hx_fixed_cost_usd=self.hx_fixed_cost_usd,
             hx_duty_cost_usd_per_W=self.hx_duty_cost_usd_per_W,
+            loop_friction_loss_Pa=self._loop_friction_loss(components),
         )
         items = [item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, context)]
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
@@ -226,6 +238,21 @@ class DoubletEconomicComponent(EconomicComponent):
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),
         )
         s.OPEX.update(annual_om)
+
+    def _loop_friction_loss(self, components: Mapping[str, FlowComponent]) -> float:
+        """The pressure (Pa) a pump must supply to start the circuit's flow, per ``startup_pump_sizing``.
+
+        0 under ``StartupPumpSizing.NONE``, and when any component
+        ``starts_flow``: a production-well pump starts the flow itself.
+        Otherwise the sum of every component's ``startup_friction_loss_Pa``.
+        """
+        match self.startup_pump_sizing:
+            case StartupPumpSizing.NONE:
+                return 0.0
+            case StartupPumpSizing.FIRST_STEP_FRICTION:
+                if any(c.starts_flow() for c in components.values()):
+                    return 0.0
+                return sum((c.startup_friction_loss_Pa() for c in components.values()), start=0.0)
 
     # ------------------------------------------------------------------
     # Wells (gengeo model only — see module docstring's scope-limit list)

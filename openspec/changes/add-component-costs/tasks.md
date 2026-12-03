@@ -34,7 +34,8 @@ One commit each; every golden unchanged.
 One commit each. Update only the goldens each changes, from runs Chad has checked, and name them in the commit message.
 
 - [x] 5.1 F23, running cost: `PumpOrValve` costed as a pump on its mean pump-mode power (D12, item 1).
-- [ ] 5.2 F23, startup sizing: `delta_p_friction` history on numerical and grouped wells; `startup_friction_loss_Pa()` on every flow component; `CostContext.loop_friction_loss_Pa`; startup power (D12, item 2). Verify both D12 scenarios.
+- [x] 5.2a F23, startup sizing plumbing, results-neutral: `StartupPumpSizing` and the economic config's `startup_pump_sizing`; `delta_p_friction` on numerical wells and grouped subsurfaces (RAFT's from its reported profile); each component's friction in its sizing accumulators, with `RunningMean.first`; `starts_flow()` and `startup_friction_loss_Pa()` on every flow component; `CostContext.loop_friction_loss_Pa` (D12, item 2).
+- [ ] 5.2b F23, startup power: price the `PumpOrValve` on the larger of its running and startup power (D12, item 2). Verify both D12 scenarios.
 
 ## 6. Docs and release
 

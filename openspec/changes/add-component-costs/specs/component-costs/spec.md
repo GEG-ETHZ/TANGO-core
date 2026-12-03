@@ -114,6 +114,30 @@ Startup power SHALL be the loop's total frictional pressure loss at the first ac
 - **WHEN** the loop friction for `CPG_electric` is computed
 - **THEN** it excludes the turbine's pressure drop
 
+### Requirement: Startup pump sizing is configurable
+
+The economic config's `startup_pump_sizing` SHALL select how the startup power is estimated, from `StartupPumpSizing`: `none` sizes no startup pump, and `first_step_friction`, the default, uses the loop's friction at the first step.
+
+#### Scenario: No startup pump
+
+- **WHEN** `startup_pump_sizing` is `none`
+- **THEN** the loop friction passed to every component's `cost_items` is 0
+
+#### Scenario: Every component reports its friction
+
+- **WHEN** a flow type is registered
+- **THEN** it implements `startup_friction_loss_Pa()`, and the base class raises `NotImplementedError` naming the class
+
+#### Scenario: A plant path that splits
+
+- **WHEN** the loop friction is needed and the surface's geofluid path from `inlet` to `outlet` splits or is joined by another stream
+- **THEN** a `ConfigError` names the node where it does
+
+#### Scenario: A loop whose wells an external simulator models
+
+- **WHEN** the RAFT variant of `grouped_subsurface` reports its friction
+- **THEN** it is computed from the well profile RAFT reports, with tango's own friction factor
+
 ### Requirement: Plant heat exchangers report a cost item
 
 Every `HeatExchanger` node, and every `SimpleHeatExchanger` node that is not a cooler or condenser (those are priced as cooling towers), SHALL report a `SURFACE_PLANT` cost item, priced on area when its `cost_basis` is `AREA` and on heat duty otherwise. The cost coefficients SHALL default to 0.

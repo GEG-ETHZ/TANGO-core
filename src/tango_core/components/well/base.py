@@ -13,7 +13,13 @@ from pydantic import Field, PositiveFloat
 
 from tango_core.core.component import FlowComponent
 from tango_core.core.constants import GRAVITY
-from tango_core.core.costs import CostCategory, CostItem, DrillingQuantity, SizingBasis
+from tango_core.core.costs import (
+    FRICTION_LOSS_QUANTITY,
+    CostCategory,
+    CostItem,
+    DrillingQuantity,
+    SizingBasis,
+)
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 
@@ -120,8 +126,16 @@ class WellComponent(FlowComponent):
         return []
 
     def _sizing_quantities(self) -> dict[str, float]:
-        """Size nothing: a well's drilling is priced from its geometry. A pumped well overrides this."""
-        return {}
+        """The step's friction loss (``state.delta_p_friction``), for the startup pump.
+
+        A well's drilling is priced from its geometry, so nothing else is
+        sized on its run. A pumped well adds its pump's power.
+        """
+        return {FRICTION_LOSS_QUANTITY: self.state.delta_p_friction.get_fresh()}
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The well's wall friction on its first step (Pa): its share of what starts a thermosiphon's flow."""
+        return self.sizing.first(FRICTION_LOSS_QUANTITY)
 
     def _downhole_pump_item(self, basis: SizingBasis) -> CostItem:
         """The downhole pump's electricity draw, sized on ``basis`` over every one of this well's steps.

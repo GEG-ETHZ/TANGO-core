@@ -223,6 +223,13 @@ def _check_node_keys(name: str, cfg: dict[str, Any]) -> None:
 _NODE_DETAIL_PREFIX = "node_detail/"
 """Prefix of a node quantity's name in ``GraphSurface.sizing``: ``node_detail/<node>/<quantity>``."""
 
+_PIPE_FRICTION_QUANTITY = "pipe_friction_loss_Pa"
+"""Name in ``GraphSurface.sizing`` of the gathering pipe's friction loss on a step (``state.dP_pipe``, Pa)."""
+
+_STARTUP_EXCLUDED_TYPES = frozenset({"Turbine", "Compressor", "Valve", "PumpOrValve"})
+"""Node types whose pressure change on the geofluid's path a startup pump does not work against: a turbine
+is bypassed while the flow starts, a pump drives the flow, and a valve is opened."""
+
 _COOLING_SUBTYPES = ("cooler", "condenser")
 """``Subtype`` values of a ``SimpleHeatExchanger`` priced as a cooling tower rather than as a heat exchanger."""
 _U_KEY = "overall_heat_transfer_coefficient_W_per_m2K"
@@ -724,6 +731,99 @@ class GraphSurface(SurfaceComponent):
         )
         return [pipe, *equipment, *fans]
 
+    def startup_friction_loss_Pa(self) -> float:
+        """The gathering pipe's friction and the plant's passive pressure drops on the geofluid's path, on the first step (Pa).
+
+        The geofluid's path runs from the ``inlet`` node to the ``outlet``
+        node along ``power_plant.edges``. Every node on it counts its
+        pressure drop except turbines, compressors, valves, and
+        ``PumpOrValve`` nodes (``_STARTUP_EXCLUDED_TYPES``): a turbine is
+        bypassed while the flow starts, a pump drives the flow rather than
+        resisting it, and a valve is opened.
+
+        Raises:
+            ConfigError: ``record_node_detail`` is off, so there are no node
+                pressures to read, or the geofluid's path is not a single
+                chain from ``inlet`` to ``outlet`` (it splits, as at a
+                separator, or another stream joins it), so it has no single
+                sum of pressure drops.
+        """
+        if not self.record_node_detail:
+            raise ConfigError(
+                "surface: sizing the pump that starts the flow needs each node's pressures, but "
+                "record_node_detail is false. Set record_node_detail: true (the default) in a config with an "
+                "economic block.",
+            )
+        nodes: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        total = self.sizing.first(_PIPE_FRICTION_QUANTITY)
+        for name, in_key, out_key in self._geofluid_path():
+            if nodes[name].get("type") in _STARTUP_EXCLUDED_TYPES:
+                continue
+            p_in = self.sizing.first(f"{_NODE_DETAIL_PREFIX}{in_key}/p")
+            p_out = self.sizing.first(f"{_NODE_DETAIL_PREFIX}{out_key}/p")
+            total += p_in - p_out
+        return total
+
+    def _geofluid_path(self) -> list[tuple[str, str, str]]:
+        """The nodes between ``inlet`` and ``outlet`` on the geofluid's path, in flow order.
+
+        A two-sided ``HeatExchanger`` keeps the geofluid on the side it
+        entered (``in<k>`` to ``out<k>``); every other node on the path must
+        have exactly one edge in and one out.
+
+        Returns:
+            One ``(node, in_key, out_key)`` per node, where ``in_key`` and
+            ``out_key`` name its entering and leaving connections the way
+            ``node_detail`` does: the upstream node's name, qualified with
+            its port when that node has more than one outgoing connection.
+
+        Raises:
+            ConfigError: The path splits, another stream joins it, or it
+                never reaches ``outlet``.
+        """
+        edges: list[dict[str, Any]] = list(self.power_plant.get("edges", {}).values())
+        nodes: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        outgoing: dict[str, list[dict[str, Any]]] = {}
+        incoming_count: dict[str, int] = {}
+        for edge in edges:
+            outgoing.setdefault(edge["source"], []).append(edge)
+            incoming_count[edge["target"]] = incoming_count.get(edge["target"], 0) + 1
+
+        def connection_key(edge: dict[str, Any]) -> str:
+            source = edge["source"]
+            if len(outgoing[source]) == 1:
+                return str(source)
+            return f"{source}:{edge.get('source_port', 'out1')}"
+
+        def fail(reason: str) -> ConfigError:
+            return ConfigError(
+                f"surface: the pump that starts the flow is sized on the pressure drops along the geofluid's path "
+                f"from 'inlet' to 'outlet', which must be a single chain, but {reason}. Use "
+                "startup_pump_sizing: none in the economic block, or give the production well a pump, which "
+                "starts the flow itself.",
+            )
+
+        path: list[tuple[str, str, str]] = []
+        node = "inlet"
+        entered: dict[str, Any] | None = None
+        while node != "outlet":
+            if any(visited == node for visited, _, _ in path):
+                raise fail(f"it runs through '{node}' twice")
+            leaving = outgoing.get(node, [])
+            two_sided = nodes.get(node, {}).get("type") == "HeatExchanger"
+            if entered is not None and two_sided:
+                side = str(entered.get("target_port", "in1")).removeprefix("in")
+                leaving = [edge for edge in leaving if edge.get("source_port", "out1") == f"out{side}"]
+            elif entered is not None and incoming_count.get(node, 0) != 1:
+                raise fail(f"another stream joins it at '{node}'")
+            if len(leaving) != 1:
+                raise fail(f"it splits at '{node}'" if leaving else f"it ends at '{node}'")
+            if entered is not None:
+                path.append((node, connection_key(entered), connection_key(leaving[0])))
+            entered = leaving[0]
+            node = entered["target"]
+        return path
+
     @staticmethod
     def _heat_exchanger_item(
         name: str,
@@ -745,14 +845,17 @@ class GraphSurface(SurfaceComponent):
         return CostItem(f"heat_exchanger:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost))
 
     def _sizing_quantities(self) -> dict[str, float]:
-        """Net power and heat, and every node quantity in ``node_detail`` (``P``, ``Q``, ``kA``, ...).
+        """Net power and heat, the gathering pipe's friction, and every node quantity in ``node_detail``.
 
-        Node quantities are named ``node_detail/<node>/<quantity>``; none are
-        reported with ``record_node_detail`` off.
+        Node quantities (``P``, ``Q``, ``kA``, and each outgoing connection's
+        ``T``, ``p``, ``m``, and ``h``) are named
+        ``node_detail/<node>/<quantity>``; none are reported with
+        ``record_node_detail`` off.
         """
         values = {
             "net_power_W": self.state.net_power_W.get_fresh(),
             "net_thermal_W": self.state.net_thermal_W.get_fresh(),
+            _PIPE_FRICTION_QUANTITY: self.state.dP_pipe.get_fresh(),
         }
         for node_name, quantities in self.state.node_detail.get_fresh().items():
             for quantity, value in quantities.items():

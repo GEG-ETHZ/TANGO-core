@@ -146,23 +146,38 @@ A `PumpOrValve` node is a pump in hardware even when the solve resolves it to a 
 1. **Running power:** its mean electric power over the accepted steps on which it resolved to a pump (0 if it never did). This uses the pump-mode steps only, not every step, so a pump needed for part of the run is sized for when it runs.
 2. **Startup power:** `Δp_startup × ṁ / ρ_in / η`, with `ṁ` the mass rate, `ρ_in` the node's inlet density, and `η` its configured efficiency, all at the first accepted step.
 
-When the circuit has a production-well pump, that pump starts the flow, and the `PumpOrValve` is sized on running power alone (open question 7).
+When the circuit has a production-well pump, that pump starts the flow, and the `PumpOrValve` is sized on running power alone (open question 7). A component says it starts the flow through `starts_flow()`, which is `False` in the base class and `True` on a `*WithPump` production well whose `target_extraction_pressure` is above 0.
+
+How the startup power is estimated is a `StartupPumpSizing` `StrEnum`, set by the economic config's `startup_pump_sizing`, so other estimates can be added without replacing this one:
+
+- `NONE`: no startup pump; the `PumpOrValve` is priced on running power only.
+- `FIRST_STEP_FRICTION`, the default: the loop's friction at the first step, at the design mass rate, as below.
+
+`FIRST_STEP_FRICTION` gives a sufficient startup power, not the least one. The run shows the design flow carries itself, so a pump that pushes that flow against the full friction, with no help from buoyancy, gets the plant going. A slower startup flow may also carry itself on a smaller pump, but a slower flow lets both legs exchange more heat with the rock, the production leg gaining and the injection leg warming, so whether it does takes solving the loop at reduced flows. A later member can do that. Against a start from a cold loop at the design flow, `FIRST_STEP_FRICTION` errs slightly low, because the first step's production leg is already warm, which is the side to err on.
 
 At startup both legs of a stagnant loop have the same density, so there is no buoyancy drive. The pump must then overcome the loop's friction, so `Δp_startup` is the sum of each component's frictional pressure loss at the first step:
 
-- wells: `delta_p_friction` (lumped wells record it today; numerical and grouped wells gain the same history);
+- wells: `delta_p_friction` (lumped wells record it today; numerical wells gain it, summed over their cells by `_march`);
+- grouped subsurface: its own `delta_p_friction`, the sum of its segments' for the numerical variant. RAFT reports no friction, since its pressures mix the gravity head with friction, so the RAFT variant computes it from the well profile RAFT reports (node positions, pressures, and enthalpies, and element mass rates) with tango's own Darcy-Weisbach and friction factor (`profile_friction_loss_Pa`), the same calculation a numerical well makes per cell. Its `friction_model` defaults to Haaland, which comes out 0 to 2% below the Churchill (1977) factor RAFT uses, at the template's diameter and roughness;
 - reservoir: `delta_p_darcy`;
-- surface: `dP_pipe` plus the pressure drop across each passive node, except the `PumpOrValve` itself (which opens fully) and turbines (bypassed at startup).
+- surface: `dP_pipe` plus the pressure drop across each node on the geofluid's path from `inlet` to `outlet`, except turbines (bypassed at startup), compressors (pumps drive the flow), and valves and the `PumpOrValve` itself (opened fully). A two-sided `HeatExchanger` counts its geofluid side. A path that is not a single chain (it splits at a separator, or another stream joins it) raises `ConfigError`, since it has no single sum of pressure drops; every template with a separator has a production-well pump, so none reaches it.
 
-Each `FlowComponent` reports its share through a new method, `startup_friction_loss_Pa()`. The base class raises `NotImplementedError`, and a grouped component sums its parts. The economic component sums every component's share and passes the total to `cost_items` (D1) in a `CostContext`, a frozen dataclass that holds the cross-component inputs a cost needs. `loop_friction_loss_Pa` is its only field for now.
+Each component records its step's friction in its sizing accumulators (D13), under `FRICTION_LOSS_QUANTITY` (the surface records the gathering pipe's under its own name and reads its nodes' connection pressures from node detail), and reports its share through `startup_friction_loss_Pa()`, from the first step's values. The base class raises `NotImplementedError`. The economic component sums every component's share, or uses 0 under `NONE` or when a component starts the flow, and passes the total to `cost_items` (D1) in `CostContext.loop_friction_loss_Pa`.
 
-Alternative considered: size on the thermosiphon's whole driving power at the first step, `(ρ_cold − ρ_hot) g H × ṁ / ρ / η`. Rejected: in steady flow that drive also covers the turbine's pressure drop and the valve's throttling. Neither has to be overcome at startup, and in `CPG_electric` and `CO2_EGS_electric` the turbine takes most of the drive, so the startup pump would come out about the size of the turbine.
+On the first step, this loop friction matches a reconstruction from the numerical wells' cell profiles and the plant's TESPy connections to within 3e-15 in all ten thermosiphon templates with numerical wells. In every one, the first step's buoyancy equals the loop friction plus the turbine drop plus the valve throttle to within 1e-4 Pa.
+
+Alternatives considered:
+
+- Size on the thermosiphon's whole driving power at the first step, `(ρ_cold − ρ_hot) g H × ṁ / ρ / η`. Rejected: in steady flow that drive also covers the turbine's pressure drop and the valve's throttling. Neither has to be overcome at startup. Across the thermosiphon templates it overstates the startup power by 1 to 73 times, and in `CPG_electric` and `CO2_EGS_electric` the turbine takes most of the drive, so the startup pump would come out about the size of the turbine.
+- Get RAFT's friction by subtracting the gravity head from its pressure drop. Rejected: a well's friction is about 0.1% of its hydrostatic head, so a small error in the density average becomes a large one in the friction. On the numerical wells, where the friction is known, this gave errors of 11% to nearly 3000%; doing better needs RAFT's own discretization.
+- Rebuild RAFT's friction with its own Churchill factor and Reynolds numbers. Rejected: it depends on how RAFT computes friction rather than on the state it reports.
+- Price every well's friction at the injection wellhead's density and viscosity (a cold loop). Rejected: CO2 near its critical point at the wellhead is far less dense than down the well, so in `CO2_AGS_direct_heat` this overstated the loop friction by 17%.
 
 ### D13: Sizing quantities accumulate on every accepted step
 
 Every component keeps running totals of the quantities it sizes on, in a `SizingAccumulators` field (`sizing`) next to `time_history`. They are updated on every accepted step, whatever `save_interval` is (including `None`). Each quantity has its own `RunningMean`: the sum of its values, the sum of each value times its step length, the count, and the elapsed time. A quantity is counted only over the steps that report it, so a quantity present on some steps only (D12's pump-mode power) has its mean over those steps.
 
-D12 adds the value at the first step. A running maximum is added with the first sizing basis that needs one.
+D12 adds the value at the first step (`RunningMean.first`). A running maximum is added with the first sizing basis that needs one.
 
 `record_step` updates them before its `save_interval` check. The sub-stepped path (`hold_step_record` / `record_held_steps`) holds each step's contribution and adds it only when the interval is accepted, so a step re-solved by the convergence loop is counted once. Each component names its quantities by implementing `_sizing_quantities()`, which returns the current step's values; the base class raises `NotImplementedError`.
 
