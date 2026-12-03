@@ -328,6 +328,9 @@ section-order = ["future", "standard-library", "third-party", "first-party", "lo
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+# Ruff formats Python code blocks in Markdown too. The docs' blocks include
+# snippet markers (`--8<--`) and hand-aligned illustrative code, so leave them be.
+exclude = ["*.md"]
 
 [tool.ruff.lint]
 preview = true
