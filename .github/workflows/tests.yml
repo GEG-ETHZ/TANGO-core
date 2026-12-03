@@ -33,6 +33,7 @@ jobs:
         run: uv run prek run banned-constructs --all-files
       - run: uv run ruff format --check .
       - run: uv run mypy src/
+      - run: uv run ty check src/
       - name: Generated reference pages are up to date
         run: uv run python tools/gen_reference.py --check
 

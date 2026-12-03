@@ -1864,6 +1864,35 @@ class OptApp:
             raise ValueError(f"param names {names} must match bounds keys {sorted(self.default_bounds)}")
         return specs
 
+    def smoke_bounds(self) -> dict[str, tuple[float, float]]:
+        """±1% around each param's value in the base config, clipped to ``default_bounds``.
+
+        The bounds ``--smoke`` searches. A smoke run checks the wiring (param
+        application, objectives, reports, CSV output, plots), not the
+        physics, so every design it samples should solve. Over the full
+        bounds, a 12-design search can miss a small feasible region
+        entirely and leave an empty Pareto front.
+
+        The templates are the apps' Pareto picks, which often sit on a
+        bound that is a physical edge (a fracturing or cooling limit, or
+        the saturation margin). A window reaching past such a bound would
+        sample designs the app itself never searches, and that are
+        infeasible by design, so it's clipped to the production bounds.
+
+        Raises:
+            ValueError: If a param has no ``read``.
+
+        """
+        cfg = Workflow(self.base_config()).to_dict()
+        bounds = {}
+        for spec in self.param_specs():
+            if spec.read is None:
+                raise ValueError(f"{spec.name} has no read(), so --smoke can't find its design point")
+            value = spec.read(cfg)
+            lo, hi = spec.bounds
+            bounds[spec.name] = (max(value - 0.01 * abs(value), lo), min(value + 0.01 * abs(value), hi))
+        return bounds
+
     def build_parser(self) -> argparse.ArgumentParser:
         """``build_pymoo_parser`` plus ``--smoke`` and this app's own flags."""
         parser = build_pymoo_parser(
@@ -1875,7 +1904,8 @@ class OptApp:
             "--smoke",
             action="store_true",
             help=(
-                "Fast end-to-end check: a 2-generation search with population 6, plus this app's own "
+                "Fast end-to-end check: a 2-generation search with population 6, every decision variable "
+                "narrowed to ±1%% around its value in the template (OptApp.smoke_bounds), plus this app's own "
                 f"relaxations ({' '.join(self.smoke_args) or 'none'}). Combine with --save-dir pointing at a "
                 "throwaway directory."
             ),
@@ -1920,16 +1950,23 @@ class OptApp:
         args: argparse.Namespace,
         param_specs: list[ParamSpec] | None = None,
     ) -> tuple[Result, pd.DataFrame, Minimization]:
-        """Run NSGA2 over ``param_specs`` (default: ``self.param_specs()``).
+        """Run NSGA2 over ``param_specs``.
+
+        Args:
+            args: Parsed CLI arguments (``parse_args``).
+            param_specs: Decision variables. Default: ``self.param_specs()``,
+                over ``smoke_bounds()`` when ``args.smoke`` is set.
 
         Returns:
             ``(res, df, m)``.
 
         """
+        if param_specs is None:
+            param_specs = self.param_specs(self.smoke_bounds() if args.smoke else None)
         # --8<-- [start:minimization]
         m = Minimization(
             base_cfg=self.base_config(),
-            params=self.param_specs() if param_specs is None else param_specs,
+            params=param_specs,
             objectives=self.objective_specs,
             constraints=self.constraint_factory(args) if self.constraint_factory is not None else [],
             report_specs=self.report_specs,
@@ -1962,9 +1999,17 @@ class OptApp:
     def make_plots(self, df: pd.DataFrame, save_dir: Path) -> None:
         """Build every plot from a pareto-front dataframe (bare column names).
 
-        No empty-``df`` guard: an empty front means no feasible design was
-        found, which should fail loudly here.
+        Raises:
+            ValueError: If ``df`` is empty: the search found no feasible
+                design, so there is nothing to plot.
+
         """
+        if df.empty:
+            raise ValueError(
+                f"{self.title}: the Pareto front is empty -- every evaluated design was infeasible, so there is "
+                "nothing to plot. Rerun the search with --log-level INFO and without --quiet to log why each "
+                "design failed.",
+            )
         # Recomputed here rather than read from the CSV, so --plot-only also
         # works on results saved before this column existed.
         objective_names = [o.name for o in self.objective_specs]

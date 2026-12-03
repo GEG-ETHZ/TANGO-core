@@ -954,7 +954,7 @@ def validate_surrogate_pareto(
             f"{len(violations)} design/objective pair(s) exceeded {tolerance:.4%} tolerance:\n"
             + "\n".join(violations),
         )
-        exc.comparison = comparison  # type: ignore[attr-defined]
+        exc.comparison = comparison  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
         raise exc
     return comparison
 

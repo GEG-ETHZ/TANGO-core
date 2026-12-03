@@ -4,9 +4,9 @@
 """Smoke tests for every ``applications/opt_*`` app built on ``tango_core.pymoo_api.OptApp``.
 
 Each app's real ``APP`` runs a full optimization with its own ``--smoke``
-settings (tiny population, any relaxed constraints), a single process, a fixed
-seed, and every decision variable narrowed to ±1%
-around its value in the app's own template, so every evaluation
+settings (tiny population, every decision variable narrowed to ±1% around its
+value in the app's own template by ``OptApp.smoke_bounds``, any relaxed
+constraints), a single process, and a fixed seed, so every evaluation
 converges and the test checks the wiring (param application, objectives,
 reports, CSV output, plots), not the physics. The optimization runs take
 several minutes together, so they're marked slow; the bounds and round-trip
@@ -24,7 +24,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tango_core.pymoo_api import OptApp
+from tango_core import pymoo_api
+from tango_core.pymoo_api import OptApp, ParamSpec
 from tango_core.workflows.workflow import Workflow
 
 _APPLICATIONS_DIR = Path(__file__).resolve().parents[2] / "applications"
@@ -47,25 +48,6 @@ def _load(name: str) -> OptApp:
     module: ModuleType = importlib.import_module(name)
     app: OptApp = module.APP
     return app
-
-
-def _narrow_bounds(app: OptApp) -> dict[str, tuple[float, float]]:
-    """±1% around each decision variable's value in the app's base config, within the app's own bounds.
-
-    The templates are the apps' Pareto picks, which often sit on a
-    bound that is a physical edge (a fracturing or cooling limit, or the
-    saturation margin). A window reaching past such a bound would sample
-    designs the app itself never searches, and that are infeasible by
-    design, so it's clipped to the production bounds.
-    """
-    cfg = Workflow(app.base_config()).to_dict()
-    bounds = {}
-    for spec in app.param_specs():
-        assert spec.read is not None, f"{spec.name} has no read()"
-        value = spec.read(cfg)
-        lo, hi = spec.bounds
-        bounds[spec.name] = (max(value - 0.01 * abs(value), lo), min(value + 0.01 * abs(value), hi))
-    return bounds
 
 
 @pytest.mark.parametrize("name", _APP_NAMES)
@@ -98,11 +80,11 @@ def test_param_apply_round_trips(name: str) -> None:
 def test_optimization_writes_finite_pareto_csv_and_plots(name: str, tmp_path: Path) -> None:
     """A ``--smoke`` run finishes, writes finite results, and plots from them."""
     app = _load(name)
-    params = app.param_specs(_narrow_bounds(app))
+    params = app.param_specs()
     args = app.parse_args(
         ["--smoke", "--n-processes", "1", "--seed", "1", "--quiet", "--save-dir", str(tmp_path)],
     )
-    _res, df, m = app.run_optimization(args, param_specs=params)
+    _res, df, m = app.run_optimization(args)
 
     # The base designs are Pareto picks, and several sit right at a physical
     # edge inside the window (a fracturing threshold, the cooling or saturation
@@ -124,6 +106,59 @@ def test_optimization_writes_finite_pareto_csv_and_plots(name: str, tmp_path: Pa
     app.make_plots(df, tmp_path)
     for plot in ("pareto_parallel_coordinates.png", "pareto_scatter.png", "pareto_scatter_by_param.png"):
         assert (tmp_path / plot).exists(), f"{name}: {plot} not written"
+
+
+@pytest.mark.parametrize("name", _APP_NAMES)
+def test_smoke_bounds_bracket_base_design(name: str) -> None:
+    """``smoke_bounds`` is a window of at most ±1% around each template value, inside the production bounds."""
+    app = _load(name)
+    cfg = Workflow(app.base_config()).to_dict()
+    smoke = app.smoke_bounds()
+    for spec in app.param_specs():
+        assert spec.read is not None
+        value = spec.read(cfg)
+        lo, hi = smoke[spec.name]
+        default_lo, default_hi = spec.bounds
+        assert default_lo <= lo <= value <= hi <= default_hi, f"{name}: {spec.name}"
+        assert hi - lo <= 0.02 * abs(value) * (1 + 1e-12), f"{name}: {spec.name}"
+
+
+class ParamsCapturedError(Exception):
+    """Raised by ``capture_params`` to stop ``run_optimization`` before it simulates anything."""
+
+    def __init__(self, params: list[ParamSpec]) -> None:
+        """Keep ``params``, the decision variables ``Minimization`` was given."""
+        super().__init__("captured")
+        self.params = params
+
+
+def capture_params(*, params: list[ParamSpec], **_unused: object) -> None:
+    """Stand-in for ``Minimization``: report the params it would search."""
+    raise ParamsCapturedError(params)
+
+
+@pytest.mark.parametrize("smoke", [True, False])
+def test_run_optimization_searches_smoke_bounds_only_with_smoke(
+    smoke: bool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``--smoke`` searches ``smoke_bounds``; a normal run searches the production bounds."""
+    app = _load("opt_CPG_direct_heat")
+    monkeypatch.setattr(pymoo_api, "Minimization", capture_params)
+    args = app.parse_args(["--save-dir", str(tmp_path), *(["--smoke"] if smoke else [])])
+    with pytest.raises(ParamsCapturedError) as caught:
+        app.run_optimization(args)
+    expected = app.smoke_bounds() if smoke else app.default_bounds
+    assert {p.name: p.bounds for p in caught.value.params} == expected
+
+
+def test_make_plots_rejects_empty_front(tmp_path: Path) -> None:
+    """An empty front (no feasible design) fails with a message, not a numpy reduction error."""
+    app = _load(_APP_NAMES[0])
+    columns = [p.name for p in app.param_specs()] + [o.name for o in app.objective_specs]
+    with pytest.raises(ValueError, match="Pareto front is empty"):
+        app.make_plots(pd.DataFrame(columns=columns), tmp_path)
 
 
 def test_smoke_refuses_default_outputs_dir() -> None:

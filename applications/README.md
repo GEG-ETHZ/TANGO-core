@@ -44,7 +44,7 @@ On the ETH Euler cluster, submit full-size runs with `just slurm <app> ...` from
 
 | Flag | Applies to | Effect |
 |---|---|---|
-| `--smoke` | optimizations | A 2-generation, population-6 search with any constraint relaxed |
+| `--smoke` | optimizations | A 2-generation, population-6 search, every decision variable narrowed to ±1% around its template value, with any constraint relaxed |
 | `--clean` | optimizations | Delete generated outputs before running |
 | `--n-processes` | optimizations | Parallel worker count |
 | `--n-max-gen`, `--pop-size` | optimizations | NSGA-II generations and population size |
