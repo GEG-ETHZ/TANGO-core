@@ -209,8 +209,10 @@ def column(save_dir: Path, suffix: str, name: str) -> list[str]:
 def summary(runs: Sequence[Run], wall_times: dict[str, float], found: list[str]) -> str:
     """Return the comparison as Markdown: outlet temperature per year, trials, LCOE and wall time."""
     lines = [
-        "| Run | Production temperature per year (K) | RAFT trials per year "
-        "| LCOE (USD/kWh) | Wall time (s) |",
+        (
+            "| Run | Production temperature per year (K) | RAFT trials per year "
+            "| LCOE (USD/kWh) | Wall time (s) |"
+        ),
         "|---|---|---|---|---|",
     ]
     for run in runs:

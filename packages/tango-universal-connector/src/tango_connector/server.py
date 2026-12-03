@@ -72,21 +72,25 @@ def add_error_answers(app: FastAPI) -> None:
 
     @app.exception_handler(ProtocolViolationError)
     def protocol_violation(request: Request, error: ProtocolViolationError) -> JSONResponse:
+        """Answer a request that breaks the API with its status: unknown session, or out of order."""
         del request
         return error_answer(error.status_code, ErrorKind.PROTOCOL, str(error))
 
     @app.exception_handler(RequestValidationError)
     def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
+        """Answer a body that fails TANGO's message validation with 400, naming each field."""
         del request
         return error_answer(HTTP_BAD_REQUEST, ErrorKind.PROTOCOL, validation_message(error))
 
     @app.exception_handler(TangoError)
     def model_failure(request: Request, error: TangoError) -> JSONResponse:
+        """Answer a TANGO error the model raised with 422 and its kind; the client raises the same error."""
         del request
         return error_answer(HTTP_UNPROCESSABLE, error_kind(error), str(error))
 
     @app.exception_handler(Exception)
     def unexpected_failure(request: Request, error: Exception) -> JSONResponse:
+        """Log any other failure in full and answer 500 with its type only."""
         logger.error("%s %s failed unexpectedly.", request.method, request.url.path, exc_info=error)
         return error_answer(
             HTTP_INTERNAL_ERROR,

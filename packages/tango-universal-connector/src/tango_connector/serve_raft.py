@@ -63,5 +63,5 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.error(f"RAFT template {template} not found.")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-8s %(name)s  %(message)s")
     logger.info("Serving RAFT from %s on http://%s:%d", template, arguments.host, arguments.port)
-    app = raft_app(template, cast(RaftVerbosity, arguments.verbosity))
+    app = raft_app(template, cast("RaftVerbosity", arguments.verbosity))
     uvicorn.run(app, host=arguments.host, port=arguments.port, log_level="info")
