@@ -344,7 +344,7 @@ class GroupedSubsurfaceComponent(FlowComponent, ABC):
         """The loop's wall friction on its first step (Pa): its share of what starts a thermosiphon's flow."""
         return self.sizing.first(FRICTION_LOSS_QUANTITY)
 
-    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """Report no equipment beyond the drilling: the loop's segments carry no downhole pump.
 
         Args:
@@ -568,7 +568,7 @@ class NumericalGroupedSubsurface(GroupedSubsurfaceComponent):
         """Add every segment's ``(state, history)`` pairs to the loop's own."""
         pairs = super()._state_history_pairs()
         for segment in self.segments():
-            pairs.extend(segment._state_history_pairs())  # noqa: SLF001
+            pairs.extend(segment._state_history_pairs())
         return pairs
 
 

@@ -275,7 +275,7 @@ def write_phase_diagrams(
     save_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
 
-    for component in wf._orchestrator.components.values():  # noqa: SLF001
+    for component in wf._orchestrator.components.values():
         if not isinstance(component, GraphSurface):
             continue
         for fluid_name, node_names in _fluid_groups(component).items():
@@ -314,8 +314,8 @@ def _fluid_groups(component: GraphSurface) -> dict[str, list[str]]:
     secondary loop, not on every node carrying it).
     """
     groups: dict[str, list[str]] = {}
-    for name, node in component._nodes.items():  # noqa: SLF001
-        outgoing = [c for c in component._conns if c.source is node]  # noqa: SLF001
+    for name, node in component._nodes.items():
+        outgoing = [c for c in component._conns if c.source is node]
         for conn in outgoing:
             key = name if len(outgoing) == 1 else f"{name}:{conn.source_id}"
             (fluid_name,) = conn.fluid.val.keys()
@@ -336,8 +336,8 @@ def _node_history_key(component: GraphSurface, node_name: str, port: str | None)
     this matrix with more than one INCOMING port also has exactly that
     many outgoing ports, matched 1:1 by index).
     """
-    node = component._nodes[node_name]  # noqa: SLF001
-    outgoing = [c for c in component._conns if c.source is node]  # noqa: SLF001
+    node = component._nodes[node_name]
+    outgoing = [c for c in component._conns if c.source is node]
     if len(outgoing) <= 1:
         return node_name
     out_port = port.replace("in", "out") if port else outgoing[0].source_id
@@ -363,8 +363,8 @@ def _target_history_keys(component: GraphSurface, node_name: str, port: str | No
     vapor branch feeding the turbine) with no visible incoming connection
     at all -- it rendered as a disconnected terminal node.
     """
-    node = component._nodes[node_name]  # noqa: SLF001
-    outgoing = [c for c in component._conns if c.source is node]  # noqa: SLF001
+    node = component._nodes[node_name]
+    outgoing = [c for c in component._conns if c.source is node]
     if len(outgoing) <= 1:
         return [node_name]
     if port is not None:
@@ -386,7 +386,7 @@ def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent]]:
     ``_raft_segment_profiles`` splits RAFT's profile along the loop into
     the three.
     """
-    components = wf._orchestrator.components  # noqa: SLF001
+    components = wf._orchestrator.components
     by_idx = {c.component_idx: (name, c) for name, c in components.items()}
     order: list[tuple[str, FlowComponent]] = []
     idx = 0

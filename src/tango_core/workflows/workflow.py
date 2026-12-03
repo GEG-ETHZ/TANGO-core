@@ -172,17 +172,16 @@ class Workflow:
         # `float | None`/`int | None` to non-Optional) -- they document
         # an invariant SimConfig already guarantees, not a new check.
         if self._sim_config.injection_mode is not None:
-            assert self._sim_config.mass_rate is not None  # noqa: S101
-            assert self._sim_config.bc_checkpoint_idx is not None  # noqa: S101
-            self._orchestrator: SystemBCIteration | SystemDirect = (  # noqa NOTE: Rename System BC Iteration Aitkens if it is adopted as standard
-                SystemBCIteration(
-                    components,
-                    time_stepping=time_stepping,
-                    mass_rate=self._sim_config.mass_rate,
-                    bc_checkpoint_idx=self._sim_config.bc_checkpoint_idx,
-                    policy=self._sim_config.injection_mode,
-                    economic=self._economic,
-                )
+            assert self._sim_config.mass_rate is not None
+            assert self._sim_config.bc_checkpoint_idx is not None
+            # NOTE: Rename System BC Iteration Aitkens if it is adopted as standard
+            self._orchestrator: SystemBCIteration | SystemDirect = SystemBCIteration(
+                components,
+                time_stepping=time_stepping,
+                mass_rate=self._sim_config.mass_rate,
+                bc_checkpoint_idx=self._sim_config.bc_checkpoint_idx,
+                policy=self._sim_config.injection_mode,
+                economic=self._economic,
             )
         else:
             self._orchestrator = SystemDirect(
@@ -621,7 +620,7 @@ def _build_components(
         # not an override. Re-checked here so the merge can never silently
         # turn into "own wins over shared" if that guard is ever changed.
         overlap = shared.keys() & own.keys()
-        assert not overlap, f"shared/own key overlap {sorted(overlap)} for component {name!r}"  # noqa: S101
+        assert not overlap, f"shared/own key overlap {sorted(overlap)} for component {name!r}"
         merged: dict[str, Any] = shared | own
 
         # Only validation failures are config errors. Anything raised by the

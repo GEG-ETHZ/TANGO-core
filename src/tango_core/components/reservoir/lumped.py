@@ -67,7 +67,7 @@ def _ls(v: float = float("nan")) -> LockedState[float]:
     return ls
 
 
-def _locked(value: bool) -> LockedState[bool]:  # noqa: FBT001
+def _locked(value: bool) -> LockedState[bool]:
     """Convenience: LockedState[bool] starting stale with value ``value``."""
     ls: LockedState[bool] = LockedState(value)
     ls.mark_stale()
@@ -332,7 +332,7 @@ class LumpedReservoir(ReservoirComponent):
             rock_C_v=self.common.rock_density * self.common.rock_cp,
         )
 
-    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """Report no equipment costs: the reservoir is rock, and the wells that reach it are costed as wells.
 
         Args:

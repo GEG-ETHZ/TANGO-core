@@ -159,19 +159,19 @@ def _items(surface: GraphSurface) -> list[CostItem]:
 def test_well_section_cost() -> None:
     """One section: ``X_IC*X_PC*PPI_O&G*(a*L^2 + b*d*L + c)`` with the gengeo coefficients."""
     expected = X_IC_WELLS * X_PC_WELLS * PPI_O_AND_G * (0.105 * 3000.0**2 + 1776.0 * 0.2 * 3000.0 + 275_300.0)
-    assert _economic()._well_section_cost(3000.0, 0.2) == pytest.approx(expected, rel=_REL)  # noqa: SLF001
-    assert _economic()._well_section_cost(3000.0, 0.2) == pytest.approx(6059906.008143321, rel=_REL)  # noqa: SLF001
+    assert _economic()._well_section_cost(3000.0, 0.2) == pytest.approx(expected, rel=_REL)
+    assert _economic()._well_section_cost(3000.0, 0.2) == pytest.approx(6059906.008143321, rel=_REL)
 
 
 def test_well_capex_green_field() -> None:
     """Injection and horizontal sections priced one by one; production sections summed and priced once."""
-    assert _economic()._compute_well_capex(_drilling()) == pytest.approx(16680330.061717808, rel=_REL)  # noqa: SLF001
+    assert _economic()._compute_well_capex(_drilling()) == pytest.approx(16680330.061717808, rel=_REL)
 
 
 def test_well_capex_brown_field_charges_only_production() -> None:
     """A brown field already has its injection and horizontal wells."""
     economic = _economic(project_maturity="brown_field")
-    assert economic._compute_well_capex(_drilling()) == pytest.approx(6378848.429624548, rel=_REL)  # noqa: SLF001
+    assert economic._compute_well_capex(_drilling()) == pytest.approx(6378848.429624548, rel=_REL)
 
 
 def test_split_production_well_pays_one_mobilization() -> None:
@@ -179,7 +179,7 @@ def test_split_production_well_pays_one_mobilization() -> None:
     economic = _economic()
     split = [s for s in _drilling() if s.role is WellRole.PRODUCTION]
     one = [DrillingQuantity(WellRole.PRODUCTION, 3000.0, 0.2, "production")]
-    assert economic._compute_well_capex(split) == pytest.approx(economic._compute_well_capex(one), rel=_REL)  # noqa: SLF001
+    assert economic._compute_well_capex(split) == pytest.approx(economic._compute_well_capex(one), rel=_REL)
 
 
 def test_production_sections_with_different_diameters_are_rejected() -> None:
@@ -189,7 +189,7 @@ def test_production_sections_with_different_diameters_are_rejected() -> None:
         DrillingQuantity(WellRole.PRODUCTION, 1000.0, 0.3, "production"),
     ]
     with pytest.raises(ValueError, match="differing diameters"):
-        _economic()._compute_well_capex(drilling)  # noqa: SLF001
+        _economic()._compute_well_capex(drilling)
 
 
 def test_asset_group_with_two_roles_is_rejected() -> None:
@@ -199,7 +199,7 @@ def test_asset_group_with_two_roles_is_rejected() -> None:
         DrillingQuantity(WellRole.PRODUCTION, 1000.0, 0.2, "shared"),
     ]
     with pytest.raises(ValueError, match="mixes the roles"):
-        _economic()._compute_well_capex(drilling)  # noqa: SLF001
+        _economic()._compute_well_capex(drilling)
 
 
 @pytest.mark.parametrize(
@@ -209,8 +209,8 @@ def test_asset_group_with_two_roles_is_rejected() -> None:
 def test_permitting_and_exploration(maturity: str, permitting_usd: float, exploration_usd: float) -> None:
     """Fixed project-level costs, charged only on a green field."""
     economic = _economic(project_maturity=maturity)
-    assert economic._compute_permitting_capex() == pytest.approx(permitting_usd, rel=_REL)  # noqa: SLF001
-    assert economic._compute_exploration_capex() == pytest.approx(exploration_usd, rel=_REL)  # noqa: SLF001
+    assert economic._compute_permitting_capex() == pytest.approx(permitting_usd, rel=_REL)
+    assert economic._compute_exploration_capex() == pytest.approx(exploration_usd, rel=_REL)
 
 
 # ---------------------------------------------------------------------------
@@ -280,7 +280,7 @@ def test_surface_plant_without_node_detail_is_an_error() -> None:
 def test_node_detail_is_time_weighted() -> None:
     """Each node quantity averaged over the surface's own steps, weighted by step length."""
     surface = _surface({"T1": {"P": [-2.4e6, -1.8e6]}, "cool1": {"Q": [-1.0e6, -2.0e6]}})
-    averaged = surface._mean_node_detail(SizingBasis.AVERAGE)  # noqa: SLF001
+    averaged = surface._mean_node_detail(SizingBasis.AVERAGE)
     assert averaged == {
         "T1": {"P": pytest.approx(-1.95e6, rel=_REL)},
         "cool1": {"Q": pytest.approx(-1.75e6, rel=_REL)},
@@ -318,7 +318,7 @@ def test_production_pump_parasitic_power() -> None:
 def test_net_power() -> None:
     """Surface net power less cooling and production-pump parasitic power; thermal power as recorded."""
     parasitic_w = _COOLING_PARASITIC_W + _PUMP_PARASITIC_W
-    power_w, thermal_w = _economic()._read_net_power(_surface(), parasitic_w)  # noqa: SLF001
+    power_w, thermal_w = _economic()._read_net_power(_surface(), parasitic_w)
     assert power_w == pytest.approx(1353287.4382857142, rel=_REL)
     assert thermal_w == pytest.approx(3.0e5, rel=_REL)
 
@@ -352,10 +352,10 @@ def test_levelized_cost_investment_cost_and_opex(
     economic = _economic(main_product=main_product)
     power = (_NET_POWER_W, _NET_THERMAL_W)
     # Every cost takes the O&M fraction, so the fraction applies to the whole CAPEX and there is no fixed O&M.
-    annual_om = economic._compute_opex(_CAPEX_TOTAL_USD, _CAPEX_TOTAL_USD, 0.0, *power)  # noqa: SLF001
+    annual_om = economic._compute_opex(_CAPEX_TOTAL_USD, _CAPEX_TOTAL_USD, 0.0, *power)
     computed = (
-        economic._compute_lcoe(_CAPEX_TOTAL_USD, annual_om, *power, _LIFETIME_YEARS),  # noqa: SLF001
-        economic._compute_specific_investment_cost(_CAPEX_TOTAL_USD, *power),  # noqa: SLF001
+        economic._compute_lcoe(_CAPEX_TOTAL_USD, annual_om, *power, _LIFETIME_YEARS),
+        economic._compute_specific_investment_cost(_CAPEX_TOTAL_USD, *power),
         annual_om,
     )
     assert computed == pytest.approx((lcoe, specific_investment_cost, opex), rel=_REL)
@@ -364,7 +364,7 @@ def test_levelized_cost_investment_cost_and_opex(
 @pytest.mark.parametrize(("capex_usd", "net_power_w"), [(0.0, _NET_POWER_W), (_CAPEX_TOTAL_USD, 0.0)])
 def test_levelized_cost_is_nan_without_capex_or_output(capex_usd: float, net_power_w: float) -> None:
     """No CAPEX or no main-product output gives NaN, not a meaningless number."""
-    lcoe = _economic()._compute_lcoe(capex_usd, 0.0, net_power_w, _NET_THERMAL_W, _LIFETIME_YEARS)  # noqa: SLF001
+    lcoe = _economic()._compute_lcoe(capex_usd, 0.0, net_power_w, _NET_THERMAL_W, _LIFETIME_YEARS)
     assert math.isnan(lcoe)
 
 
@@ -461,7 +461,7 @@ def test_template_surface_costs_are_unchanged(template: str) -> None:
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()
-    economic = wf._economic  # noqa: SLF001
+    economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
     s = economic.state
     computed = (
@@ -470,7 +470,7 @@ def test_template_surface_costs_are_unchanged(template: str) -> None:
         s.net_power_W.get_fresh(),
     )
     assert computed == pytest.approx(_SURFACE_COST_PINS[template], rel=_REL, abs=1e-6)
-    loop_friction = economic._loop_friction_loss(wf._orchestrator.components)  # noqa: SLF001
+    loop_friction = economic._loop_friction_loss(wf._orchestrator.components)
     assert loop_friction == pytest.approx(_LOOP_FRICTION_PINS[template], rel=_REL, abs=1e-6)
 
 
@@ -607,7 +607,7 @@ def test_every_exchanger_reports_an_item_at_no_cost_by_default() -> None:
     """With the default prices each exchanger is a cost item of 0, so the plant CAPEX is unchanged."""
     wf = Workflow(_orc_with("evaporator"))
     wf.run()
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     exchangers = [item for item in _items(surface) if item.name.startswith("heat_exchanger:")]
     assert [item.name for item in exchangers] == [
@@ -626,12 +626,12 @@ def test_heat_exchanger_priced_on_area() -> None:
     cfg["economic"].update(hx_area_cost_usd_per_m2=300.0, hx_fixed_cost_usd=1.0e4)
     wf = Workflow(cfg)
     wf.run()
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    ka = surface._mean_node_detail(SizingBasis.AVERAGE)["evaporator"]["kA"]  # noqa: SLF001
+    ka = surface._mean_node_detail(SizingBasis.AVERAGE)["evaporator"]["kA"]
     assert ka > 0.0
     expected = installed_cost(PPI_HX * (300.0 * ka / u_w_per_m2k + 1.0e4))
-    economic = wf._economic  # noqa: SLF001
+    economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
     assert economic.state.CAPEX_surface_plant.get_fresh() == pytest.approx(
         _SURFACE_COST_PINS["hydro_ORC_electric.yml"][0] + expected,
@@ -687,7 +687,7 @@ def _costs_with_save_interval(save_interval: int | None) -> tuple[dict[str, list
         block["save_interval"] = save_interval
     wf = Workflow(cfg)
     wf.run()
-    components = wf._orchestrator.components  # noqa: SLF001
+    components = wf._orchestrator.components
     items = {name: c.cost_items(SizingBasis.AVERAGE, CostContext()) for name, c in components.items()}
     return items, wf.to_dict()["economic"]["state"]
 

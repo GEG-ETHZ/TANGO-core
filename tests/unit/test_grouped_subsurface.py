@@ -73,7 +73,7 @@ def _ungrouped(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _loop(wf: Workflow) -> NumericalGroupedSubsurface:
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, NumericalGroupedSubsurface)
     return loop
 
@@ -96,7 +96,7 @@ def test_outlet_pressure_solve_reproduces_the_inlet_pressure_driven_march() -> N
     """
     three = Workflow(_ungrouped(_load(_GROUPED)))
     three.run()
-    wells = {name: three._orchestrator.components[name].history for name in SEGMENT_NAMES}  # noqa: SLF001
+    wells = {name: three._orchestrator.components[name].history for name in SEGMENT_NAMES}
     injection, production = wells["injection_well"], wells["production_well"]
 
     loop = _loop(Workflow(_load(_GROUPED)))
@@ -148,7 +148,7 @@ def test_grouped_template_delivers_target_extraction_pressure() -> None:
     wf = Workflow(cfg)
     wf.run()
     loop = _loop(wf)
-    surface = wf._orchestrator.components["surface"].history  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"].history
     target = cfg["sim_config"]["target_extraction_pressure"]
     assert loop.history.P_outlet == pytest.approx([target, target], rel=1e-9)
     assert surface.P_outlet == pytest.approx(loop.history.P_inlet, abs=1_000.0)
@@ -163,7 +163,7 @@ def test_linked_lengths_are_derived_from_the_injection_well() -> None:
     loop = _loop(wf)
     assert loop.production_well.well_length == 5000.0
     assert loop.horizontal_well.wellhead_depth == 5000.0
-    assert wf._layout.well_spacing == 2000.0  # noqa: SLF001
+    assert wf._layout.well_spacing == 2000.0
 
 
 def test_disagreeing_linked_length_is_rejected() -> None:

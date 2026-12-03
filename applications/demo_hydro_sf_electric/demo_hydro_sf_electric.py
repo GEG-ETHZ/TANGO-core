@@ -57,8 +57,8 @@ _REPO_ROOT = Path(__file__).parents[2]
 if str(_REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT / "src"))
 
-from tango_core.core.constants import YEAR_TO_HOUR, YEAR_TO_SECOND  # noqa: E402
-from tango_core.workflows.workflow import Workflow  # noqa: E402
+from tango_core.core.constants import YEAR_TO_HOUR, YEAR_TO_SECOND
+from tango_core.workflows.workflow import Workflow
 
 # hydro_sf_electric.yml lives in templates/ (configs only, shared
 # with tests/regtest/test_lcoe_regression.py's own dedicated coverage, run

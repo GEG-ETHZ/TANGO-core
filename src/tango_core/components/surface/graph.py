@@ -583,7 +583,7 @@ class GraphSurface(SurfaceComponent):
             NegativeNetPowerError: with the net electric output.
             NegativeNetThermalError: with the net thermal output.
         """
-        net_power_W = self.state.net_power_W.get_fresh()  # noqa: N806
+        net_power_W = self.state.net_power_W.get_fresh()
         has_generator = any(type(node).__name__ == "Turbine" for node in self._net_electric_nodes)
         if has_generator and net_power_W < 0:
             raise NegativeNetPowerError(
@@ -591,7 +591,7 @@ class GraphSurface(SurfaceComponent):
                 "the surface plant is a net consumer, not producer, of electricity (turbine output no "
                 "longer covers its own surface pump parasitic load).",
             )
-        net_thermal_W = self.state.net_thermal_W.get_fresh()  # noqa: N806
+        net_thermal_W = self.state.net_thermal_W.get_fresh()
         if self._net_thermal_nodes and net_thermal_W < 0:
             raise NegativeNetThermalError(
                 f"surface plant net_thermal_W={net_thermal_W:.1f} W is negative at timestep {timestep} -- "
@@ -980,10 +980,10 @@ class GraphSurface(SurfaceComponent):
         ``PumpOrValve`` node, or twice (once per resolution) for one that
         has one -- see ``init()``.
         """
-        import tespy.components as tespy_components  # noqa: PLC0415
-        from tespy.components import Sink, Source  # noqa: PLC0415
-        from tespy.connections import Connection  # noqa: PLC0415
-        from tespy.networks import Network  # noqa: PLC0415
+        import tespy.components as tespy_components
+        from tespy.components import Sink, Source
+        from tespy.connections import Connection
+        from tespy.networks import Network
 
         # TESPy manages its own logger ("TESPyLogger") independent of the
         # standard logging config (see ``cli.py``'s

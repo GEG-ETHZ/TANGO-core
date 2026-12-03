@@ -366,7 +366,7 @@ def test_pump_or_valve_auto_resolves_to_valve_when_sufficient(
     wf.run()
 
     surface = _components(wf)["surface"]
-    assert type(surface._nodes["circulation_control"]).__name__ == "Valve"  # noqa: SLF001
+    assert type(surface._nodes["circulation_control"]).__name__ == "Valve"
 
 
 def test_pump_or_valve_auto_resolves_to_compressor_when_needed(
@@ -391,7 +391,7 @@ def test_pump_or_valve_auto_resolves_to_compressor_when_needed(
     wf.run()
 
     surface = _components(wf)["surface"]
-    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"  # noqa: SLF001
+    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"
     # net_power_W = sum(-P.val) over net_electric nodes (see module docstring's sign
     # convention), so a real pump genuinely consuming power gives a NEGATIVE net_power_W --
     # that's the correct, expected state here (a pure-consumer plant, no generator).
@@ -413,10 +413,10 @@ def test_pump_or_valve_retries_with_pump_when_valve_leg_does_not_converge(
     """
     ags_direct_heat_config["sim_config"]["mass_rate"] = 30.0  # needs a real pump -- see YAML comment
     ags_direct_heat_config["sim_config"]["num_tsteps"] = N_TSTEPS_FAST
-    original = GraphSurface._solve_active_bundle  # noqa: SLF001
+    original = GraphSurface._solve_active_bundle
 
     def valve_leg_does_not_converge(self: GraphSurface, *args: Any, **kwargs: Any) -> Any:
-        if self._network is self._valve_bundle.network:  # noqa: SLF001
+        if self._network is self._valve_bundle.network:
             raise TESPyConvergenceError("valve leg did not converge (forced by test)")
         return original(self, *args, **kwargs)
 
@@ -425,7 +425,7 @@ def test_pump_or_valve_retries_with_pump_when_valve_leg_does_not_converge(
     wf.run()
 
     surface = _components(wf)["surface"]
-    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"  # noqa: SLF001
+    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"
 
 
 # ---------------------------------------------------------------------------
@@ -922,7 +922,7 @@ def test_injection_loop_closes_within_tolerance_every_year() -> None:
     config["sim_config"]["num_tsteps"] = 5
     wf = Workflow(config)
     wf.run()
-    components = wf._orchestrator.components  # noqa: SLF001
+    components = wf._orchestrator.components
     injection = components["injection_well"].history
     surface = components["surface"].history
     for year, (h_inlet, h_cells, h_surface) in enumerate(
@@ -954,7 +954,7 @@ def test_well_heat_flows_from_hot_to_cold_in_every_cell(filename: str) -> None:
     config["sim_config"]["num_tsteps"] = 2
     wf = Workflow(config)
     wf.run()
-    wells = {n: c for n, c in wf._orchestrator.components.items() if isinstance(c, NumericalWell)}  # noqa: SLF001
+    wells = {n: c for n, c in wf._orchestrator.components.items() if isinstance(c, NumericalWell)}
     assert wells
     for name, well in wells.items():
         rock = np.asarray(well.T_r)
@@ -1063,11 +1063,11 @@ def test_pump_or_valve_does_not_retry_on_an_unrelated_invalid_state(
 ) -> None:
     """An InvalidPowerStateError not about the circulation valve propagates without a pump retry."""
     ags_direct_heat_config["sim_config"]["num_tsteps"] = N_TSTEPS_FAST
-    original = GraphSurface._solve_active_bundle  # noqa: SLF001
+    original = GraphSurface._solve_active_bundle
     legs: list[str] = []
 
     def valve_leg_hits_another_pump(self: GraphSurface, *args: Any, **kwargs: Any) -> Any:
-        if self._network is self._valve_bundle.network:  # noqa: SLF001
+        if self._network is self._valve_bundle.network:
             legs.append("valve")
             raise InvalidPowerStateError("some_other_pump reports P=-1.0 W (forced by test)")
         legs.append("compressor")

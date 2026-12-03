@@ -353,6 +353,7 @@ select = [
     "PERF", # Perflint
     # "PL", # Pylint
     "Q", # flake8-quotes
+    "RUF100", # unused-noqa: a suppression comment that suppresses nothing
     "S102", # exec(): CONTRIBUTING.md rule-no-eval
     "S307", # eval(): CONTRIBUTING.md rule-no-eval
     "SIM", # flake8-simplify

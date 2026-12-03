@@ -111,7 +111,7 @@ class WellComponent(FlowComponent):
             ),
         ]
 
-    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """Report no equipment beyond the drilling, which ``drilling_quantities`` reports.
 
         A well that carries equipment, such as a downhole pump, overrides this.

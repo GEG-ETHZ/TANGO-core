@@ -83,7 +83,7 @@ def test_every_template_is_covered() -> None:
 
 
 def _components(wf: Workflow) -> dict[str, Any]:
-    return wf._orchestrator.components  # noqa: SLF001
+    return wf._orchestrator.components
 
 
 def _injection_well(comps: dict[str, Any]) -> Any:
@@ -151,8 +151,8 @@ def test_template_full_run(
         f"is constant past t=0, so simulated time may not be advancing: {steady_state}"
     )
 
-    assert wf._economic is not None, f"{filename}: expected an economic: block"  # noqa: SLF001
-    lcoe = wf._economic.state.LCOE.get_fresh()  # noqa: SLF001
+    assert wf._economic is not None, f"{filename}: expected an economic: block"
+    lcoe = wf._economic.state.LCOE.get_fresh()
     # rel=1e-6 was set from reruns on one machine (macOS arm64, which agree to
     # ~2e-11) and hasn't been checked on another platform (e.g. Euler's x86
     # Linux). If a golden fails there by a tiny relative amount, loosen this

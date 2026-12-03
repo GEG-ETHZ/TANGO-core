@@ -269,7 +269,7 @@ def test_economic_net_power_is_time_weighted() -> None:
     well = LumpedProductionWellWithPump.model_construct(component_idx=3, sizing=pump_sizing)
     [pump] = well.cost_items(SizingBasis.AVERAGE, CostContext())
     assert pump.parasitic_power_W == pytest.approx((4.0 * 20.0 + 1.0 * 50.0) / 100.0)
-    power_w, thermal_w = economic._read_net_power(surface, pump.parasitic_power_W)  # noqa: SLF001
+    power_w, thermal_w = economic._read_net_power(surface, pump.parasitic_power_W)
     assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - (4.0 * 20.0 + 1.0 * 50.0) / 100.0)
     assert thermal_w == pytest.approx(2.0 * 99.0 / 100.0)
 
@@ -329,7 +329,7 @@ def test_uneven_steps_advance_the_wells_by_their_own_lengths() -> None:
     """A numerical well's dimensionless time follows the real elapsed time, step by step."""
     times = [0.5 * YEAR_TO_SECOND, 2.0 * YEAR_TO_SECOND]
     wf = _run(_with_time_stepping(_load(_AGS), {"scheme": "times", "times": times}))
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     well = loop.injection_well  # type: ignore[attr-defined]
     assert isinstance(well, NumericalWell)
     assert well.history.t_d == pytest.approx([well.t_scaling_factor * t for t in times])
@@ -340,10 +340,10 @@ def test_project_lifetime_comes_from_end() -> None:
     """The economics discount over the time where the grid ends, not over a step count."""
     times = [0.5 * YEAR_TO_SECOND, 2.0 * YEAR_TO_SECOND]
     wf = _run(_with_time_stepping(_load(_AGS), {"scheme": "times", "times": times}))
-    economic = wf._economic  # noqa: SLF001
+    economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
     s = economic.state
-    lcoe_over_two_years = economic._compute_lcoe(  # noqa: SLF001
+    lcoe_over_two_years = economic._compute_lcoe(
         s.CAPEX_total.get_fresh(),
         s.OPEX.get_fresh(),
         s.net_power_W.get_fresh(),
@@ -444,7 +444,7 @@ bound; the measured gaps are about 0.6%, so the test holds them to 1%."""
 
 
 def _lcoe_and_net_power(wf: Workflow) -> tuple[float, float]:
-    economic = wf._economic  # noqa: SLF001
+    economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
     return economic.state.LCOE.get_fresh(), economic.state.net_power_W.get_fresh()
 
@@ -465,7 +465,7 @@ def test_two_subsystems_on_the_same_grid_match_one_subsystem_exactly(all_one_yea
 def test_wells_on_six_month_steps_stay_close_to_the_one_year_run(all_one_year: Workflow) -> None:
     """Run C: wells on 6-month steps, surface plant on 1-year steps, each with its own history."""
     mixed = _run(_wells_and_surface(_fixed(0.5, 50), _fixed(1.0, 25)))
-    components = mixed._orchestrator.components  # noqa: SLF001
+    components = mixed._orchestrator.components
     assert len(components["production_well"].time_history.t_end) == 50
     assert len(components["surface"].time_history.t_end) == 25
     for value, reference in zip(_lcoe_and_net_power(mixed), _lcoe_and_net_power(all_one_year), strict=True):
@@ -503,7 +503,7 @@ def test_sub_steps_are_sized_once_each_however_often_the_loop_solves_them(
 
     monkeypatch.setattr(GraphSurface, "solve", counting_solve)
     wf = _run(_wells_and_surface(_fixed(1.0, 25), _fixed(0.5, 50)))
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     assert solves > 50
     net_power = surface.sizing.quantities["net_power_W"]

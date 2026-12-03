@@ -326,7 +326,7 @@ def set_well_length(well_cfg: dict[str, Any], well_length: float, side_effect: W
     cell_length: float | None = well_cfg.get("cell_length")
     if num_cells is not None or cell_length is not None:
         if cell_length is None:
-            assert num_cells is not None  # noqa: S101 -- narrows for mypy; guaranteed by the branch condition
+            assert num_cells is not None  # narrows for mypy; guaranteed by the branch condition
             cell_length = old_length / num_cells
         elif num_cells is None:
             num_cells = _cells_for_target(old_length, cell_length)
@@ -769,7 +769,7 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
     ``_build_components`` (see that field's docstring in ``core/specs.py``
     for the duplicated-value bug this replaced)."""
 
-    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """Report the downhole pump's electricity draw, averaged over every one of this well's steps.
 
         Args:

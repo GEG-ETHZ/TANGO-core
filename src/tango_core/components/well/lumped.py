@@ -151,7 +151,7 @@ class WellboreHistory:
     """Per-timestep fluid dynamic viscosity used for the wellbore losses (Pa s)."""
     velocity: list[float] = field(default_factory=list)
     """Per-timestep mean flow velocity in the well (m/s)."""
-    Re: list[float] = field(default_factory=list)  # noqa: N815
+    Re: list[float] = field(default_factory=list)
     """Per-timestep Reynolds number (dimensionless)."""
     friction_factor: list[float] = field(default_factory=list)
     """Per-timestep Darcy friction factor (dimensionless)."""
@@ -403,7 +403,7 @@ class LumpedProductionWellWithPump(WellComponent):
     history: ProductionWellWithPumpHistory = Field(default_factory=ProductionWellWithPumpHistory)
     """Per-timestep record of the well state."""
 
-    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """Report the downhole pump's electricity draw, averaged over every one of this well's steps.
 
         Args:

@@ -103,20 +103,20 @@ class EconomicState(StateMethods):
     once, via ``finalize()``, never through ``record()``.
     """
 
-    CAPEX_well: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_well: LockedState[float] = field(default_factory=_ls)
     """Capital cost of the wells ($): the drilling, each asset group priced once and divided by the
     drilling success probability (only production is charged for ``BROWN_FIELD``), plus the
     ``DRILLING`` cost items, such as a downhole pump (whose capital cost is not modeled)."""
-    CAPEX_permitting: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_permitting: LockedState[float] = field(default_factory=_ls)
     """Capital cost of permitting ($)."""
-    CAPEX_exploration: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_exploration: LockedState[float] = field(default_factory=_ls)
     """Capital cost of exploration ($)."""
-    CAPEX_surface_pipes: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_surface_pipes: LockedState[float] = field(default_factory=_ls)
     """Capital cost of the ``SURFACE_PIPE`` cost items ($): for ``GraphSurface``, one run of length
     ``well_spacing`` between the wellheads."""
-    CAPEX_surface_plant: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_surface_plant: LockedState[float] = field(default_factory=_ls)
     """Capital cost of the ``SURFACE_PLANT`` cost items ($): the surface plant's installed equipment."""
-    CAPEX_total: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_total: LockedState[float] = field(default_factory=_ls)
     """Sum of all CAPEX categories above ($)."""
     net_power_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
     """Run-averaged net electric power after parasitic loads (W)."""
@@ -126,7 +126,7 @@ class EconomicState(StateMethods):
     """Levelized cost of the main product, electricity or heat ($/kWh); NaN when undefined."""
     specific_investment_cost: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """CAPEX_total per unit of main-product power ($/kW) -- see ``_compute_specific_investment_cost``."""
-    OPEX: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))  # noqa: N815
+    OPEX: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """Net annual O&M cost ($/yr): the O&M fraction of the CAPEX that takes it, plus the fixed O&M of
     the items that carry their own, less the by-product credit -- see ``_compute_opex``."""
 

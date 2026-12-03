@@ -185,7 +185,7 @@ class _NegativeMeanThermalPowerEvaluate:
     """Picklable ``ObjectiveSpec.evaluate``: ``-`` the surface's time-weighted mean net thermal output (W)."""
 
     def __call__(self, wf: Workflow) -> float:
-        surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+        surface = wf._orchestrator.components["surface"]
         if not isinstance(surface, SurfaceComponent):
             raise TypeError(f"component 'surface' is a {type(surface).__name__}, not a SurfaceComponent.")
         return -surface.net_output(SizingBasis.AVERAGE).thermal_W
@@ -200,7 +200,7 @@ class _NegativeProductionTemperatureEvaluate:
     """
 
     def __call__(self, wf: Workflow) -> float:
-        t_outlet_k: list[float] = wf._orchestrator.components["production_well_upper"].history.T_outlet  # noqa: SLF001
+        t_outlet_k: list[float] = wf._orchestrator.components["production_well_upper"].history.T_outlet
         return -(t_outlet_k[-1] - 273.15)
 
 

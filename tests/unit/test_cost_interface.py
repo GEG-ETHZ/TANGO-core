@@ -48,7 +48,7 @@ class _SurfaceWithoutNetOutput(SurfaceComponent):
     def init(self) -> None:
         """Nothing to set up."""
 
-    def solve(self, inlet: Stream, step: TimeStep) -> Stream:  # noqa: ARG002
+    def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """Pass the stream through."""
         return inlet
 
@@ -65,7 +65,7 @@ class _FlowWithoutCostItems(FlowComponent):
     def init(self) -> None:
         """Nothing to set up."""
 
-    def solve(self, inlet: Stream, step: TimeStep) -> Stream:  # noqa: ARG002
+    def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """Pass the stream through."""
         return inlet
 
@@ -152,7 +152,7 @@ def _loop_friction(components: dict[str, FlowComponent], sizing: StartupPumpSizi
         },
     )
     assert isinstance(economic, DoubletEconomicComponent)
-    return economic._loop_friction_loss(components)  # noqa: SLF001
+    return economic._loop_friction_loss(components)
 
 
 def _thermosiphon(production_pump_target_pa: float) -> dict[str, FlowComponent]:
@@ -347,11 +347,11 @@ class _ModulePlant(SurfaceComponent):
     def init(self) -> None:
         """Nothing to set up."""
 
-    def solve(self, inlet: Stream, step: TimeStep) -> Stream:  # noqa: ARG002
+    def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """Pass the stream through."""
         return inlet
 
-    def net_output(self, basis: SizingBasis) -> NetOutput:  # noqa: ARG002
+    def net_output(self, basis: SizingBasis) -> NetOutput:
         """A fixed net output."""
         return NetOutput(electric_W=_MODULE_NET_POWER_W, thermal_W=0.0)
 
@@ -363,7 +363,7 @@ class _ModulePlant(SurfaceComponent):
         """No friction."""
         return 0.0
 
-    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:  # noqa: ARG002
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """One module, with its own O&M unless ``om_basis`` says otherwise."""
         fixed = self.om_basis is OmBasis.FIXED
         return [
