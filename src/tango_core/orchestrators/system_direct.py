@@ -122,7 +122,7 @@ class SystemDirect(Orchestrator):
 
     @property
     def components(self) -> dict[str, FlowComponent]:
-        """Return the named component dict."""
+        """The named flow components, keyed by YAML name."""
         return self._components
 
     def _next_inlet(self, component: FlowComponent) -> Stream:
