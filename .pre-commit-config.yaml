@@ -113,6 +113,13 @@ repos:
         types: [python]
         pass_filenames: false
         stages: [pre-push]
+      - id: ty
+        name: ty
+        entry: uv run ty check src/
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]
 
   # Tests (run ONLY on push)
   - repo: local

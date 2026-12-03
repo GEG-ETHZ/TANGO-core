@@ -509,7 +509,7 @@ def _build_economic_component(economic_cfg: dict[str, Any] | None) -> EconomicCo
     own = {k: v for k, v in economic_cfg.items() if k != "type"}
     own.setdefault("component_idx", -1)
     try:
-        return cls.from_dict(own)  # type: ignore[return-value]
+        return cls.from_dict(own)  # type: ignore[return-value]  # ty: ignore[invalid-explicit-return]
     except Exception as exc:
         raise ConfigError(f"Failed to build economic component: {exc}") from exc
 
