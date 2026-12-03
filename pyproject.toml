@@ -67,6 +67,7 @@ dev = [
     "dvc-webdav>=3.0.1", # DVC remote over WebDAV
     "sphinx>=7.4,<8.0", # for generating documentation from inline doc strings
     "snakeviz>=2.2,<3.0", # cProfile visualisation (tools/run_tango_profile.py --profile)
+    "ty>=1.0.0,<2", # type checker and language server, run alongside mypy (`just typecheck-ty`)
 ]
 # RAFT (GEG-ETHZ/RAFT): FEM wellbore + rock heat simulator behind the
 # `grouped_subsurface` component's `raft` variant, installed with
@@ -349,6 +350,8 @@ select = [
     "PERF", # Perflint
     # "PL", # Pylint
     "Q", # flake8-quotes
+    "S102", # exec(): CONTRIBUTING.md rule-no-eval
+    "S307", # eval(): CONTRIBUTING.md rule-no-eval
     "SIM", # flake8-simplify
     # "TID", # flake8-tidy-imports (absolute imports)
     "UP", # pyupgrade
@@ -361,10 +364,8 @@ ignore = [
     "E501",   # line too long (129 instances)
     "D100",   # missing docstring in public module (60 instances)
     "N802",   # function name should be lowercase (57 instances)
-    "F405",   # may be undefined from star import (38 instances)
     "ARG002", # unused method argument (24 instances)
     "N816",   # mixed-case variable in global scope (18 instances)
-    "F403",   # star import used (18 instances)
     "ARG005", # unused lambda argument (10 instances)
     "A002",   # argument shadows builtin (10 instances)
     "N999",   # invalid module name (9 instances)
@@ -446,3 +447,31 @@ warn_return_any = false  # untyped third-party deps (CoolProp, numpy/pandas in s
 [[tool.mypy.overrides]]
 module = ["tango_core.pymoo_api", "tango_core.surrogate_api"]
 disallow_subclassing_any = false
+
+# ty runs alongside mypy (`just typecheck-ty`): https://docs.astral.sh/ty/reference/configuration/
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.analysis]
+# Third-party packages that ship no type information. mypy never analyzes an
+# untyped installed package and treats it as `Any`; ty reads its source and
+# infers types from it, which reports attributes these packages set at runtime
+# (tespy's `Connection.T`, `.p`) as missing. Treat them as `Any`, as mypy does.
+replace-imports-with-any = [
+    "pymoo.**",
+    "CoolProp.**",
+    "tespy.**",
+    "joblib.**",
+    "scipy.spatial.**",
+    "scipy.stats.**",
+    "sklearn.**",
+    "plotly.**",
+    "geg_raft.**",
+]
+
+[tool.ty.rules]
+# Like mypy's warn_unused_ignores (on under strict): a `ty: ignore` that no
+# longer suppresses anything is an error. ty reads the codes in a mypy
+# `# type: ignore[code]` as ty rule names, so a line mypy suppresses carries
+# both comments: `# type: ignore[attr-defined]  # ty: ignore[missing-attribute]`.
+unused-ignore-comment = "error"
