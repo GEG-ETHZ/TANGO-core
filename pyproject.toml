@@ -302,6 +302,12 @@ style = { depends-on = ["fmt", "lint"] }
 # the `raft` group never fetches it.
 geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
 
+[tool.uv.workspace]
+# Packages that live in this repository besides tango_core, each in packages/<name>/ with its own
+# dependencies; they share uv.lock. A plain `uv sync` installs tango-core alone, so none of their
+# dependencies reach it; `uv sync --all-packages` installs them too.
+members = ["packages/*"]
+
 [tool.uv]
 # Common uv commands:
 #   uv sync                          -- install base dependencies (editable)

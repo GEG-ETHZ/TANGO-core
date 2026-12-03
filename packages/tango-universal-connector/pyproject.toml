@@ -15,23 +15,18 @@ dependencies = [
 tango-connector-serve-raft = "tango_connector.serve_raft:main"
 
 [dependency-groups]
-# RAFT itself, for the demo's server. GEG-ETHZ/RAFT is private: this needs GitHub read access.
+# RAFT itself, for the demo's server; its source, the release TANGO-core pins, is in the root pyproject.
 raft = ["geg-raft"]
+# Ruff and its configuration come from the repository root.
 dev = [
     "pytest>=8.0,<10.0",
-    "ruff>=0.6,<1.0",
-    "mypy>=1.11,<2.0",
+    "mypy>=2.1,<3",  # the mypy TANGO-core's lock already holds; a lower cap would downgrade it
     "types-pyyaml>=6.0.12.20250915,<7",  # TANGO's test helpers read YAML
 ]
 
 [tool.uv.sources]
-# The prototype branch of TANGO-core, next to this project; see README.md.
-tango-core = { path = "../tango-core-connector-prototype", editable = true }
-# The RAFT release TANGO-core pins.
-geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
-
-[tool.uv]
-default-groups = ["dev", "raft"]
+# TANGO-core from this repository: the connector is a member of its uv workspace.
+tango-core = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -59,17 +54,16 @@ python_version = "3.12"
 strict = true
 files = ["src", "tests", "demo"]
 # As pytest's pythonpath below: the tests import TANGO-core's test modules.
-mypy_path = "demo:tests:../tango-core-connector-prototype/tests:../tango-core-connector-prototype/tests/unit"
+mypy_path = "demo:tests:../../tests:../../tests/unit"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
-# TANGO-core's own external-model tests and stand-in loop, which the installed package does not
-# contain: the tests here run them unchanged against the HTTP path. Same checkout as
-# [tool.uv.sources] above.
+# TANGO-core's own external-model tests and stand-in loop, from this repository's tests/ (the
+# installed package does not contain them): the tests here run them unchanged against the HTTP path.
 pythonpath = [
     "demo",
     "tests",
-    "../tango-core-connector-prototype/tests",
-    "../tango-core-connector-prototype/tests/unit",
+    "../../tests",
+    "../../tests/unit",
 ]
