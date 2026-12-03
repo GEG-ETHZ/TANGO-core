@@ -1,14 +1,17 @@
-# TANGO connector prototype: an external model over HTTP
+# TANGO universal connector: an external model over HTTP
 
-A local prototype of the process boundary proposed in TANGO-core PR #165 (OpenSpec change
-`add-external-model-wrapper-base`, D1): a model in another process, reached through the same
-`ModelBackend` as a model in TANGO's own process. It is a proposal to look at, not a decision.
+An experimental package of TANGO-core, on the branch `exp/universal-connector-prototype`: the
+process boundary proposed in PR #165 (OpenSpec change `add-external-model-wrapper-base`, D1),
+a model in another process, reached through the same `ModelBackend` as a model in TANGO's own
+process. It is a proposal to look at, not a decision.
 
-It depends on the TANGO-core prototype branch `exp/universal-connector-prototype`, checked
-out next to this folder as `tango-core-connector-prototype` (see `[tool.uv.sources]` in
-`pyproject.toml`). That branch adds `ExternalModelWrapper`, `ModelBackend` and the loop
-messages, moves `RaftWrapper` onto them with unchanged results, and adds the prototype-only
-`raft.server_url` setting described below.
+It lives in `packages/tango-universal-connector/` as a member of TANGO-core's uv workspace,
+with its own dependencies (FastAPI, uvicorn, httpx), which a plain `uv sync` of TANGO-core does
+not install. It uses TANGO-core only through `tango_core.external`: `ExternalModelWrapper`,
+`ModelBackend` and the loop messages, onto which the same branch moves `RaftWrapper` with
+unchanged results, and the prototype-only `raft.server_url` setting described below.
+`docs/architecture/index.md` keeps HTTP code out of this repository, so where the connector
+goes on `main` is still open.
 
 ## What the prototype shows
 
@@ -35,7 +38,8 @@ TANGO's RAFT example (`templates/AGS_ORC_electric_raft.yml`), 3 simulated years 
 v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on the same
 machine: once with RAFT in TANGO's process, once with RAFT behind
 `tango-universal-connector-serve-raft`. The two configs differ in one line, `raft.server_url`.
-Measured with `make demo` on 2026-12-01:
+Measured on 2026-12-01, when the connector was still a separate project (with `make demo`, now
+`just demo-connector`):
 
 | Run | Production temperature per year (K) | RAFT trials per year | LCOE (USD/kWh) | Wall time (s) |
 |---|---|---|---|---|
@@ -47,6 +51,9 @@ Measured with `make demo` on 2026-12-01:
   `server_url` setting itself, which `results.yml` echoes.
 - The in-process run also matches the same run before step 5, which matched TANGO-core
   `main`: only the new `server_url` key differs.
+- Rerun on 2026-12-03 with `just demo-connector`, after the move into TANGO-core: the same
+  values, and 0 differences between the two runs. Its wall times (294 s in process, 288 s over
+  HTTP) are not comparable with the table, because other checks ran on the machine meanwhile.
 
 Where the time went, from the same two runs:
 
@@ -77,30 +84,33 @@ components:
       server_url: http://127.0.0.1:8765   # prototype only
 ```
 
+From the repository root:
+
 ```sh
 # Serve RAFT; the server reads its own copy of the template, with its mesh.
-uv run tango-universal-connector-serve-raft --template ../tango-core-connector-prototype/templates/raft/config_example_AGS_coupled_single.yaml
+uv run --package tango-universal-connector --group raft \
+    tango-universal-connector-serve-raft --template templates/raft/config_example_AGS_coupled_single.yaml
 
-# From TANGO-core's checkout, with this project's environment:
-../tango-connector-prototype/.venv/bin/tango_core run my_config.yml --save-dir results/
+# Run TANGO with the connector installed, so raft.server_url can reach the server.
+uv run --package tango-universal-connector tango_core run my_config.yml --save-dir results/
 ```
 
-`make demo` does both runs of the comparison above and writes `demo/out/summary.md` and
-`demo/out/timings.json`.
+`just demo-connector` does both runs of the comparison above and writes `demo/out/summary.md`
+and `demo/out/timings.json` in this folder.
 RAFT's own output files (VTKs, flow logs) stay on the server; `--save-dir` says so in a
 warning and saves the rest as usual.
 
-## What step 5 changed in TANGO-core
+## What the connector needs from TANGO-core
 
-On the prototype branch, not pushed:
+On the same branch, in `src/tango_core/`:
 
 - **`raft_messages.py`:** RAFT's step statistics and well profile of a trial as one message,
   `RaftTrialDiagnostics`. `RaftBackend.diagnostics()` returns it in process; over HTTP it
   arrives as JSON and `RaftWrapper` validates it into the same message, so both record the
   same values.
 - **`RaftWrapper.server_url`** (prototype only): with it set, the wrapper's backend is this
-  project's `HttpBackend`, imported only then. TANGO-core gains no HTTP code; without the
-  package installed, the setting is a `ConfigError` when the workflow is built.
+  package's `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
+  without this package installed, the setting is a `ConfigError` when the workflow is built.
 - **`results_export.keep_external_outputs`:** skips a RAFT that runs on a server, with a warning.
 - **`ExternalModelWrapper._record_trial`**, a fifth hook: the wrapper records a trial, RAFT's
   diagnostics included, before the trial counts as pending, so a failed read leaves nothing to
@@ -155,11 +165,17 @@ Every answer carries a `Server-Timing` header with the server's time for the req
 
 ## Running the checks
 
+From the repository root:
+
 ```sh
-make setup   # uv sync; RAFT comes from the private GEG-ETHZ/RAFT repository
-make check   # format check, lint, mypy strict, tests (RAFT runs as FakeRaftModel)
-make demo    # real RAFT, about 9 minutes: the two runs go one after the other
+uv sync --all-packages --group raft   # TANGO-core, this package and RAFT (from GEG-ETHZ/RAFT on GitHub)
+just typecheck-connector              # mypy strict on sources, tests and demo; ty on sources
+just test-connector                   # the tests; RAFT runs as FakeRaftModel
+just demo-connector                   # real RAFT, about 9 minutes: the two runs go one after the other
 ```
+
+`just check` runs TANGO-core's checks and then the first two; CI has a job for this package, and
+ruff covers it with the rest of the repository.
 
 ## Questions for review
 
