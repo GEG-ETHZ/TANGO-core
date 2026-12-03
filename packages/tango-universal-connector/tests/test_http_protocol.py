@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """What only a process boundary needs: the API's description, sessions, trial ids, and its errors.
 
 TANGO's own tests (``test_http_conformance``, ``test_http_lifecycle``) cover the loop's

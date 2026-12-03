@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """The command that serves RAFT: ``tango-connector-serve-raft``."""
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """RAFT's wrapper, unchanged, reaching RAFT on a server over real HTTP; RAFT is ``FakeRaftModel`` here.
 
 ``raft.server_url`` (prototype only) is the one change to a TANGO config. TANGO's

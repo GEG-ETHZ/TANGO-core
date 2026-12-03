@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """Compare two result sets of the same TANGO run, value by value; wall-time fields are skipped.
 
 ``tango_core run --save-dir`` writes ``<stem>.results.yml``, ``<stem>.smry.csv`` and

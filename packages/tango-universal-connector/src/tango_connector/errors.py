@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """Errors across the process boundary, in both directions.
 
 The server reports a TANGO error raised by its model as an ``ErrorKind``; the client

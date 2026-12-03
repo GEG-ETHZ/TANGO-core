@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """The reference server: any in-process ``ModelBackend`` of the subsurface loop, served over the REST API.
 
 The request and answer bodies are TANGO's loop messages inside the envelope of

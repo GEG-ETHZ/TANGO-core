@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """How long each call to the server takes, from TANGO's side, and how much of it the server spends.
 
 The server answers every request with the standard ``Server-Timing`` header, ``app;dur=<ms>``:

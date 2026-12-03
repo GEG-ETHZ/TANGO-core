@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """``HttpBackend``: TANGO's ``ModelBackend`` for a subsurface-loop model served over the REST API.
 
 A wrapper reaches the model through the same four operations as in its own process:

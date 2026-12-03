@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """The demo's breakdown of a run's time into TANGO's process, between the processes, and RAFT."""
 
 from __future__ import annotations

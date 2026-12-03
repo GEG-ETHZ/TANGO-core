@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """Prototype of TANGO's universal connector: an external model reached over a REST API.
 
 ``client.HttpBackend`` implements TANGO's ``ModelBackend`` over HTTP, so a

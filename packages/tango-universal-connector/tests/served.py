@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """A reference server around TANGO-core's stand-in loop, run inside the test process.
 
 FastAPI's test client sends each request straight to the app, so the HTTP path is

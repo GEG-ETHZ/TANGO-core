@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """The REST API's envelope: what wraps TANGO's loop messages on the wire.
 
 The loop's own messages (``LoopGeometry``, ``LoopSettings``, ``LoopTrialInputs``,

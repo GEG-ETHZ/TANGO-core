@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """The reference server's sessions: one in-process model each, and the rules a client must follow.
 
 The model behind each session is any in-process ``ModelBackend`` of the subsurface loop,

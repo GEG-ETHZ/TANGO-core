@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """``tango-connector-serve-raft``: serve RAFT, run in this process, over the REST API.
 
 Each session gets its own ``RaftBackend`` reading the given template, so RAFT runs here

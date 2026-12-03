@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """TANGO-core's wrapper lifecycle tests, with the stand-in wrapper reaching its model over HTTP.
 
 The test functions are TANGO-core's own (``tests/unit/test_model_wrapper_lifecycle.py``),

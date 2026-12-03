@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 .DEFAULT_GOAL := help
 .PHONY: help setup fmt lint typecheck test check demo
 

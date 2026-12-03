@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """How long each call takes, and how much of it the server spends: the Server-Timing header and its use."""
 
 from __future__ import annotations

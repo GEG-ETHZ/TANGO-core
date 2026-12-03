@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """Run TANGO's RAFT example with RAFT in TANGO's process and behind the connector's server, and compare.
 
 Both runs use ``tango_core run --save-dir`` on TANGO's own example

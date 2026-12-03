@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """TANGO-core's backend conformance tests, run against the stand-in loop behind the REST API.
 
 The test functions are TANGO-core's own (``tests/unit/test_model_backend_conformance.py``),

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """Serve an app on a real socket, in a thread of the test process, for tests that need real HTTP.
 
 A model behind it runs in the same process, so a test can still steer it, as with

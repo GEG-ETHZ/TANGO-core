@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """Fixtures shared by the HTTP tests.
 
 TANGO-core's ``tests`` and ``tests/unit`` folders are on the path (``pythonpath`` in

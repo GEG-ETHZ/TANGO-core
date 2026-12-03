@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
 """Where a demo run's time goes: TANGO's process, between the processes, and RAFT.
 
 Over HTTP, the client's timings (``tango_connector.timing``) split each call into the
