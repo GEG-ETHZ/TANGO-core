@@ -471,6 +471,9 @@ replace-imports-with-any = [
     "sklearn.**",
     "plotly.**",
     "geg_raft.**",
+    # Prototype only (raft.server_url): a separate package, usually not installed. mypy
+    # ignores it through ignore_missing_imports; here it resolves to `Any` when absent.
+    "tango_connector.**",
 ]
 
 [tool.ty.rules]
