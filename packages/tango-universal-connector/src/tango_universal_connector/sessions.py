@@ -23,14 +23,20 @@ from pydantic import BaseModel
 from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
 from tango_core.external.model_wrapper import ModelBackend
 
-from tango_connector.wire import TIME_REL_TOL, SessionCreated, SessionStatus, TrialRequest, TrialResponse
+from tango_universal_connector.wire import (
+    TIME_REL_TOL,
+    SessionCreated,
+    SessionStatus,
+    TrialRequest,
+    TrialResponse,
+)
 
 LoopBackend = ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]
 """An in-process model of the subsurface loop."""
 ModelFactory = Callable[[], LoopBackend]
 """Builds the model for one new session."""
 
-RUN_DIR_PREFIX = "tango_connector_session_"
+RUN_DIR_PREFIX = "tango_universal_connector_session_"
 """Prefix of each session's temporary run directory."""
 
 

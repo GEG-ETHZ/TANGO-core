@@ -16,8 +16,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from stand_in_loop import StandInBackend
 
-from tango_connector.client import HttpBackend
-from tango_connector.server import create_app
+from tango_universal_connector.client import HttpBackend
+from tango_universal_connector.server import create_app
 
 STAND_IN_NAME = "stand-in loop"
 """The name the reference server reports for the stand-in loop."""

@@ -8,7 +8,7 @@ from sending the request to having the whole answer. The difference is the time 
 two processes: the network, HTTP, and the JSON on both sides outside the server's timer.
 
 ``TimingLog`` keeps one backend's totals by route. When the backend is released, it logs them
-and, if ``TANGO_CONNECTOR_TIMINGS`` names a file, appends them to it as one JSON line, so a
+and, if ``TANGO_UNIVERSAL_CONNECTOR_TIMINGS`` names a file, appends them to it as one JSON line, so a
 TANGO run in another process can hand its timings over.
 """
 
@@ -26,7 +26,7 @@ SERVER_TIMING_HEADER = "Server-Timing"
 """The standard header that carries the server's own time."""
 SERVER_METRIC = "app"
 """The metric in that header for the time the server spent on the request."""
-TIMINGS_FILE_ENV = "TANGO_CONNECTOR_TIMINGS"
+TIMINGS_FILE_ENV = "TANGO_UNIVERSAL_CONNECTOR_TIMINGS"
 """Environment variable naming a file each released backend appends its timings to."""
 MILLISECONDS_PER_SECOND = 1000.0
 
@@ -100,7 +100,7 @@ class TimingLog:
         self._by_route = {**self._by_route, route: previous.plus(round_trip_seconds, server_seconds)}
 
     def report(self) -> None:
-        """Log the totals, and append them to the file ``TANGO_CONNECTOR_TIMINGS`` names, if any."""
+        """Log the totals, and append them to the file ``TANGO_UNIVERSAL_CONNECTOR_TIMINGS`` names, if any."""
         calls = sum(timings.calls for timings in self._by_route.values())
         round_trip = sum(timings.round_trip_seconds for timings in self._by_route.values())
         server = sum(timings.server_seconds for timings in self._by_route.values())

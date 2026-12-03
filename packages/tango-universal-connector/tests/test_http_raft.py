@@ -26,8 +26,8 @@ from tango_core.results_export import keep_external_outputs
 from tango_core.workflows.workflow import Workflow
 from test_model_wrapper_lifecycle import RaftWrapperDriver
 
-from tango_connector.client import connect
-from tango_connector.errors import ExternalProtocolError
+from tango_universal_connector.client import connect
+from tango_universal_connector.errors import ExternalProtocolError
 
 WALL_TIME_FIELDS = {"solve_seconds"}
 """History fields that measure wall time, which differs between any two runs."""

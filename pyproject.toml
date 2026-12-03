@@ -442,7 +442,7 @@ module = [
     "sklearn.*",
     "plotly.*",
     "geg_raft.*",  # optional `raft` group; absent in a plain `uv sync`
-    "tango_connector.*",  # prototype only (raft.server_url); a separate package
+    "tango_universal_connector.*",  # packages/tango-universal-connector (raft.server_url); not in a plain uv sync
 ]
 ignore_missing_imports = true
 
@@ -477,9 +477,9 @@ replace-imports-with-any = [
     "sklearn.**",
     "plotly.**",
     "geg_raft.**",
-    # Prototype only (raft.server_url): a separate package, usually not installed. mypy
-    # ignores it through ignore_missing_imports; here it resolves to `Any` when absent.
-    "tango_connector.**",
+    # The connector (packages/tango-universal-connector, for raft.server_url), which a plain
+    # `uv sync` leaves out; mypy ignores it through ignore_missing_imports.
+    "tango_universal_connector.**",
 ]
 
 [tool.ty.rules]

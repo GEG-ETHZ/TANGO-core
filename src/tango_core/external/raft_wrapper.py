@@ -85,7 +85,7 @@ coefficient for each element. The backend reports the statistics and the
 profile as one ``RaftTrialDiagnostics`` message (``raft_messages``).
 
 Prototype only: with ``server_url`` set, the wrapper reaches RAFT on a
-server of the TANGO connector prototype (package ``tango-connector``)
+server of the TANGO universal connector (package ``tango-universal-connector``)
 instead of in this process. Its checks, conversions and records stay here.
 """
 
@@ -176,16 +176,16 @@ def _raft_model_class() -> Any:
 
 
 def _connector_backend(server_url: str) -> RaftModelBackend:
-    """Return the TANGO connector prototype's backend to the RAFT server at ``server_url``.
+    """Return the TANGO universal connector's backend to the RAFT server at ``server_url``.
 
     Raises:
-        ConfigError: The connector prototype is not installed.
+        ConfigError: The connector package is not installed.
     """
     try:
-        from tango_connector.client import connect  # noqa: PLC0415 -- prototype only, outside TANGO-core
+        from tango_universal_connector.client import connect  # noqa: PLC0415 -- optional package
     except ImportError as exc:
         raise ConfigError(
-            f"raft.server_url {server_url!r} needs the tango-connector prototype package, which is not "
+            f"raft.server_url {server_url!r} needs the tango-universal-connector package, which is not "
             f"installed here ({exc}).",
         ) from exc
     backend: RaftModelBackend = connect(server_url)
@@ -586,7 +586,7 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
     verbosity: Literal["quiet", "lite", "full"] = Field(default="quiet", frozen=True)
     """RAFT's own console output."""
     server_url: str | None = Field(default=None, frozen=True)
-    """Prototype only: reach RAFT on a server of the TANGO connector prototype at this URL, instead
+    """Prototype only: reach RAFT on a server of the TANGO universal connector at this URL, instead
     of in this process. The server runs RAFT from its own copy of ``template`` and keeps RAFT's
     output files; ``verbosity`` is then the server's."""
     state: RaftWrapperState = Field(default_factory=RaftWrapperState)

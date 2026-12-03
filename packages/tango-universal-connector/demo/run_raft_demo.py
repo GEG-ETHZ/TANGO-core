@@ -36,7 +36,7 @@ import yaml
 from compare_results import result_differences
 from time_breakdown import TimeBreakdown, breakdown_in_process, breakdown_over_http, markdown
 
-from tango_connector.timing import TIMINGS_FILE_ENV
+from tango_universal_connector.timing import TIMINGS_FILE_ENV
 
 DESCRIPTION = "Run TANGO's RAFT example with RAFT in process and over HTTP, and compare the results."
 """The command's description."""
@@ -47,7 +47,7 @@ EXAMPLE_CONFIG = TANGO_ROOT / "templates" / "AGS_ORC_electric_raft.yml"
 RAFT_TEMPLATE = TANGO_ROOT / "templates" / "raft" / "config_example_AGS_coupled_single.yaml"
 """The RAFT template that example uses; the server reads its own copy of it."""
 VENV_BIN = Path(sys.executable).parent
-"""Where this environment's commands are: ``tango_core`` and ``tango-connector-serve-raft``."""
+"""Where this environment's commands are: ``tango_core`` and ``tango-universal-connector-serve-raft``."""
 CONFIG_DIFFERENCE = frozenset({"server_url"})
 """The one config setting the two runs differ in; results.yml echoes it, so the comparison leaves it out."""
 STEM = "raft_example"
@@ -185,7 +185,7 @@ def serving_raft(port: int, log_path: Path) -> Iterator[str]:
     if port_in_use(port):
         raise RuntimeError(f"Port {port} is already in use; stop what listens there, or pass another --port.")
     command = [
-        str(VENV_BIN / "tango-connector-serve-raft"),
+        str(VENV_BIN / "tango-universal-connector-serve-raft"),
         "--template",
         str(RAFT_TEMPLATE),
         "--port",

@@ -34,7 +34,7 @@ tests and four of the HTTP tests here, so those tests do exercise the wire.
 TANGO's RAFT example (`templates/AGS_ORC_electric_raft.yml`), 3 simulated years with RAFT
 v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on the same
 machine: once with RAFT in TANGO's process, once with RAFT behind
-`tango-connector-serve-raft`. The two configs differ in one line, `raft.server_url`.
+`tango-universal-connector-serve-raft`. The two configs differ in one line, `raft.server_url`.
 Measured with `make demo` on 2026-12-01:
 
 | Run | Production temperature per year (K) | RAFT trials per year | LCOE (USD/kWh) | Wall time (s) |
@@ -79,7 +79,7 @@ components:
 
 ```sh
 # Serve RAFT; the server reads its own copy of the template, with its mesh.
-uv run tango-connector-serve-raft --template ../tango-core-connector-prototype/templates/raft/config_example_AGS_coupled_single.yaml
+uv run tango-universal-connector-serve-raft --template ../tango-core-connector-prototype/templates/raft/config_example_AGS_coupled_single.yaml
 
 # From TANGO-core's checkout, with this project's environment:
 ../tango-connector-prototype/.venv/bin/tango_core run my_config.yml --save-dir results/
@@ -110,13 +110,13 @@ On the prototype branch, not pushed:
 
 | File | What it holds |
 |---|---|
-| `src/tango_connector/wire.py` | The envelope: contract and version, session, trial id, status, error body |
-| `src/tango_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)` |
-| `src/tango_connector/sessions.py` | The server's sessions and the lifecycle rules it enforces; no HTTP |
-| `src/tango_connector/server.py` | `create_app(model_factory, model_name)`: serves any in-process `ModelBackend` of the loop |
-| `src/tango_connector/serve_raft.py` | `tango-connector-serve-raft`: serves RAFT |
-| `src/tango_connector/errors.py` | Errors across the boundary, in both directions |
-| `src/tango_connector/timing.py` | The `Server-Timing` header, and each backend's call timings by route |
+| `src/tango_universal_connector/wire.py` | The envelope: contract and version, session, trial id, status, error body |
+| `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)` |
+| `src/tango_universal_connector/sessions.py` | The server's sessions and the lifecycle rules it enforces; no HTTP |
+| `src/tango_universal_connector/server.py` | `create_app(model_factory, model_name)`: serves any in-process `ModelBackend` of the loop |
+| `src/tango_universal_connector/serve_raft.py` | `tango-universal-connector-serve-raft`: serves RAFT |
+| `src/tango_universal_connector/errors.py` | Errors across the boundary, in both directions |
+| `src/tango_universal_connector/timing.py` | The `Server-Timing` header, and each backend's call timings by route |
 | `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
 | `demo/compare_results.py` | Compares two result sets value by value, wall time skipped |
 | `demo/time_breakdown.py` | Splits each run's time into TANGO, between the processes, and RAFT |

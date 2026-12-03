@@ -1,7 +1,7 @@
 [project]
-name = "tango-connector-prototype"
+name = "tango-universal-connector"
 version = "0.1.0"
-description = "Prototype of TANGO's universal connector: an external model reached over a REST API through TANGO's ModelBackend."
+description = "TANGO's universal connector (experimental): an external model reached over a REST API through TANGO's ModelBackend."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-tango-connector-serve-raft = "tango_connector.serve_raft:main"
+tango-universal-connector-serve-raft = "tango_universal_connector.serve_raft:main"
 
 [dependency-groups]
 # RAFT itself, for the demo's server; its source, the release TANGO-core pins, is in the root pyproject.
@@ -33,7 +33,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/tango_connector"]
+packages = ["src/tango_universal_connector"]
 
 [tool.ruff]
 target-version = "py311"
@@ -47,7 +47,7 @@ ignore = ["D401", "N803", "N806", "COM812"]
 convention = "google"
 
 [tool.ruff.lint.isort]
-known-first-party = ["tango_connector"]
+known-first-party = ["tango_universal_connector"]
 
 [tool.mypy]
 python_version = "3.12"

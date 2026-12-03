@@ -22,7 +22,7 @@ from live_server import serving
 from served import ServedStandIn, serve_stand_in
 from tango_core.external.raft_wrapper import RaftBackend
 
-from tango_connector.server import create_app
+from tango_universal_connector.server import create_app
 
 
 def tango_test_fixtures() -> ModuleType:

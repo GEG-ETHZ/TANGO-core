@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Where a demo run's time goes: TANGO's process, between the processes, and RAFT.
 
-Over HTTP, the client's timings (``tango_connector.timing``) split each call into the
+Over HTTP, the client's timings (``tango_universal_connector.timing``) split each call into the
 server's share and the share between the processes; TANGO's share is the rest of the run's
 wall time, start-up and writing the results included. In process, RAFT's share is TANGO's own
 ``solve_seconds``, the wall time of its RAFT trials; RAFT's diagnostics and commits, a small

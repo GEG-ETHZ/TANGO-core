@@ -13,8 +13,8 @@ import pytest
 from external_model_examples import ONE_YEAR, example_geometry, example_trial_inputs
 from served import ServedStandIn
 
-from tango_connector.client import HttpBackend
-from tango_connector.timing import TIMINGS_FILE_ENV, CallTimings, server_seconds
+from tango_universal_connector.client import HttpBackend
+from tango_universal_connector.timing import TIMINGS_FILE_ENV, CallTimings, server_seconds
 
 TRIAL_ROUTE = "POST /v1/sessions/{session_id}/trial"
 COMMIT_ROUTE = "POST /v1/sessions/{session_id}/commit"

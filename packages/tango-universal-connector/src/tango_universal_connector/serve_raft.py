@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""``tango-connector-serve-raft``: serve RAFT, run in this process, over the REST API.
+"""``tango-universal-connector-serve-raft``: serve RAFT, run in this process, over the REST API.
 
 Each session gets its own ``RaftBackend`` reading the given template, so RAFT runs here
 exactly as it does inside TANGO, and a TANGO run with ``raft.server_url`` set reaches it
@@ -19,7 +19,7 @@ import uvicorn
 from fastapi import FastAPI
 from tango_core.external.raft_wrapper import RaftBackend
 
-from tango_connector.server import create_app
+from tango_universal_connector.server import create_app
 
 RaftVerbosity = Literal["quiet", "lite", "full"]
 """RAFT's own console output."""
@@ -39,7 +39,7 @@ def raft_app(template: Path, verbosity: RaftVerbosity) -> FastAPI:
 def argument_parser() -> argparse.ArgumentParser:
     """Return the command's argument parser."""
     parser = argparse.ArgumentParser(
-        prog="tango-connector-serve-raft",
+        prog="tango-universal-connector-serve-raft",
         description="Serve RAFT over the TANGO connector prototype's REST API.",
     )
     parser.add_argument("--template", type=Path, required=True, help="RAFT config template, with its mesh.")

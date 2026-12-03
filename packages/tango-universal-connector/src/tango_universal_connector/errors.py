@@ -15,7 +15,7 @@ import httpx
 from pydantic import ValidationError
 from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
 
-from tango_connector.wire import ErrorKind, ErrorResponse
+from tango_universal_connector.wire import ErrorKind, ErrorResponse
 
 MAX_ECHOED_BODY_CHARS = 500
 """How much of an answer that is not the API's error body an error message repeats."""

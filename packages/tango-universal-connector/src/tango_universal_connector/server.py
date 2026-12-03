@@ -3,7 +3,7 @@
 """The reference server: any in-process ``ModelBackend`` of the subsurface loop, served over the REST API.
 
 The request and answer bodies are TANGO's loop messages inside the envelope of
-``tango_connector.wire``, so the OpenAPI document FastAPI generates (``/openapi.json``,
+``tango_universal_connector.wire``, so the OpenAPI document FastAPI generates (``/openapi.json``,
 ``/docs``) describes TANGO's own message models, field docstrings included. Every error
 answers with an ``ErrorResponse``.
 """
@@ -22,10 +22,10 @@ from tango_core.core.errors import TangoError
 from tango_core.external.loop_messages import LoopGeometry
 from tango_core.external.model_wrapper import TrialMode
 
-from tango_connector.errors import error_kind
-from tango_connector.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
-from tango_connector.timing import SERVER_TIMING_HEADER, server_timing_value
-from tango_connector.wire import (
+from tango_universal_connector.errors import error_kind
+from tango_universal_connector.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
+from tango_universal_connector.timing import SERVER_TIMING_HEADER, server_timing_value
+from tango_universal_connector.wire import (
     CONTRACT,
     CONTRACT_VERSION,
     CommitRequest,

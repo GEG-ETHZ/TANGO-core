@@ -80,10 +80,10 @@ def test_a_server_url_without_the_connector_package_is_a_config_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``raft.server_url`` needs the connector package; without it the workflow is refused when built."""
-    monkeypatch.setitem(sys.modules, "tango_connector", None)
+    monkeypatch.setitem(sys.modules, "tango_universal_connector", None)
     wrapper = RaftWrapper(template=str(raft_template), server_url="http://127.0.0.1:8765")
 
-    with pytest.raises(ConfigError, match="tango-connector"):
+    with pytest.raises(ConfigError, match="tango-universal-connector"):
         wrapper.prepare(example_common(), example_geometry())
     assert fake_raft.instances == []
 

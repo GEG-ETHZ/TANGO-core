@@ -9,8 +9,8 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "tango-connector-prototype",
     "tango-core",
+    "tango-universal-connector",
 ]
 
 [[package]]
@@ -3855,43 +3855,6 @@ wheels = [
 ]
 
 [[package]]
-name = "tango-connector-prototype"
-version = "0.1.0"
-source = { editable = "packages/tango-universal-connector" }
-dependencies = [
-    { name = "fastapi" },
-    { name = "httpx" },
-    { name = "tango-core" },
-    { name = "uvicorn" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "mypy" },
-    { name = "pytest" },
-    { name = "types-pyyaml" },
-]
-raft = [
-    { name = "geg-raft" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastapi", specifier = ">=0.115,<1.0" },
-    { name = "httpx", specifier = ">=0.27,<1.0" },
-    { name = "tango-core", editable = "." },
-    { name = "uvicorn", specifier = ">=0.30,<1.0" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "mypy", specifier = ">=2.1,<3" },
-    { name = "pytest", specifier = ">=8.0,<10.0" },
-    { name = "types-pyyaml", specifier = ">=6.0.12.20250915,<7" },
-]
-raft = [{ name = "geg-raft", git = "https://github.com/GEG-ETHZ/RAFT.git?tag=v0.2.1" }]
-
-[[package]]
 name = "tango-core"
 version = "1.2.0"
 source = { editable = "." }
@@ -3979,6 +3942,43 @@ dev = [
 docs = [
     { name = "mkdocstrings-python", specifier = "==2.0.9" },
     { name = "zensical", specifier = "==0.0.68" },
+]
+raft = [{ name = "geg-raft", git = "https://github.com/GEG-ETHZ/RAFT.git?tag=v0.2.1" }]
+
+[[package]]
+name = "tango-universal-connector"
+version = "0.1.0"
+source = { editable = "packages/tango-universal-connector" }
+dependencies = [
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "tango-core" },
+    { name = "uvicorn" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "types-pyyaml" },
+]
+raft = [
+    { name = "geg-raft" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "fastapi", specifier = ">=0.115,<1.0" },
+    { name = "httpx", specifier = ">=0.27,<1.0" },
+    { name = "tango-core", editable = "." },
+    { name = "uvicorn", specifier = ">=0.30,<1.0" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = ">=2.1,<3" },
+    { name = "pytest", specifier = ">=8.0,<10.0" },
+    { name = "types-pyyaml", specifier = ">=6.0.12.20250915,<7" },
 ]
 raft = [{ name = "geg-raft", git = "https://github.com/GEG-ETHZ/RAFT.git?tag=v0.2.1" }]
 

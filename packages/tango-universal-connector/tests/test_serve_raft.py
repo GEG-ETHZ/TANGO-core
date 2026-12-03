@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The command that serves RAFT: ``tango-connector-serve-raft``."""
+"""The command that serves RAFT: ``tango-universal-connector-serve-raft``."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tango_connector.serve_raft import main, raft_app
+from tango_universal_connector.serve_raft import main, raft_app
 
 
 def test_a_missing_template_is_refused_before_the_server_starts(

@@ -21,9 +21,9 @@ from served import STAND_IN_NAME, ServedStandIn
 from tango_core.core.errors import ComponentSolveError, ConfigError, TangoError
 from tango_core.external.loop_messages import InjectionWellheadInputs
 
-from tango_connector.client import HttpBackend
-from tango_connector.errors import ExternalExecutionError, ExternalProtocolError
-from tango_connector.wire import CONTRACT, CONTRACT_VERSION, ErrorKind
+from tango_universal_connector.client import HttpBackend
+from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError
+from tango_universal_connector.wire import CONTRACT, CONTRACT_VERSION, ErrorKind
 
 SERVER_URL = "http://testserver"
 """The base URL TestClient answers on."""
