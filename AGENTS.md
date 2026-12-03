@@ -15,8 +15,8 @@ Read before any change:
 | Package | `tango_core` (distribution `tango-core`), Python 3.11 to 3.13 (developed on 3.11), in `src/tango_core/` |
 | Entry points | `tango_core` (`run`, `validate`, `init`), `tango_core.workflows.workflow.Workflow` |
 | Environment | `uv sync`; tasks in `justfile` |
-| Checks | `just check` = ruff format, ruff lint, mypy strict, pytest |
-| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, `tools/gen_reference.py --check`, and `tests/unit/` only, on macOS, Linux, and Windows |
+| Checks | `just check` = ruff format, ruff lint, mypy strict, ty, pytest |
+| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, ty, `tools/gen_reference.py --check`, and `tests/unit/` only, on macOS, Linux, and Windows |
 | Docs site | Zensical (`mkdocs.yml`); `just docs` serves it at <http://127.0.0.1:8000>, `just docs-build` writes `site/`, `just docs-internal` adds the internal pages; built on GitHub by `.github/workflows/docs.yml` |
 | Issue tracker | GitHub issues on `GEG-ETHZ/TANGO-core` |
 
@@ -62,6 +62,7 @@ Read before any change:
 4. The docs site is public and deploys only the public build (`mkdocs.yml`). Internal pages (task log, roadmap, archive) stay in the repository but must stay on the `exclude` list in `mkdocs.yml`; `mkdocs.internal.yml` adds them back for `just docs-internal --open`, the only place they are rendered. A page that names people, partners, or business plans goes on that list, not in the public nav.
 5. Links in `src/tango_core/**/README.md` are absolute GitHub URLs, because the site includes those files from a different path.
 6. A new or renamed config field, or a changed field docstring, changes the generated docs: run `just docs-gen` and commit the result, or the CI check `tools/gen_reference.py --check` fails.
+7. Two type checkers gate `src/`: mypy strict and ty (`[tool.ty]` in `pyproject.toml`). A suppressed line needs both `# type: ignore[code]` and `# ty: ignore[rule]`, because each checker reports its own unused ignores. Both stay until ty has caught real errors and the team decides whether to drop mypy.
 
 ### Definition of done
 
