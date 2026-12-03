@@ -148,8 +148,24 @@ test *args:
 hash-src:
     uv run python tools/hash_tango.py --stage
 
-# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test
-check: fmt lint typecheck typecheck-ty test
+# The universal connector, packages/tango-universal-connector/ (experimental): a workspace package with its
+# own dependencies, which `uv run` there installs. fmt and lint above cover it.
+
+# Type-check the universal connector: mypy strict on its sources, tests and demo, ty on its sources
+typecheck-connector:
+    cd packages/tango-universal-connector && uv run mypy
+    uv run --package tango-universal-connector ty check packages/tango-universal-connector/src/
+
+# Run the universal connector's tests, which include TANGO-core's backend-contract and lifecycle tests over HTTP
+test-connector:
+    cd packages/tango-universal-connector && uv run python -X warn_default_encoding -m pytest
+
+# Run TANGO's RAFT example with RAFT in process and over HTTP, and compare the results (real RAFT, ~9 min)
+demo-connector years="3":
+    cd packages/tango-universal-connector && uv run --group raft python demo/run_raft_demo.py --years {{years}}
+
+# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the universal connector's
+check: fmt lint typecheck typecheck-ty test typecheck-connector test-connector
 
 # The gitleaks hook only checks each commit's staged changes; run this to scan the whole history, e.g. before pushing rewritten history.
 # prek builds the gitleaks version pinned in .pre-commit-config.yaml, so nothing else needs installing.

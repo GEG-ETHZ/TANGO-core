@@ -45,6 +45,12 @@ mypy_path = "demo:tests:../../tests:../../tests/unit"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+# As TANGO-core's pytest.ini: under `-X warn_default_encoding` (just test-connector, CI) a text file
+# opened without an encoding fails in the connector, its tests and its demo; the libraries' own are ignored.
+filterwarnings = [
+    "ignore::EncodingWarning",
+    "error::EncodingWarning:(tango|test_|conftest|served|live_server|run_raft_demo|compare_results|time_breakdown)",
+]
 # TANGO-core's own external-model tests and stand-in loop, from this repository's tests/ (the
 # installed package does not contain them): the tests here run them unchanged against the HTTP path.
 pythonpath = [

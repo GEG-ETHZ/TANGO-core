@@ -3,6 +3,7 @@
 # are the pre-push hook's selection (unit and regression, without `slow` and
 # `perf`), so CI checks what every push was meant to have passed; `just test
 # --all` runs everything before a release tag is pushed (see tests/README.md).
+# The universal connector in packages/ has its own job.
 name: tests
 
 on:
@@ -93,3 +94,22 @@ jobs:
       - run: uv sync --locked --group raft
       - run: uv run python -X warn_default_encoding -m pytest -m "not slow and not perf" tests/ -v
       - run: uv run python -X warn_default_encoding -m pytest tests/regtest/test_raft_integration.py -v
+
+  connector:
+    # The universal connector, packages/tango-universal-connector/ (experimental):
+    # a workspace package with its own dependencies, so it is installed here with
+    # --all-packages. Its tests run TANGO-core's backend-contract and lifecycle
+    # tests over HTTP, against a stand-in for RAFT. The lint job's ruff covers it.
+    name: universal connector
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --all-packages
+      - run: uv run ty check packages/tango-universal-connector/src/
+      - name: mypy (sources, tests and demo)
+        working-directory: packages/tango-universal-connector
+        run: uv run mypy
+      - name: tests
+        working-directory: packages/tango-universal-connector
+        run: uv run python -X warn_default_encoding -m pytest -v
