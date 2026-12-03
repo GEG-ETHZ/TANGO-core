@@ -39,6 +39,10 @@ Paths are under `src/tango_core/`. A *config* cause means a different config can
 
 `TangoError`, `TESPyError`, and `LockedStateError` are base classes: they are never raised themselves, and catching one catches its whole family. `ComponentSolveError` is defined and exported but has no `raise` site.
 
+## A plant that stops operating
+
+Some run-stage errors are what a plant meets when its operating point stops working, most often because the reservoir has cooled: the `InvalidPowerStateError` family, `SaturationError`, `CoolPropError`, `WellPressureCollapseError`, `ConvergenceError` and the `TESPyError` family. They are raised only in a run's first sync interval, where they mean the design never worked. In a later interval the plant is shut in instead: `Workflow.run()` returns normally, and `Workflow.shut_in` gives the time and the error ([One run, end to end](../runtime/one-run.md)). The list is `SHUT_IN_ERRORS` in `orchestrators/system_direct.py`. `FrackingViolationError`, `CoolingLimitError`, `ConfigError` and the `LockedStateError` family are raised whenever they occur.
+
 ## Catching errors
 
 ```python
@@ -58,6 +62,6 @@ except TangoError as exc:
 
 Not every failure is a `TangoError`. A few invalid configs raise a plain `ValueError` or `KeyError`, for example an unknown node type in the plant graph, and a bug can raise anything. `tango_core run` ends both with exit code `1` and a traceback.
 
-An optimization treats the run-stage errors with a *config* cause as an infeasible design and keeps searching; `ConfigError` and the `LockedStateError` family stop it. The list is `INFEASIBLE_DESIGN_EXCEPTIONS` in [`pymoo_api`](optimization.md).
+An optimization treats the run-stage errors with a *config* cause as an infeasible design and keeps searching; `ConfigError` and the `LockedStateError` family stop it. A design whose plant is shut in after its first interval is not infeasible: it is costed on the energy it produced. The list is `INFEASIBLE_DESIGN_EXCEPTIONS` in [`pymoo_api`](optimization.md).
 
 How an error collects the component, the step, and the iteration on its way up is described in [Error tracebacks](../ERROR_TRACEBACKS.md).

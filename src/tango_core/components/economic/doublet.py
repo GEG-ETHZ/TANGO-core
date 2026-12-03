@@ -204,9 +204,15 @@ class EconomicState(StateMethods):
     CAPEX_total: LockedState[float] = field(default_factory=_ls)  # noqa: N815
     """Sum of all CAPEX categories above ($)."""
     net_power_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Run-averaged net electric power after parasitic loads (W)."""
+    """Net electric power after parasitic loads, averaged over the whole lifetime
+    with zero after a shut-in (W)."""
     net_thermal_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Run-averaged net thermal power (W)."""
+    """Net thermal power, averaged over the whole lifetime with zero after a shut-in (W)."""
+    shut_in_time: LockedState[float] = field(default_factory=lambda: _ls(float("inf")))
+    """When the plant stopped operating before the end of the run (s); infinite if it never did.
+    See ``SystemDirect.run``."""
+    operating_fraction: LockedState[float] = field(default_factory=lambda: _ls(1.0))
+    """Share of the lifetime the plant operated, 1 without a shut-in (dimensionless)."""
     LCOE: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """Levelized cost of the main product, electricity or heat ($/kWh); NaN when undefined."""
     specific_investment_cost: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
@@ -277,7 +283,12 @@ class DoubletEconomicComponent(EconomicComponent):
         capex_plant = self._compute_surface_plant_capex(surface, node_detail)
         capex_total = capex_well + capex_permitting + capex_exploration + capex_pipes + capex_plant
 
-        net_power_w, net_thermal_w = self._read_net_power(surface, node_detail, wells)
+        # Averaged over the time the plant operated; zero output after a shut-in brings the
+        # lifetime average down by the share of the lifetime it operated.
+        operating_fraction = self._operating_fraction
+        operating_power_w, operating_thermal_w = self._read_net_power(surface, node_detail, wells)
+        net_power_w = operating_fraction * operating_power_w
+        net_thermal_w = operating_fraction * operating_thermal_w
 
         s.CAPEX_well.update(capex_well)
         s.CAPEX_permitting.update(capex_permitting)
@@ -287,6 +298,8 @@ class DoubletEconomicComponent(EconomicComponent):
         s.CAPEX_total.update(capex_total)
         s.net_power_W.update(net_power_w)
         s.net_thermal_W.update(net_thermal_w)
+        s.shut_in_time.update(self._shut_in_time)
+        s.operating_fraction.update(operating_fraction)
         s.LCOE.update(self._compute_lcoe(capex_total, net_power_w, net_thermal_w))
         s.specific_investment_cost.update(
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),

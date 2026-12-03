@@ -30,7 +30,7 @@ class EconomicComponent(Component):
     before calling ``solve()``) — see ``DoubletEconomicComponent`` for the
     concrete implementation.
 
-    ``_components``/``_lifetime`` are declared ``PrivateAttr`` (rather
+    ``_components``/``_lifetime`` (and the shut-in pair below) are declared ``PrivateAttr`` (rather
     than left as bare, undeclared attributes the way ``GraphSurface``'s
     TESPy network is — see that class's docstring) specifically so
     external callers (``SystemDirect.finalize()``, ``Workflow.__init__``)
@@ -46,6 +46,12 @@ class EconomicComponent(Component):
     """Total simulated project lifetime (s), the end of the run's time
     grid — set by ``Workflow.__init__`` (this component has no
     ``sim_config`` access of its own)."""
+    _operating_fraction: float = PrivateAttr(default=1.0)
+    """Share of the lifetime the plant operated before a shut-in, 1 if it ran
+    to the end — set by ``SystemDirect.finalize()``."""
+    _shut_in_time: float = PrivateAttr(default=float("inf"))
+    """When the plant was shut in (s), infinite if it ran to the end — set by
+    ``SystemDirect.finalize()``."""
 
     project_maturity: ProjectMaturity = Field(frozen=True)
     """Whether wells/permitting/exploration already exist (BROWN_FIELD) or

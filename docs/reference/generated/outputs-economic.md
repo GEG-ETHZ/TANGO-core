@@ -8,8 +8,10 @@
 | `CAPEX_surface_pipes` | Capital cost of the surface pipe between the two wellheads, one run of length `well_spacing` ($). |
 | `CAPEX_surface_plant` | Capital cost of the surface-plant equipment ($). |
 | `CAPEX_total` | Sum of all CAPEX categories above ($). |
-| `net_power_W` | Run-averaged net electric power after parasitic loads (W). |
-| `net_thermal_W` | Run-averaged net thermal power (W). |
+| `net_power_W` | Net electric power after parasitic loads, averaged over the whole lifetime with zero after a shut-in (W). |
+| `net_thermal_W` | Net thermal power, averaged over the whole lifetime with zero after a shut-in (W). |
+| `shut_in_time` | When the plant stopped operating before the end of the run (s); infinite if it never did. See `SystemDirect.run`. |
+| `operating_fraction` | Share of the lifetime the plant operated, 1 without a shut-in (dimensionless). |
 | `LCOE` | Levelized cost of the main product, electricity or heat ($/kWh); NaN when undefined. |
 | `specific_investment_cost` | CAPEX_total per unit of main-product power ($/kW) -- see `_compute_specific_investment_cost`. |
 | `OPEX` | Net annual O&M cost ($/yr) -- see `_compute_opex`. |

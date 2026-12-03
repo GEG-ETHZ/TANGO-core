@@ -112,6 +112,8 @@ FIELD_UNITS: dict[str, str] = {
     "LCOE": "USD/kWh",
     "specific_investment_cost": "USD/kW",
     "OPEX": "USD/yr",
+    "shut_in_time": "s",
+    "operating_fraction": "-",
 }
 """Unit of every field written to the CSVs, keyed by field name (no component prefix).
 

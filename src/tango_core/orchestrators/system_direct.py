@@ -26,16 +26,67 @@ instead of re-implementing them. The choice between the two orchestrator
 classes is a topology question (does this graph declare a BC-iteration
 circuit at all); InjectionPolicy is the sole authority over how many passes
 a single sync interval takes once that topology choice has been made.
+
+A plant that has run for at least one interval and then can no longer
+operate (``SHUT_IN_ERRORS``), typically because the reservoir has cooled
+too far, is shut in: the run stops there, keeps the record of every
+interval before it, and the economics count zero output for the rest of
+the lifetime (see ``SystemDirect.run``).
 """
 
 from __future__ import annotations
 
+import copy
+import logging
+from dataclasses import dataclass
+from typing import Any
+
 from tango_core.components.economic.base import EconomicComponent
 from tango_core.core.component import FlowComponent
-from tango_core.core.errors import ConfigError, CoolPropError
+from tango_core.core.errors import (
+    ConfigError,
+    ConvergenceError,
+    CoolPropError,
+    InvalidPowerStateError,
+    SaturationError,
+    TESPyError,
+    WellPressureCollapseError,
+)
 from tango_core.core.orchestrator import Orchestrator
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import SyncInterval, SyncRule, TimeStep, TimeStepping, sync_stream
+
+logger = logging.getLogger(__name__)
+
+SHUT_IN_ERRORS: tuple[type[Exception], ...] = (
+    InvalidPowerStateError,
+    SaturationError,
+    CoolPropError,
+    ConvergenceError,
+    TESPyError,
+    WellPressureCollapseError,
+)
+"""Failures that, after the plant's first interval, shut it in instead of ending the run with an error.
+
+Each is what a plant meets when its operating point stops working, most
+often because the produced fluid has cooled: net output turns negative, a
+pump would have to generate power, the fluid's state leaves the range a
+component or property lookup handles, or the circuit no longer converges.
+In the first interval the same failure means the design never worked, and
+it is raised. Design limits that do not come from the reservoir changing
+(``FrackingViolationError``, ``CoolingLimitError``, ``ConfigError``) and
+internal errors are always raised.
+"""
+
+
+@dataclass(frozen=True)
+class ShutIn:
+    """When and why a run's plant stopped operating before the end of its lifetime."""
+
+    time: float
+    """Start of the interval the plant could not operate in; it ran up to here (s)."""
+    reason: str
+    """The failure that stopped it, with its type, e.g. ``NegativeNetPowerError: ...``."""
 
 
 class SystemDirect(Orchestrator):
@@ -100,6 +151,9 @@ class SystemDirect(Orchestrator):
         # Streams sent into another subsystem this interval, with the step each was sent over,
         # keyed by the receiving component's component_idx; cleared at the start of each pass.
         self._sent: dict[int, list[tuple[TimeStep, Stream]]] = {}
+
+        self.shut_in: ShutIn | None = None
+        """When and why the plant stopped before the end of the run; None if it ran to the end (see ``run``)."""
 
         self._pending_inlets: dict[int, Stream] = {}
         """Most-recently-computed inlet ``Stream`` for each ``component_idx``,
@@ -263,18 +317,79 @@ class SystemDirect(Orchestrator):
         if self._economic is None:
             return
         self._economic._components = self._components  # noqa: SLF001
+        self._economic._operating_fraction = self._operating_fraction()  # noqa: SLF001
+        self._economic._shut_in_time = self.shut_in.time if self.shut_in is not None else float("inf")  # noqa: SLF001
         self._economic.mark_all_stale()
         self._economic.solve()
 
     def run(self) -> None:
-        """Execute every sync interval, then the economic finalize step (if any)."""
+        """Execute every sync interval, then the economic finalize step (if any).
+
+        An interval is accepted once it has solved and every component finds
+        it operable (``Component.check_operable``). If one of
+        ``SHUT_IN_ERRORS`` stops an interval after the first, the plant is
+        shut in: every component goes back to its state at the end of the
+        last accepted interval, ``shut_in`` records when and why, and the
+        remaining intervals are not run. The economics then spread the
+        costs over the energy produced before the shut-in.
+
+        Raises:
+            TangoError: One of ``SHUT_IN_ERRORS`` in the first interval,
+                where the design never operated, or any other failure in
+                any interval.
+        """
+        self.shut_in = None
         for interval in self.intervals:
-            self.run_interval(interval.index)
+            accepted = self._snapshot_components()
+            try:
+                self.run_interval(interval.index)
+                for component in self._ordered:
+                    component.check_operable()
+            except SHUT_IN_ERRORS as exc:
+                if interval.index == 0:
+                    raise
+                self._shut_in(interval, exc, accepted)
+                break
             for component in self._ordered:
                 component.accept_timestep()
             self._after_interval(interval.index)
             self.record(interval)
         self.finalize()
+
+    def _snapshot_components(self) -> dict[int, tuple[Any, Stream]]:
+        """Each component's state and outlet as they stand, keyed by ``component_idx``."""
+        return {
+            c.component_idx: (c.snapshot_convergence_state(), copy.deepcopy(c.outlet)) for c in self._ordered
+        }
+
+    def _shut_in(
+        self,
+        interval: SyncInterval,
+        exc: Exception,
+        accepted: dict[int, tuple[Any, Stream]],
+    ) -> None:
+        """Stop the plant at the start of ``interval``, restoring every component to ``accepted``."""
+        for component in self._ordered:
+            state, outlet = accepted[component.component_idx]
+            component.restore_convergence_state(state)
+            component.outlet = outlet
+            component.discard_held_steps()
+        reason = f"{type(exc).__name__}: {exc}"
+        self.shut_in = ShutIn(time=interval.t_start, reason=reason)
+        logger.warning(
+            "Plant shut in at %.6g s (sync interval %d of %d): it can no longer operate. %s",
+            interval.t_start,
+            interval.index + 1,
+            len(self.intervals),
+            reason,
+        )
+
+    def _operating_fraction(self) -> float:
+        """Share of the run's time the plant operated: 1 without a shut-in."""
+        if self.shut_in is None:
+            return 1.0
+        start = self.intervals[0].t_start
+        return (self.shut_in.time - start) / (self.intervals[-1].t_end - start)
 
 
 def _check_subsystems_contiguous(subsystems: list[tuple[str, list[FlowComponent]]]) -> None:

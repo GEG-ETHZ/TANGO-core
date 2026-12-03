@@ -455,15 +455,15 @@ class GraphSurface(SurfaceComponent):
     history: GraphSurfaceHistory = Field(default_factory=GraphSurfaceHistory)
     """Per-timestep record of the plant state."""
 
-    def record(self, timestep: int) -> None:
-        """Raise if the converged timestep delivers negative power or heat, then record it.
+    def check_operable(self) -> None:
+        """Raise if the converged timestep delivers negative power or heat.
 
         A plant with a turbine delivers negative power when the turbine no
         longer covers the plant's own pumps, and a plant with ``role:
         net_thermal`` exchangers delivers negative heat when the produced
         fluid has cooled so far (e.g. once the reservoir is depleted) that
-        those exchangers would heat it instead. Both are checked here, once
-        per timestep on the converged state, rather than in ``solve()``: the
+        those exchangers would heat it instead. Both are checked once per
+        timestep on the converged state, rather than in ``solve()``: the
         injection-enthalpy iteration's first pass starts a closed loop from
         the cold seed, whose produced fluid is legitimately too cool for a
         solve or two before the loop converges.
@@ -481,17 +481,26 @@ class GraphSurface(SurfaceComponent):
         has_generator = any(type(node).__name__ == "Turbine" for node in self._net_electric_nodes)
         if has_generator and net_power_W < 0:
             raise NegativeNetPowerError(
-                f"surface plant net_power_W={net_power_W:.1f} W is negative at timestep {timestep} -- "
+                f"surface plant net_power_W={net_power_W:.1f} W is negative -- "
                 "the surface plant is a net consumer, not producer, of electricity (turbine output no "
                 "longer covers its own surface pump parasitic load).",
             )
         net_thermal_W = self.state.net_thermal_W.get_fresh()  # noqa: N806
         if self._net_thermal_nodes and net_thermal_W < 0:
             raise NegativeNetThermalError(
-                f"surface plant net_thermal_W={net_thermal_W:.1f} W is negative at timestep {timestep} -- "
+                f"surface plant net_thermal_W={net_thermal_W:.1f} W is negative -- "
                 "the produced fluid is too cool for the plant to deliver any heat (its net_thermal "
                 "exchangers would heat the fluid instead).",
             )
+
+    def record(self, timestep: int) -> None:
+        """Check the timestep is operable (``check_operable``), then record it.
+
+        Raises:
+            NegativeNetPowerError: with the net electric output.
+            NegativeNetThermalError: with the net thermal output.
+        """
+        self.check_operable()
         super().record(timestep)
 
     # ------------------------------------------------------------------
