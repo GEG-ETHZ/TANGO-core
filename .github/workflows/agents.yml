@@ -1,0 +1,274 @@
+name: agents
+
+# Copy this file to .github/workflows/agents.yml in a repository the agents should work
+# on. It only routes events to agent-swarm; the agents themselves, their prompts and
+# ceilings live there, so a new agent or a changed trigger is a change here and a copy, not
+# a second file. Change nothing in this file except `check_command`, the crons, the
+# `extra` lines (the board and conventions of your organisation; the loop's generation
+# steps and off-limits tools) and the `forbidden` list of the scope job.
+#
+# The iteration loop and the issue refiner run only when the repository variable
+# AGENT_LOOP is `true` (Settings, Secrets and variables, Actions, Variables); the queue
+# label is the variable AGENT_LABEL, `agent` when unset. The reviewer, triage, the docs
+# keeper and the secrets agent run in every repository that carries this file.
+#
+# The loop's cron ships commented out: four runs a day at up to 15 USD each is a person's
+# choice. To turn it on, remove the `#` before its `- cron:` line below.
+#
+# A copy does not follow agent-swarm: when an agent-swarm release note says to copy
+# callers/agents.yml again, copy it and put your lines back. The `uses:` lines call
+# agent-swarm's `release` branch, which a person moves forward from `main` after a real
+# run, so a change there reaches this repository only then. A public repository cannot call
+# agent-swarm, which is internal: point its `uses:` lines at
+# GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@<tag> instead (docs/operations.md,
+# "Publishing the workflow for public repositories"). The five secrets are passed by name; the agents get no
+# other secret of this repository or organisation.
+#
+# Needs: the agent GitHub App installed on this repository, the repository listed in
+# agent-swarm's infra/geg-agents-gpch/vertex/terraform.tfvars, and the organisation secrets AGENT_APP_CLIENT_ID,
+# AGENT_APP_PRIVATE_KEY, GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT and
+# GCP_PROJECT_ID. See agent-swarm/docs/operations.md. The `uses:` lines name the
+# organisation that hosts agent-swarm.
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened, synchronize]
+  pull_request_review:
+    types: [submitted]
+  issue_comment:
+    types: [created]
+  issues:
+    types: [opened, labeled]
+  schedule:
+    - cron: "0 4 * * 1" # secrets agent, Monday 04:00 UTC
+    - cron: "7 23 * * 0" # docs keeper, Sunday 23:07 UTC (Monday 00:07 in Zurich, winter)
+    # - cron: "17 */6 * * *" # the loop, four runs a day, only with AGENT_LOOP; each run is one task at most
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: "Which agent to run now"
+        type: choice
+        options: [review, triage, refine, loop, docs, secrets]
+        required: true
+      number:
+        description: "Pull request number (review) or issue number (triage, refine, loop); empty lets the loop pick"
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  # Every pull-request event starts the reviewer; the workflow then reviews an agent's
+  # pull request on every push, a person's once (tools/review_target.py). The "opened"
+  # event alone is not enough: GitHub drops it on a pull request that conflicts. A pull
+  # request from a fork is skipped: its run would hold no secrets and could only fail. A
+  # member's `/agent review` comment on a pull request reviews it again, now, unless the
+  # pull request is from a fork: the workflow refuses that one too.
+  review:
+    if: >-
+      (github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && (!github.event.pull_request.draft || startsWith(github.head_ref, 'agent/'))) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.sender.type != 'Bot'
+        && startsWith(github.event.comment.body, '/agent review')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'review')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: review
+      number: ${{ format('{0}', github.event.pull_request.number || github.event.issue.number || inputs.number) }}
+      timeout_minutes: 15
+
+  triage:
+    # An issue an agent files (the loop's audit findings) already has its shape; triaging it
+    # costs a run and asks a bot for a "done when". On a public repository anyone can open an
+    # issue: the workflow ends the run before the checkout unless the person has write access
+    # (agent.yml, "Check that a person with write access started the run").
+    if: >-
+      (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'triage')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: triage
+      number: ${{ format('{0}', github.event.issue.number || inputs.number) }}
+      timeout_minutes: 10
+      # The repository that holds the board's Topics and Features, if parents live elsewhere;
+      # the App must be installed on it. Leave the line out if parents are in this repository.
+      board_repository: geg-ops
+      # Your organisation's board and conventions; delete a line that does not apply.
+      extra: |
+        - Project board: number 7, owner GEG-ETHZ.
+        - Issue types: Topic, Feature, Task, Bug; default Task. Hierarchy: Topic > Feature > Task or Bug.
+        - Title convention: `PILLAR Topic: what it is`, with the parent's pillar and Topic, e.g. `PRD TANGO Core: ...`.
+
+  docs:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '7 23 * * 0') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'docs')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: docs
+      check_command: pipx install uv && pipx install rust-just && just check
+      # A private dependency in the organisation that the check command installs:
+      # token_repositories: <repository>
+      timeout_minutes: 30
+
+  # The secrets agent: a pinned gitleaks scan of the last seven days of commits and the
+  # current tree runs first; the model starts only if it found something, and sees only
+  # rule, file, line and commit. It allowlists fixtures, replaces a live secret with an
+  # environment read in one pull request, and asks for rotation in one issue.
+  secrets:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 4 * * 1') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'secrets')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: secrets
+      timeout_minutes: 30
+
+  # Before the loop takes a labelled issue (or one a member asked for with `/agent fix`; `/agent
+# refine` asks for the check alone), the refiner checks that the issue has a Why with
+  # evidence, a Do, a Done when, no open decision and nothing under a path the loop may not
+  # change. If something is missing it says so on the issue and the loop does not start; a
+  # person fixes the issue and puts the label on again.
+  refine:
+    if: >-
+      vars.AGENT_LOOP == 'true' && (
+      (github.event_name == 'issues' && github.event.action == 'labeled'
+        && github.event.label.name == (vars.AGENT_LABEL || 'agent') && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.sender.type != 'Bot'
+        && (startsWith(github.event.comment.body, '/agent fix') || startsWith(github.event.comment.body, '/agent refine'))) ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'refine'))
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: refine
+      number: ${{ format('{0}', github.event.issue.number || inputs.number) }}
+      timeout_minutes: 10
+      # The same off-limits lines as the loop's `extra` below.
+      extra: |
+        - Off limits for the loop: tools that touch remote data (dvc, gcloud, gsutil, cloud CLIs).
+
+  # The loop picks one open issue carrying the queue label, makes a tested change on
+  # agent/loop/<issue>-<slug>, and opens one pull request for a maintainer. It starts when
+  # a person puts the queue label on an issue (after the refiner said READY), when a person
+  # reviews or comments on one of its own pull requests (the next run revises it), on the
+  # cron as a fallback, by hand, and when a member comments `/agent fix` on an issue (the
+# refiner checks it first, as after a label). A label the loop sets on an issue it filed itself is
+  # not a new start. A review or a comment counts only from a person with write access
+  # (on a public repository anyone can comment; the workflow checks before the checkout), on
+  # a pull request; the run ends at once when it is not one of the loop's own.
+  loop:
+    needs: [refine]
+    if: >-
+      !cancelled() && vars.AGENT_LOOP == 'true'
+      && (needs.refine.result == 'skipped' || needs.refine.outputs.verdict == 'READY') && (
+      (github.event_name == 'schedule' && github.event.schedule == '17 */6 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'loop') ||
+      (github.event_name == 'issues' && github.event.action == 'labeled'
+        && github.event.label.name == (vars.AGENT_LABEL || 'agent') && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'pull_request_review' && github.event.sender.type != 'Bot'
+        && startsWith(github.event.pull_request.head.ref, 'agent/loop/')) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.sender.type != 'Bot'
+        && startsWith(github.event.comment.body, '/agent fix')) ||
+      (github.event_name == 'issue_comment' && github.event.sender.type != 'Bot'
+        && github.event.issue.pull_request))
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: loop
+      label: ${{ vars.AGENT_LABEL || 'agent' }}
+      number: ${{ format('{0}', github.event.issue.number || github.event.pull_request.number || inputs.number) }}
+      # A private dependency in the organisation that the check command installs:
+      # token_repositories: <repository>
+      timeout_minutes: 90
+      # The exact definition of done, in order. The agent pastes the last lines of each
+      # into the pull request. Example for a Python project built with uv:
+      check_command: >-
+        pipx install uv && pipx install rust-just && just check
+      # Repository facts the prompt cannot know: generation steps, suites too long to run,
+      # tools that are off limits, large open pull requests to steer clear of.
+      extra: |
+        - Generation steps: none.
+        - Suites too long to run here: none; everything is in the check command.
+        - Smoke run, before the pull request: none yet (see agent-swarm/docs/legibility.md).
+        - Never run tools that touch remote data (dvc, gcloud, gsutil, cloud CLIs).
+
+  # A pull request from an agent branch may not change the workflows, the code owners or the
+  # agent's own configuration: the tool policy denies those edits to the model, and this check
+  # catches what a script run through the check command could still write, before a person is
+  # asked to merge. Add to `forbidden` the paths your AGENTS.md calls a person's decision, and
+  # make "agents / no protected paths from an agent" a required check on the default branch.
+  scope:
+    name: no protected paths from an agent
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Refuse a protected path in the diff against the base branch
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch -q origin "$BASE"
+          changed="$(git diff --name-only "origin/${BASE}...HEAD")"
+          printf '%s\n' "$changed"
+          forbidden='^(\.github/|CODEOWNERS$|\.claude/|\.opencode/|opencode\.json)'
+          if printf '%s\n' "$changed" | grep -Eq "$forbidden"; then
+            echo "::error::An agent pull request changes a protected path; a person makes that change."
+            exit 1
+          fi
