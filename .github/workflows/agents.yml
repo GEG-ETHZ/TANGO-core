@@ -94,7 +94,7 @@ jobs:
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
     with:
       agent: docs
-      check_command: pipx install uv && pipx install rust-just && just check
+      check_command: pipx install uv && pipx install rust-just && just check && just docs-build
       timeout_minutes: 30
 
   secrets:
@@ -171,7 +171,7 @@ jobs:
       number: ${{ format('{0}', github.event.issue.number || github.event.pull_request.number || inputs.number) }}
       timeout_minutes: 90
       check_command: >-
-        pipx install uv && pipx install rust-just && just check
+        pipx install uv && pipx install rust-just && just check && just docs-build
       extra: |
         - Generation steps: none.
         - Suites too long to run here: none; everything is in the check command.
