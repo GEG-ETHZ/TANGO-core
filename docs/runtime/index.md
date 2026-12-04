@@ -47,3 +47,5 @@ flowchart TB
 Inside a component, only two solvers iterate: the pump well's secant search on discharge pressure (`secant_solve`, at most 20 steps, each re-marching the well) and TESPy's Newton solve in `GraphSurface`. The numerical well is a single explicit pass over its cells, and the lumped reservoir is closed form.
 
 Details: [the boundary-condition iteration](bc-iteration.md), [one run end to end](one-run.md), and [time stepping](time-stepping.md).
+
+Around a run: [whether it gives the same result twice](reproducibility.md), and [what it costs](run-cost.md).
