@@ -62,7 +62,7 @@ flowchart TB
 | [`orchestrators/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/orchestrators/README.md) | The time loop (`SystemDirect`) and the iteration that closes the circuit (`SystemBCIteration`) | A run is slow or does not converge |
 | [`workflows/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/workflows/README.md) | `Workflow`: YAML in, validated objects and an orchestrator out | You add a config block or call `tango_core` from Python |
 | `cli.py` | `tango_core run`, `validate`, `init` | You use the command line |
-| `results_export.py` | Writes `<name>.yml`, `.smry.csv`, `.econ.csv` | You need the output files |
+| `results_export.py` | Writes `<name>.results.yml`, `.smry.csv`, `.econ.csv` | You need the output files |
 | `pymoo_api.py` | Multi-objective optimization (NSGA-II). Each candidate design is one full `Workflow` run, in parallel | You optimize a design |
 | `surrogate_api.py` | Samples many runs, trains ML surrogates on them, optimizes on the surrogate, then re-checks the best designs with real runs | Full runs are too slow to optimize directly |
 | `utils.py` | `print_datetime` for sweep logs | — |

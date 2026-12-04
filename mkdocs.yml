@@ -124,6 +124,8 @@ nav:
       - Boundary-condition iteration: runtime/bc-iteration.md
       - One run: runtime/one-run.md
       - Time stepping: runtime/time-stepping.md
+      - Reproducibility: runtime/reproducibility.md
+      - What a run costs: runtime/run-cost.md
   - Deep dives:
       - Config validation: CONFIG_VALIDATION.md
       - Error tracebacks: ERROR_TRACEBACKS.md
@@ -132,6 +134,7 @@ nav:
   - Reference:
       - Config reference: reference/config.md
       - Outputs: reference/outputs.md
+      - Errors: reference/errors.md
       - API: reference/index.md
       - Core: reference/core.md
       - Components: reference/components.md
