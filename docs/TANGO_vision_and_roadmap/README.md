@@ -547,8 +547,9 @@ For a low-permeability reservoir the required injection pressure is much higher 
 can reach 15–20% of gross — large enough to determine whether a site is economically viable.
 Getting this right matters most exactly where the resource is marginal.
 
-Production-well pump electricity is now wired to `DoubletEconomicComponent`
-(`_production_pump_parasitic_power`, `src/tango_core/components/economic/doublet.py`).
+Production-well pump electricity is now wired to `DoubletEconomicComponent`: each pumped
+production well reports it as the `parasitic_power_W` of a `downhole_pump` cost item
+(`WellComponent._downhole_pump_item`, `src/tango_core/components/well/base.py`).
 Injection-well pump electricity is not yet wired to any `EconomicComponent` —
 it remains a `TODO` placeholder (see `LumpedProductionWellWithPump` /
 demo plots for where the zero shows up today).
@@ -627,9 +628,9 @@ should be three methods, not two:
 The aggregator (whichever shape it ends up taking — the tree-walk sketched
 below, or the centralized component) needs a notion of *which year* it's
 computing for to evaluate the periodic term (`year % N == 0`), which neither
-`capex()` nor `opex()` need — `_total_project_years` already exists
-(`DoubletEconomicComponent._total_project_years`) but is only ever used as a
-single scalar (the CRF/discounting term over the whole horizon), never
+`capex()` nor `opex()` need — the project lifetime already reaches the
+economic component (the `lifetime` argument of `EconomicComponent.solve`) but
+is only ever used as a single scalar (the CRF/discounting term over the whole horizon), never
 walked year-by-year. Whether periodic costs get discounted-and-summed
 analytically (closed form, like CRF) or need an actual per-year loop is
 itself an open question the eventual design needs to answer, not something
