@@ -22,6 +22,7 @@ from fake_raft_model import FakeRaftModel
 
 from tango_core import phase_diagrams
 from tango_core.components.surface.graph import GraphSurface
+from tango_core.components.well.grouped_subsurface import SEGMENT_NAMES, NumericalGroupedSubsurface
 from tango_core.core.errors import ConfigError
 from tango_core.workflows.workflow import Workflow
 
@@ -385,6 +386,40 @@ def test_raft_loop_is_drawn_as_its_three_segments(
             assert list(trace.y) == pytest.approx(
                 [p * phase_diagrams.PA_TO_BAR for p in raft.P_nodes[t][k : k + 2]],
             )
+
+
+def test_numerical_grouped_loop_is_drawn_as_its_three_segments(tmp_path: Path) -> None:
+    """Each numerical segment's edge follows that segment's marched profile, and the diagrams are written.
+
+    The segments keep no step times of their own; they share their
+    component's. Without that, writing the diagrams failed with
+    ``KeyError: 'injection_well'``.
+    """
+    cfg: dict[str, Any] = yaml.safe_load(
+        Path("templates/AGS_ORC_electric_grouped_subsurface.yml").read_text(encoding="utf-8"),
+    )
+    cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
+    wf = Workflow(cfg)
+    wf.run()
+    surface = wf._orchestrator.components["surface"]
+    assert isinstance(surface, GraphSurface)
+    grouped = wf._orchestrator.components["grouped_subsurface"]
+    assert isinstance(grouped, NumericalGroupedSubsurface)
+    segments = dict(zip(SEGMENT_NAMES, grouped.segments(), strict=True))
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+    assert len(fig.frames) == _N_TSTEPS_FAST
+    sources = ("outlet", *SEGMENT_NAMES[:-1])
+    for t, frame in enumerate(fig.frames):
+        for source, target in zip(sources, SEGMENT_NAMES, strict=True):
+            history = segments[target].history
+            trace = next(tr for tr in frame.data if tr.name == f"{source} -> {target}")
+            assert list(trace.x) == pytest.approx([h / 1000 for h in history.h_cells[t]])
+            assert list(trace.y) == pytest.approx([p * phase_diagrams.PA_TO_BAR for p in history.P_cells[t]])
+
+    written = phase_diagrams.write_phase_diagrams(wf, tmp_path, "grouped")
+    assert len(written) == len(phase_diagrams._fluid_groups(surface))
+    assert all(path.is_file() for path in written)
 
 
 def test_pumped_well_line_starts_at_the_pump_suction() -> None:
