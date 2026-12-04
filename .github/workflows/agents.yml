@@ -39,7 +39,7 @@ jobs:
       (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.sender.type != 'Bot'
         && startsWith(github.event.comment.body, '/agent review')) ||
       (github.event_name == 'workflow_dispatch' && inputs.agent == 'review')
-    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
     permissions:
       contents: read
       id-token: write
@@ -58,7 +58,7 @@ jobs:
     if: >-
       (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.type != 'Bot') ||
       (github.event_name == 'workflow_dispatch' && inputs.agent == 'triage')
-    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
     permissions:
       contents: read
       id-token: write
@@ -82,7 +82,7 @@ jobs:
     if: >-
       (github.event_name == 'schedule' && github.event.schedule == '7 23 * * 0') ||
       (github.event_name == 'workflow_dispatch' && inputs.agent == 'docs')
-    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
     permissions:
       contents: read
       id-token: write
@@ -101,7 +101,7 @@ jobs:
     if: >-
       (github.event_name == 'schedule' && github.event.schedule == '0 4 * * 1') ||
       (github.event_name == 'workflow_dispatch' && inputs.agent == 'secrets')
-    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
     permissions:
       contents: read
       id-token: write
@@ -123,7 +123,7 @@ jobs:
       (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.sender.type != 'Bot'
         && (startsWith(github.event.comment.body, '/agent fix') || startsWith(github.event.comment.body, '/agent refine'))) ||
       (github.event_name == 'workflow_dispatch' && inputs.agent == 'refine'))
-    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
     permissions:
       contents: read
       id-token: write
@@ -155,7 +155,7 @@ jobs:
         && startsWith(github.event.comment.body, '/agent fix')) ||
       (github.event_name == 'issue_comment' && github.event.sender.type != 'Bot'
         && github.event.issue.pull_request))
-    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@c8a923a5cfe537379e244e981dd351b75a649f55 # v1.0.0
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
     permissions:
       contents: read
       id-token: write
