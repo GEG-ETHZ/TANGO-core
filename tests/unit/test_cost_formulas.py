@@ -41,6 +41,7 @@ from tango_core.core.costs import (
 )
 from tango_core.core.economic_constants import PPI_HX, PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
 from tango_core.core.errors import ConfigError
+from tango_core.core.fluid_state import COOLPROP_BACKEND, FluidState
 from tango_core.workflows.workflow import Workflow
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
@@ -390,18 +391,18 @@ def test_every_template_records_node_detail(template: Path) -> None:
 
 
 _SURFACE_COST_PINS: dict[str, tuple[float, float, float]] = {
-    "AGS_ORC_electric.yml": (3513475.6094422876, 4790623.904229016, 1766720.922807163),
-    "AGS_ORC_electric_grouped_subsurface.yml": (1465834.604547255, 4080173.2473337655, 526748.4987871533),
-    "AGS_ORC_electric_raft.yml": (2389855.9588965047, 4080173.2473337655, 1059701.2471069673),
-    "AGS_direct_heat.yml": (0.0, 4790623.904229016, 0.0),
-    "CO2_AGS_ORC_electric.yml": (2280738.3053177935, 8384626.710651917, 987314.649341166),
-    "CO2_AGS_direct_heat.yml": (0.0, 6777594.027208533, 0.0),
-    "CO2_AGS_electric.yml": (7355213.296164205, 8547450.250493165, 2409147.817948526),
-    "CO2_EGS_ORC_electric.yml": (3636345.6406952157, 569926.8838191801, 1128309.9418540017),
-    "CO2_EGS_direct_heat.yml": (824274.3435410835, 492472.7955603902, -24502.484378112644),
-    "CO2_EGS_electric.yml": (16421929.500929289, 853774.6649891473, 6467327.231880629),
-    "CPG_direct_heat.yml": (2597458.3541161474, 628412.7418120608, -104082.61894184412),
-    "CPG_electric.yml": (7491961.900330924, 1072395.9234325432, 1392986.420126196),
+    "AGS_ORC_electric.yml": (3661293.126234985, 4790623.904229016, 1766720.922807163),
+    "AGS_ORC_electric_grouped_subsurface.yml": (1489955.9519678196, 4080173.2473337655, 526748.4987871533),
+    "AGS_ORC_electric_raft.yml": (2414101.5244015916, 4080173.2473337655, 1059701.2471069673),
+    "AGS_direct_heat.yml": (15188.746685157843, 4790623.904229016, 0.0),
+    "CO2_AGS_ORC_electric.yml": (2440823.721918928, 8384626.710651917, 987314.649341166),
+    "CO2_AGS_direct_heat.yml": (1126846.834616096, 6777594.027208533, 0.0),
+    "CO2_AGS_electric.yml": (7478242.287114186, 8547450.250493165, 2409147.817948526),
+    "CO2_EGS_ORC_electric.yml": (4150245.3235198315, 569926.8838191801, 1128309.9418540017),
+    "CO2_EGS_direct_heat.yml": (1040954.4889539955, 492472.7955603902, -24502.484378112644),
+    "CO2_EGS_electric.yml": (17154474.63866405, 853774.6649891473, 6467327.231880629),
+    "CPG_direct_heat.yml": (3224704.2231143215, 628412.7418120608, -104082.61894184412),
+    "CPG_electric.yml": (8269550.988603442, 1072395.9234325432, 1392986.420126196),
     "EGS_direct_heat.yml": (0.0, 303006.2140812491, -780051.368121928),
     "EGS_electric.yml": (18522762.129679434, 301802.8649273129, 6106250.354480337),
     "hydro_ORC_electric.yml": (9796105.963757006, 653872.757526172, 7384122.015053317),
@@ -419,8 +420,8 @@ _LOOP_FRICTION_PINS: dict[str, float] = {
     "AGS_ORC_electric_grouped_subsurface.yml": 78261.92701800863,
     "AGS_ORC_electric_raft.yml": 79452.50360635416,
     "AGS_direct_heat.yml": 155690.51128070446,
-    "CO2_AGS_ORC_electric.yml": 15047217.387528725,
-    "CO2_AGS_direct_heat.yml": 7179639.945621821,
+    "CO2_AGS_ORC_electric.yml": 327839.5240323699,
+    "CO2_AGS_direct_heat.yml": 4818392.201954399,
     "CO2_AGS_electric.yml": 280109.2217650482,
     "CO2_EGS_ORC_electric.yml": 1722698.2463725118,
     "CO2_EGS_direct_heat.yml": 1297561.25612472,
@@ -504,22 +505,100 @@ _FIRST_STEP_PRESSURES: dict[str, float] = {
 _FIRST_STEP_PIPE_FRICTION_PA = 5.0e3
 
 
+_POV_INLET_MASS_RATE = 30.0
+"""Mass rate (kg/s) into the pump-or-valve at the first step, from the cooler."""
+_POV_INLET_ENTHALPY = 2.0e5
+"""Specific enthalpy (J/kg) into the pump-or-valve at the first step: liquid water."""
+
+
 def _plant(
     edges: dict[str, dict[str, Any]],
     nodes: dict[str, dict[str, Any]] = _PLANT_NODES,
     *,
     record_node_detail: bool = True,
+    pump_mode_power_w: float | None = None,
 ) -> GraphSurface:
-    """A plant with first-step connection pressures ``_FIRST_STEP_PRESSURES``, and 10% higher ones on step two."""
+    """A plant with first-step connection pressures ``_FIRST_STEP_PRESSURES``, and 10% higher ones on step two.
+
+    The pump-or-valve resolves to a valve on both steps, unless ``pump_mode_power_w`` is its pump power on both.
+    """
     series = {
+        "net_power_W": [1.0e6, 1.0e6],
+        "net_thermal_W": [0.0, 0.0],
         "pipe_friction_loss_Pa": [_FIRST_STEP_PIPE_FRICTION_PA, 1.1 * _FIRST_STEP_PIPE_FRICTION_PA],
         **{f"node_detail/{key}/p": [p, 1.1 * p] for key, p in _FIRST_STEP_PRESSURES.items()},
+        "node_detail/cooler/m": [_POV_INLET_MASS_RATE, 1.1 * _POV_INLET_MASS_RATE],
+        "node_detail/cooler/h": [_POV_INLET_ENTHALPY, 1.1 * _POV_INLET_ENTHALPY],
     }
+    if pump_mode_power_w is not None:
+        series["node_detail/pov/P"] = [pump_mode_power_w, pump_mode_power_w]
     return GraphSurface.model_construct(
         power_plant={"nodes": nodes, "edges": edges},
         record_node_detail=record_node_detail,
         sizing=_sizing(series),
+        well_spacing=1000.0,
+        pipe_diameter=0.3,
+        approach_temperature=7.0,
+        common=SimpleNamespace(
+            surface_temperature=288.15,
+            fluid_name="H2O",
+            coolprop_backend=COOLPROP_BACKEND,
+        ),
     )
+
+
+_POV_EFFICIENCY = 0.75
+_PUMPED_PLANT_NODES = {**_PLANT_NODES, "pov": {"type": "PumpOrValve", "efficiency": _POV_EFFICIENCY}}
+_LOOP_FRICTION_PA = 2.0e6
+
+
+def _pov_capex(plant: GraphSurface, loop_friction_pa: float) -> float:
+    items = plant.cost_items(SizingBasis.AVERAGE, CostContext(loop_friction_loss_Pa=loop_friction_pa))
+    return next(item.capex_usd for item in items if item.name == "pump:pov")
+
+
+def _startup_power_w() -> float:
+    """``Δp × ṁ / ρ_in / η`` at the pump-or-valve's first-step inlet state."""
+    rho_in = FluidState.with_HP(
+        "H2O",
+        _POV_INLET_ENTHALPY,
+        _FIRST_STEP_PRESSURES["cooler"],
+        COOLPROP_BACKEND,
+    ).rho
+    return _LOOP_FRICTION_PA * _POV_INLET_MASS_RATE / rho_in / _POV_EFFICIENCY
+
+
+def test_a_thermosiphon_that_never_pumps_buys_a_startup_pump() -> None:
+    """A pump-or-valve that is a valve on every step is priced on the power to push its first-step flow."""
+    plant = _plant(_PLANT_EDGES, _PUMPED_PLANT_NODES)
+    assert _pov_capex(plant, _LOOP_FRICTION_PA) == pytest.approx(
+        installed_cost(pump_cost(_startup_power_w())),
+        rel=1e-12,
+    )
+    assert _pov_capex(plant, _LOOP_FRICTION_PA) > 0.0
+
+
+@pytest.mark.parametrize("ratio", [0.5, 2.0])
+def test_pump_or_valve_is_priced_on_the_larger_power(ratio: float) -> None:
+    """Running and startup power each size the pump when they are the larger."""
+    running_w = ratio * _startup_power_w()
+    plant = _plant(_PLANT_EDGES, _PUMPED_PLANT_NODES, pump_mode_power_w=running_w)
+    expected_w = max(running_w, _startup_power_w())
+    assert _pov_capex(plant, _LOOP_FRICTION_PA) == pytest.approx(
+        installed_cost(pump_cost(expected_w)),
+        rel=1e-12,
+    )
+
+
+def test_without_loop_friction_only_the_running_power_counts() -> None:
+    """With no friction to beat (a production-well pump starts the flow), a valve-only pump-or-valve costs 0."""
+    assert _pov_capex(_plant(_PLANT_EDGES, _PUMPED_PLANT_NODES), 0.0) == 0.0
+
+
+def test_startup_pump_needs_an_efficiency() -> None:
+    """A startup power needs the pump's efficiency, so a pump-or-valve without one is an error, not a guess."""
+    with pytest.raises(ConfigError, match="efficiency"):
+        _pov_capex(_plant(_PLANT_EDGES), _LOOP_FRICTION_PA)
 
 
 def test_startup_friction_counts_passive_drops_on_the_geofluid_path() -> None:
@@ -529,6 +608,27 @@ def test_startup_friction_counts_passive_drops_on_the_geofluid_path() -> None:
     """
     expected = _FIRST_STEP_PIPE_FRICTION_PA + (7.0e6 - 6.9e6) + (3.0e6 - 2.95e6)
     assert _plant(_PLANT_EDGES).startup_friction_loss_Pa() == pytest.approx(expected, rel=1e-12)
+
+
+def test_startup_friction_leaves_out_a_fixed_outlet_pressure() -> None:
+    """A node whose ``p_out_megapascals`` sets the geofluid's outlet pressure drops by what the config sets, not by friction."""
+    nodes = {
+        **_PLANT_NODES,
+        "hx": {"type": "HeatExchanger", "p_out_megapascals": 6.9},
+        "cooler": {"type": "SimpleHeatExchanger", "p_out_megapascals": 2.95},
+    }
+    assert _plant(_PLANT_EDGES, nodes).startup_friction_loss_Pa() == pytest.approx(
+        _FIRST_STEP_PIPE_FRICTION_PA,
+        rel=1e-12,
+    )
+
+
+def test_startup_friction_counts_an_exchanger_whose_fixed_outlet_is_the_other_side() -> None:
+    """``p_out_megapascals`` fixes an exchanger's first outgoing edge; on the secondary side, the geofluid's drop still counts."""
+    nodes = {**_PLANT_NODES, "hx": {"type": "HeatExchanger", "p_out_megapascals": 2.0}}
+    edges = {"7": _PLANT_EDGES["7"], **{key: edge for key, edge in _PLANT_EDGES.items() if key != "7"}}
+    expected = _FIRST_STEP_PIPE_FRICTION_PA + (7.0e6 - 6.9e6) + (3.0e6 - 2.95e6)
+    assert _plant(edges, nodes).startup_friction_loss_Pa() == pytest.approx(expected, rel=1e-12)
 
 
 def test_startup_friction_needs_node_detail() -> None:

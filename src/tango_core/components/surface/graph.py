@@ -624,8 +624,9 @@ class GraphSurface(SurfaceComponent):
         - ``pump:<node>``: every ``Compressor`` node, and every ``PumpOrValve``
           node, which is a pump in hardware even when a step resolves it to a
           valve (a thermosiphon does not start by itself). A
-          ``PumpOrValve`` is sized on its mean power over the steps on which
-          it resolved to a pump, 0 if it never did.
+          ``PumpOrValve`` is sized on the larger of its running power (its
+          mean power over the steps on which it resolved to a pump, 0 if it
+          never did) and its startup power (``_startup_pump_power_W``).
         - ``cooling_tower:<set_number>``: the coolers and condensers
           (``SimpleHeatExchanger`` with ``Subtype: cooler`` or ``condenser``)
           that share a ``set_number``, priced as one tower. Within a set, one
@@ -677,7 +678,10 @@ class GraphSurface(SurfaceComponent):
             elif node_type in ("Compressor", "PumpOrValve"):
                 # A PumpOrValve is a pump in hardware even on steps it resolves to a valve; its P is
                 # reported only on pump-mode steps, so its mean is the mean power while it pumps.
-                cost = pump_cost(node_detail.get(name, {}).get("P", 0.0))
+                power_w = abs(node_detail.get(name, {}).get("P", 0.0))
+                if node_type == "PumpOrValve":
+                    power_w = max(power_w, self._startup_pump_power_W(name, cfg, context))
+                cost = pump_cost(power_w)
                 equipment.append(CostItem(f"pump:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)))
             elif _is_priced_exchanger(cfg):
                 equipment.append(self._heat_exchanger_item(name, cfg, node_detail.get(name, {}), context))
@@ -731,6 +735,43 @@ class GraphSurface(SurfaceComponent):
         )
         return [pipe, *equipment, *fans]
 
+    def _startup_pump_power_W(self, name: str, cfg: dict[str, Any], context: CostContext) -> float:
+        """Power (W) the ``PumpOrValve`` ``name`` needs to start the flow: ``Δp × ṁ / ρ_in / η``.
+
+        ``Δp`` is the loop's friction (``context.loop_friction_loss_Pa``),
+        and the mass rate ``ṁ`` and inlet density ``ρ_in`` are the node's at
+        the first step, so ``ṁ / ρ_in`` is the volume flow it pushes. ``η``
+        is its ``efficiency``. 0 when there is no loop friction to beat (a
+        production-well pump starts the flow, or ``StartupPumpSizing.NONE``),
+        or when the node is not on the geofluid's path.
+
+        Raises:
+            ConfigError: A startup power is needed and the node has no
+                ``efficiency``.
+        """
+        if context.loop_friction_loss_Pa == 0.0:
+            return 0.0
+        in_key = next((entered for node, entered, _ in self._geofluid_path() if node == name), None)
+        if in_key is None:
+            return 0.0
+        if "efficiency" not in cfg:
+            raise ConfigError(
+                f"power_plant.nodes.{name}: sizing this PumpOrValve to start the flow needs its efficiency. "
+                "Give it one (the templates use 0.75 for pumps), or set startup_pump_sizing: none in the "
+                "economic block.",
+            )
+
+        def first(quantity: str) -> float:
+            return self.sizing.first(f"{_NODE_DETAIL_PREFIX}{in_key}/{quantity}")
+
+        rho_in = FluidState.with_HP(
+            self.common.fluid_name,
+            first("h"),
+            first("p"),
+            self.common.coolprop_backend,
+        ).rho
+        return context.loop_friction_loss_Pa * first("m") / rho_in / float(cfg["efficiency"])
+
     def startup_friction_loss_Pa(self) -> float:
         """The gathering pipe's friction and the plant's passive pressure drops on the geofluid's path, on the first step (Pa).
 
@@ -739,7 +780,11 @@ class GraphSurface(SurfaceComponent):
         pressure drop except turbines, compressors, valves, and
         ``PumpOrValve`` nodes (``_STARTUP_EXCLUDED_TYPES``): a turbine is
         bypassed while the flow starts, a pump drives the flow rather than
-        resisting it, and a valve is opened.
+        resisting it, and a valve is opened. A node that fixes the
+        geofluid's outlet pressure (``p_out_megapascals``) is left out too:
+        its drop is whatever the config sets, the way a throttle's is, not
+        friction. This errs low, since it also leaves out the node's own
+        friction.
 
         Raises:
             ConfigError: ``record_node_detail`` is off, so there are no node
@@ -759,10 +804,26 @@ class GraphSurface(SurfaceComponent):
         for name, in_key, out_key in self._geofluid_path():
             if nodes[name].get("type") in _STARTUP_EXCLUDED_TYPES:
                 continue
+            if out_key == self._fixed_outlet_pressure_key(name):
+                continue
             p_in = self.sizing.first(f"{_NODE_DETAIL_PREFIX}{in_key}/p")
             p_out = self.sizing.first(f"{_NODE_DETAIL_PREFIX}{out_key}/p")
             total += p_in - p_out
         return total
+
+    def _fixed_outlet_pressure_key(self, name: str) -> str | None:
+        """The ``node_detail`` key of the connection whose pressure node ``name``'s ``p_out_megapascals`` fixes.
+
+        The key sets the pressure of the node's first outgoing connection in
+        ``power_plant.edges`` order (``_apply_connection_config``). ``None``
+        when the node has no ``p_out_megapascals``.
+        """
+        if "p_out_megapascals" not in self.power_plant.get("nodes", {}).get(name, {}):
+            return None
+        leaving = [edge for edge in self.power_plant.get("edges", {}).values() if edge["source"] == name]
+        if len(leaving) == 1:
+            return name
+        return f"{name}:{leaving[0].get('source_port', 'out1')}"
 
     def _geofluid_path(self) -> list[tuple[str, str, str]]:
         """The nodes between ``inlet`` and ``outlet`` on the geofluid's path, in flow order.

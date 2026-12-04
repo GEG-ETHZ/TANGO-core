@@ -107,12 +107,17 @@ A `PumpOrValve` node SHALL report one pump cost item, sized on the larger of its
 
 ### Requirement: Startup power comes from the loop's friction
 
-Startup power SHALL be the loop's total frictional pressure loss at the first accepted step, times the mass rate, divided by the `PumpOrValve`'s inlet density and its efficiency. The loop friction SHALL exclude the turbines' pressure drop and the `PumpOrValve`'s own.
+Startup power SHALL be the loop's total frictional pressure loss at the first accepted step, times the mass rate, divided by the `PumpOrValve`'s inlet density and its efficiency. The loop friction SHALL exclude the turbines' pressure drop and the `PumpOrValve`'s own, and the drop across any node whose `p_out_megapascals` fixes the geofluid's outlet pressure.
 
 #### Scenario: The turbine is not part of startup
 
 - **WHEN** the loop friction for `CPG_electric` is computed
 - **THEN** it excludes the turbine's pressure drop
+
+#### Scenario: A fixed outlet pressure is not friction
+
+- **WHEN** the loop friction for `CO2_AGS_ORC_electric` is computed
+- **THEN** it excludes the drop across the preheater, whose `p_out_megapascals` fixes the CO2 side's outlet pressure
 
 ### Requirement: Startup pump sizing is configurable
 
