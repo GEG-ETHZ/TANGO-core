@@ -17,7 +17,7 @@ The surrogate package cannot be used from TANGO as published: it is a set of scr
 - Model the plant as N identical nominal modules sharing the flow equally, the scaling the surrogate's authors document.
 - Evaluate the plant on representative days inside each TANGO step (one day per month at hourly resolution by default, about 288 evaluations per simulated year), using a monthly-hourly ambient temperature profile and an ORC/heat-pump mode schedule from the config, and return time-weighted results.
 - Check every value that crosses the interface against the model's validity bounds, with a configurable policy (`error` by default, or `warn`), and record the model's own warnings without judging them.
-- Record net electric power and delivered heat in the surface history so the economics read them, and have the surface report its own plant cost per module from config (the surrogate gives no equipment detail), in line with component-owned costs (#17).
+- Report net electric power and delivered heat through the surface's `net_output`, and have the surface report its own plant cost per module from config (the surrogate gives no equipment detail), in line with component-owned costs (#17).
 - Add the external package as an optional uv dependency group, `revorc`, imported lazily, with a `ConfigError` naming the install command when it is missing.
 
 ### Non-goals
@@ -42,7 +42,7 @@ None. No specs exist yet in `openspec/specs/`.
 
 - New `src/tango_core/components/surface/revorc.py` (`RevOrcSurface`, its `State`/`History`) and registry entry `("surface", "revorc")`.
 - New `src/tango_core/external/revorc_wrapper.py` (backend protocol, surrogate backend, lazy import).
-- Plant costing: the surface reports its own plant cost, through the per-component cost interface of #17 or, if that is not ready, a one-method stopgap in `components/economic/doublet.py` that `GraphSurface` also implements (today any surface without TESPy nodes gets a plant CAPEX of 0).
+- Plant costing: the surface reports its own plant cost through the per-component cost interface of #17 (`add-component-costs`, which lands first): one `SURFACE_PLANT` cost item with its own fixed O&M.
 - `pyproject.toml`: `revorc` dependency group, pinned to an upstream release; mypy override for the package.
 - New template `templates/hydro_RevORC.yml`; unit tests with a stub backend in `tests/unit/`, and one test against the real package that is skipped when the group is not installed.
 - `src/tango_core/components/README.md`, `docs/architecture/`, generated config reference, `CHANGELOG.md`.

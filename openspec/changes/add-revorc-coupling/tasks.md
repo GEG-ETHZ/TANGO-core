@@ -5,7 +5,7 @@
 - [ ] 0.1 Agree the interface with the model's authors: go through the open questions 1 to 7 in `design.md` and record the answers there.
 - [ ] 0.2 Agree `prepare-for-tango-coupling` with the authors, then follow its pull requests to a tagged release. Record the release TANGO depends on.
 - [ ] 0.3 Resolve the version conflicts (D2): raise TANGO's pandas range to allow 3.x and move the lock to numpy 2; run `just check` and the regression tests (`just test --all`) on pandas 3.0.2, numpy 2.4 and scikit-learn 1.8.0 (the fast unit tests already pass). If the regression tests fail, check whether the models run on pandas 2.x instead; failing both, use the subprocess fallback. Tell the person before continuing.
-- [ ] 0.4 Decide whether #17 (component-owned costs) lands first or this change uses the stopgap hook (D8).
+- [x] 0.4 Decide whether #17 (component-owned costs) lands first or this change uses the stopgap hook (D8). Decided 2026-12-07: `add-component-costs` lands first; no stopgap.
 
 ## 1. Spike
 
@@ -26,7 +26,7 @@
 
 ## 4. Economics
 
-- [ ] 4.1 Have `RevOrcSurface` report its plant cost per module, through #17's interface or the stopgap hook (D8). Verify the "plant CAPEX is not zero" scenario and that existing LCOE regression values do not change.
+- [ ] 4.1 Implement `RevOrcSurface`'s cost interface (D8): `cost_items` (one `SURFACE_PLANT` item with per-module CAPEX and fixed O&M times `n_modules`, `OmBasis.FIXED`), `net_output`, `_sizing_quantities`, `drilling_quantities` and `startup_friction_loss_Pa`. Verify the "plant CAPEX is not zero" and "plant O&M is its own" scenarios, that the registry test covers the new type, and that existing LCOE regression values do not change.
 
 ## 5. Template, docs and release
 

@@ -100,12 +100,17 @@ Non-finite results, a brine outlet temperature below the minimum sent, and a hea
 
 ### Requirement: Economics read the plant
 
-The economics SHALL read net electric power and delivered heat from the surface history, and SHALL cost the plant from a per-module CAPEX and fixed O&M given in the config, times `n_modules`.
+The surface SHALL report its net electric power and delivered heat through `net_output(basis)`, and its plant cost through `cost_items(basis, context)`: one `SURFACE_PLANT` item whose CAPEX and fixed O&M are the per-module values given in the config, times `n_modules`.
 
 #### Scenario: Plant CAPEX is not zero
 
 - **WHEN** a `revorc` run finishes with 3 modules and a per-module CAPEX of C
 - **THEN** the surface plant CAPEX used in the LCOE or LCOH is 3 C
+
+#### Scenario: Plant O&M is its own
+
+- **WHEN** a `revorc` run finishes with 3 modules and a per-module fixed O&M of M
+- **THEN** the plant's item has `OmBasis.FIXED` and a fixed O&M of 3 M per year, and the project's O&M fraction is not applied to its CAPEX
 
 ### Requirement: The coupling reproduces the external model
 

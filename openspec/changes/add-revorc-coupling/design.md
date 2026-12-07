@@ -106,7 +106,12 @@ The surrogate gives no equipment breakdown, so the plant is costed from a per-mo
 
 Where that cost is computed depends on #17, which proposes that each component report its own costs (start-up capital, yearly cost, cost per period) instead of one economic component reading every other component's internals after the run. Today `DoubletEconomicComponent` reaches into `GraphSurface`'s TESPy nodes and node history, and gives any other surface a plant CAPEX of 0. Adding a `RevOrcSurface` branch to that reader would add a second surface type to the code #17 wants to remove.
 
-The plant's authors will provide cost models for it (agreed 2026-11-20). `RevOrcSurface` reports its own plant cost through the per-component cost interface that #17 defines (planned in the `add-component-costs` change: `cost_items(basis)` returning `CostItem`s), and `DoubletEconomicComponent` sums what components report. If #17 is not ready in time for MS4.2, the stopgap is a narrow hook: the economic component asks the surface for its plant CAPEX through one method that `GraphSurface` implements with today's node-based costing, so neither surface's internals leak into the economics. The related questions of sizing over time (#78, #55) and costing two products (#96) are owned by those issues; this change uses whatever they decide.
+The plant's authors will provide cost models for it (agreed 2026-11-20). `add-component-costs` (#17) lands before this change (decided 2026-12-07, open question 11), so `RevOrcSurface` implements its cost interface directly and `DoubletEconomicComponent` needs no change:
+
+- `cost_items(basis, context)` returns one item, `revorc_plant`, in `CostCategory.SURFACE_PLANT`, with `capex_usd = n_modules × per-module CAPEX` and `om_basis = OmBasis.FIXED`, `fixed_om_usd_per_year = n_modules × per-module fixed O&M`. The plant's O&M is its own figure, so it is not also charged the project's O&M fraction of its CAPEX. A surface pipe, if the component models one, is a second item in `CostCategory.SURFACE_PIPE`.
+- `net_output(basis)` returns the run-mean net electric power and delivered heat, from the quantities `_sizing_quantities()` reports each step, so the economics never read the surface's history.
+- `drilling_quantities()` returns `[]`: the wells report their own drilling.
+- `startup_friction_loss_Pa()` returns the gathering pipe's friction on the first step, or 0 if the component models no pipe, since the surrogate reports no pressure drops. It is read only when no component starts the flow; the RevORC templates are pumped doublets, whose production-well pump starts it. The related questions of sizing over time (#78, #55) and costing two products (#96) are owned by those issues; this change uses whatever they decide.
 
 ### D9: Water and brine only
 
@@ -146,4 +151,4 @@ For TANGO:
 8. #150 merged on 2026-11-18, so the component uses `solve(inlet, step)`. Still open: do representative periods belong in #150's grid schemes (D6)?
 9. With both electricity and heat as products, which `MainProduct` applies, or does a reversible plant need a combined metric? Decided in #96.
 10. Where does the monthly-hourly ambient profile come from for each FlexGEO site?
-11. Does #17 (component-owned costs) land before this change, or does this change use the stopgap hook (D8)?
+11. Resolved 2026-12-07: `add-component-costs` (#17) lands before this change, so `RevOrcSurface` implements `cost_items` directly and there is no stopgap hook (D8).
