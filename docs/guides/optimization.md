@@ -34,9 +34,11 @@ infeasible instead of ranking it.
 **`Minimization`** ties them to a base workflow and runs the search, in
 parallel when `n_processes` is above one. A run that fails to converge or
 breaks a physical limit counts as infeasible instead of stopping the search.
-A plant that operates for at least one timestep before it fails is shut in
-instead ([One run, end to end](../runtime/one-run.md)), and is costed on the
-energy it produced.
+A plant whose net output turns negative after its first timestep because
+its produced fluid has cooled is shut in instead
+([One run, end to end](../runtime/one-run.md)), and is costed on the energy
+it produced; any other failure, in any timestep, makes the design
+infeasible.
 
 ```python
 --8<-- "src/tango_core/pymoo_api.py:minimization"

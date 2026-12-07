@@ -1,13 +1,15 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for the shut-in of a plant that can no longer operate (``SystemDirect.run``).
+"""Tests for the shut-in of a plant whose produced fluid has cooled too far (``SystemDirect.run``).
 
-A failure from ``SHUT_IN_ERRORS`` after the first interval stops the run
-there: the record keeps every interval before it, the components are left
-in their last accepted state, and the economics count zero output for the
-rest of the lifetime. The same failure in the first interval, and any other
-failure at any time, is raised.
+A plant is shut in only when an interval after the first solves, its net
+output is negative (``check_operable`` raises one of ``SHUT_IN_ERRORS``),
+and the produced fluid reaching the surface plant is cooler than in the
+first interval. The run then stops there: the record keeps every interval
+before it, the components are left in their last accepted state, and the
+economics count zero output for the rest of the lifetime. Every other
+failure is raised.
 """
 
 from __future__ import annotations
@@ -20,12 +22,19 @@ import yaml
 
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.core.constants import YEAR_TO_SECOND
-from tango_core.core.errors import FrackingViolationError, NegativeNetPowerError, SaturationError
+from tango_core.core.errors import (
+    FrackingViolationError,
+    InvalidPowerStateError,
+    NegativeNetPowerError,
+    SaturationError,
+)
 from tango_core.orchestrators.system_direct import SystemDirect
 from tango_core.workflows.workflow import Workflow
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
 _YEARS = 4
+# hydro_sf_electric.yml's produced fluid is cooler in year 3 (index 2) than in year 1.
+_COOLED_YEAR = 2
 
 
 def _workflow() -> Workflow:
@@ -34,6 +43,30 @@ def _workflow() -> Workflow:
     config["sim_config"]["num_tsteps"] = _YEARS
     config["sim_config"]["dt_years"] = 1.0
     return Workflow(config)
+
+
+def _negative_output_in_year(
+    monkeypatch: pytest.MonkeyPatch,
+    year: int,
+    *,
+    as_hot_as_year_one: bool = False,
+) -> None:
+    """Make the surface plant's net power negative from interval ``year`` on.
+
+    With ``as_hot_as_year_one``, the produced fluid in that interval is
+    also set back to its year-one temperature, so it has not cooled.
+    """
+    original = GraphSurface.check_operable
+
+    def negative_from_year(self: GraphSurface) -> None:
+        if len(self.history.net_power_W) >= year:
+            if as_hot_as_year_one:
+                self.state.T_inlet.mark_stale()
+                self.state.T_inlet.update(self.history.T_inlet[0])
+            raise NegativeNetPowerError("surface plant net_power_W=-1.0 W is negative (forced by test)")
+        original(self)
+
+    monkeypatch.setattr(GraphSurface, "check_operable", negative_from_year)
 
 
 def _failing_in_interval(monkeypatch: pytest.MonkeyPatch, failing: int, error: Exception) -> Workflow:
@@ -51,22 +84,24 @@ def _failing_in_interval(monkeypatch: pytest.MonkeyPatch, failing: int, error: E
     return wf
 
 
-def test_a_plant_that_stops_operating_is_shut_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A failure in year 3 ends the run there: two years recorded, and why it stopped."""
-    error = SaturationError("produced fluid flashes in the well (forced by test)")
-    wf = _failing_in_interval(monkeypatch, 2, error)
+def test_a_cooled_plant_with_negative_output_is_shut_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Negative output in year 3, with the produced fluid cooler than in year 1, ends the run there."""
+    _negative_output_in_year(monkeypatch, _COOLED_YEAR)
+    wf = _workflow()
     wf.run()
 
     assert wf.shut_in is not None
-    assert wf.shut_in.time == pytest.approx(2 * YEAR_TO_SECOND)
-    assert wf.shut_in.reason.startswith("SaturationError: produced fluid flashes")
+    assert wf.shut_in.time == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
+    assert wf.shut_in.reason.startswith("NegativeNetPowerError")
+    assert wf.shut_in.T_produced < wf.shut_in.T_produced_initial
     for component in wf._orchestrator.components.values():  # noqa: SLF001
-        assert len(component.time_history.dt) == 2
+        assert len(component.time_history.dt) == _COOLED_YEAR
 
 
 def test_a_shut_in_plant_keeps_its_last_accepted_state(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every component is left as it was at the end of the last year it operated, not mid-way through the failed one."""
-    wf = _failing_in_interval(monkeypatch, 2, SaturationError("forced by test"))
+    _negative_output_in_year(monkeypatch, _COOLED_YEAR)
+    wf = _workflow()
     wf.run()
 
     reservoir = wf._orchestrator.components["reservoir"]  # noqa: SLF001
@@ -78,16 +113,17 @@ def test_the_economics_count_no_output_after_the_shut_in(monkeypatch: pytest.Mon
     """Net power is averaged over the whole lifetime with zero after the shut-in, and LCOE is costed on that."""
     full = _workflow()
     full.run()
-    shut = _failing_in_interval(monkeypatch, 2, SaturationError("forced by test"))
+    _negative_output_in_year(monkeypatch, _COOLED_YEAR)
+    shut = _workflow()
     shut.run()
 
     econ = shut._economic.state  # type: ignore[union-attr]  # noqa: SLF001
-    assert econ.operating_fraction.get_fresh() == pytest.approx(2 / _YEARS)
-    assert econ.shut_in_time.get_fresh() == pytest.approx(2 * YEAR_TO_SECOND)
+    assert econ.operating_fraction.get_fresh() == pytest.approx(_COOLED_YEAR / _YEARS)
+    assert econ.shut_in_time.get_fresh() == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
     surface = shut._orchestrator.components["surface"]  # noqa: SLF001
-    operating_mean = sum(surface.history.net_power_W) / 2
+    operating_mean = sum(surface.history.net_power_W) / _COOLED_YEAR
     # Parasitic loads the economics subtract keep this from being exact; the scaling is.
-    assert econ.net_power_W.get_fresh() < operating_mean * 2 / _YEARS
+    assert econ.net_power_W.get_fresh() < operating_mean * _COOLED_YEAR / _YEARS
     full_econ = full._economic.state  # type: ignore[union-attr]  # noqa: SLF001
     assert full.shut_in is None
     assert full_econ.shut_in_time.get_fresh() == float("inf")
@@ -95,31 +131,31 @@ def test_the_economics_count_no_output_after_the_shut_in(monkeypatch: pytest.Mon
     assert full_econ.LCOE.get_fresh() < econ.LCOE.get_fresh()
 
 
-def test_negative_output_after_the_first_year_shuts_the_plant_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The surface plant's operability check, not only a failed solve, shuts the plant in."""
-
-    def negative_from_year_two(self: GraphSurface) -> None:
-        if len(self.history.net_power_W) >= 1:
-            raise NegativeNetPowerError("surface plant net_power_W=-1.0 W is negative (forced by test)")
-
-    monkeypatch.setattr(GraphSurface, "check_operable", negative_from_year_two)
-    wf = _workflow()
-    wf.run()
-
-    assert wf.shut_in is not None
-    assert wf.shut_in.time == pytest.approx(YEAR_TO_SECOND)
-    assert "NegativeNetPowerError" in wf.shut_in.reason
+def test_negative_output_without_cooling_is_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """If the produced fluid is as hot as in year 1, cooling did not stop the plant, so the failure is raised."""
+    _negative_output_in_year(monkeypatch, _COOLED_YEAR, as_hot_as_year_one=True)
+    with pytest.raises(NegativeNetPowerError, match="forced by test"):
+        _workflow().run()
 
 
-def test_a_plant_that_never_operated_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    """In the first year the same failure means the design does not work at all, so it is raised."""
-    wf = _failing_in_interval(monkeypatch, 0, SaturationError("forced by test"))
-    with pytest.raises(SaturationError, match="forced by test"):
-        wf.run()
+def test_negative_output_in_the_first_year_is_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In the first year negative output means the design does not work at all, so it is raised."""
+    _negative_output_in_year(monkeypatch, 0)
+    with pytest.raises(NegativeNetPowerError, match="forced by test"):
+        _workflow().run()
 
 
-def test_a_design_limit_is_raised_whenever_it_is_met(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A fracking violation is a design limit, not the reservoir running out of heat: it is never a shut-in."""
-    wf = _failing_in_interval(monkeypatch, 2, FrackingViolationError("forced by test"))
-    with pytest.raises(FrackingViolationError, match="forced by test"):
+@pytest.mark.parametrize(
+    "error",
+    [
+        SaturationError("produced fluid flashes in the well (forced by test)"),
+        InvalidPowerStateError("condensate_pump reports P=-1.0 W (negative) (forced by test)"),
+        FrackingViolationError("forced by test"),
+    ],
+    ids=lambda e: type(e).__name__,
+)
+def test_a_failure_after_the_first_year_is_raised(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    """A failed solve is raised in any year, even once the produced fluid has cooled: it is never a shut-in."""
+    wf = _failing_in_interval(monkeypatch, _COOLED_YEAR, error)
+    with pytest.raises(type(error), match="forced by test"):
         wf.run()

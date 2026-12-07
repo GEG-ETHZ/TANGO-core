@@ -21,10 +21,11 @@
 # in the first year. At this config's 147 kg/s the rock between the fractures
 # (see the reservoir block) is soon depleted: ~145 degC at the wellhead by
 # year 4 and ~113 degC in year 6, when net power has fallen from 7.6 MW
-# (year 1) to 0.2 MW. In year 7 the plant can no longer run (its condensate
-# pump would have to generate power) and is shut in for the rest of the
-# 20 years. The design point was picked with the former lumped reservoir and
-# 500 m well spacing, not for this geometry; see GitHub #121.
+# (year 1) to 0.2 MW. In year 8 the run fails: its condensate pump would
+# have to generate power, an error rather than a shut-in (only negative
+# net output shuts a plant in). The design point was picked with the
+# former lumped reservoir and 500 m well spacing, not for this geometry;
+# see GitHub #121.
 #
 # Site parameters (Triemli-like, deepened):
 #   surface temperature : 11 degC (284.15 K)

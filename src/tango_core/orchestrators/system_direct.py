@@ -27,11 +27,11 @@ classes is a topology question (does this graph declare a BC-iteration
 circuit at all); InjectionPolicy is the sole authority over how many passes
 a single sync interval takes once that topology choice has been made.
 
-A plant that has run for at least one interval and then can no longer
-operate (``SHUT_IN_ERRORS``), typically because the reservoir has cooled
-too far, is shut in: the run stops there, keeps the record of every
-interval before it, and the economics count zero output for the rest of
-the lifetime (see ``SystemDirect.run``).
+A plant whose produced fluid has cooled so far, after its first
+interval, that it no longer delivers its output is shut in: the run stops
+there, keeps the record of every interval before it, and the economics
+count zero output for the rest of the lifetime (see ``SystemDirect.run``).
+Every other failure ends the run with an error.
 """
 
 from __future__ import annotations
@@ -42,15 +42,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from tango_core.components.economic.base import EconomicComponent
+from tango_core.components.surface.base import SurfaceComponent
 from tango_core.core.component import FlowComponent
 from tango_core.core.errors import (
     ConfigError,
-    ConvergenceError,
     CoolPropError,
-    InvalidPowerStateError,
-    SaturationError,
-    TESPyError,
-    WellPressureCollapseError,
+    NegativeNetPowerError,
+    NegativeNetThermalError,
 )
 from tango_core.core.orchestrator import Orchestrator
 from tango_core.core.stream import Stream
@@ -58,24 +56,17 @@ from tango_core.core.time_stepping import SyncInterval, SyncRule, TimeStep, Time
 
 logger = logging.getLogger(__name__)
 
-SHUT_IN_ERRORS: tuple[type[Exception], ...] = (
-    InvalidPowerStateError,
-    SaturationError,
-    CoolPropError,
-    ConvergenceError,
-    TESPyError,
-    WellPressureCollapseError,
-)
-"""Failures that, after the plant's first interval, shut it in instead of ending the run with an error.
+SHUT_IN_ERRORS: tuple[type[Exception], ...] = (NegativeNetPowerError, NegativeNetThermalError)
+"""The failures that can shut a plant in: its converged net output is negative.
 
-Each is what a plant meets when its operating point stops working, most
-often because the produced fluid has cooled: net output turns negative, a
-pump would have to generate power, the fluid's state leaves the range a
-component or property lookup handles, or the circuit no longer converges.
-In the first interval the same failure means the design never worked, and
-it is raised. Design limits that do not come from the reservoir changing
-(``FrackingViolationError``, ``CoolingLimitError``, ``ConfigError``) and
-internal errors are always raised.
+They shut the plant in only when ``Component.check_operable`` raises them
+after the first interval and the produced fluid reaching the surface plant
+has cooled since the first interval (``SystemDirect.run``). Every other
+failure, including these two when the fluid has not cooled, ends the run
+with an error: a solve that fails, a pump that would have to generate
+power, or a fluid state out of range may come from the plant cooling, but
+may as well come from a model limit or a bug, and only an error lets
+someone find out which.
 """
 
 
@@ -87,6 +78,10 @@ class ShutIn:
     """Start of the interval the plant could not operate in; it ran up to here (s)."""
     reason: str
     """The failure that stopped it, with its type, e.g. ``NegativeNetPowerError: ...``."""
+    T_produced: float
+    """Temperature of the produced fluid reaching the surface plant in the interval it could not operate in (K)."""
+    T_produced_initial: float
+    """The same temperature in the first interval (K); higher than ``T_produced``."""
 
 
 class SystemDirect(Orchestrator):
@@ -326,29 +321,33 @@ class SystemDirect(Orchestrator):
         """Execute every sync interval, then the economic finalize step (if any).
 
         An interval is accepted once it has solved and every component finds
-        it operable (``Component.check_operable``). If one of
-        ``SHUT_IN_ERRORS`` stops an interval after the first, the plant is
-        shut in: every component goes back to its state at the end of the
-        last accepted interval, ``shut_in`` records when and why, and the
-        remaining intervals are not run. The economics then spread the
-        costs over the energy produced before the shut-in.
+        it operable (``Component.check_operable``). The plant is shut in
+        when an interval after the first solves but its net output is
+        negative (one of ``SHUT_IN_ERRORS`` from ``check_operable``) and
+        the produced fluid reaching the surface plant is cooler than in the
+        first interval: every component goes back to its state at the end
+        of the last accepted interval, ``shut_in`` records when and why,
+        and the remaining intervals are not run. The economics then count
+        zero output for the rest of the lifetime.
 
         Raises:
-            TangoError: One of ``SHUT_IN_ERRORS`` in the first interval,
-                where the design never operated, or any other failure in
-                any interval.
+            TangoError: Any failure to solve an interval; and one of
+                ``SHUT_IN_ERRORS`` in the first interval, where the design
+                never operated, or when the produced fluid has not cooled,
+                so cooling is not what stopped the plant.
         """
         self.shut_in = None
         for interval in self.intervals:
             accepted = self._snapshot_components()
+            self.run_interval(interval.index)
             try:
-                self.run_interval(interval.index)
                 for component in self._ordered:
                     component.check_operable()
             except SHUT_IN_ERRORS as exc:
-                if interval.index == 0:
+                cooling = self._produced_cooling(interval)
+                if cooling is None:
                     raise
-                self._shut_in(interval, exc, accepted)
+                self._shut_in(interval, exc, accepted, cooling)
                 break
             for component in self._ordered:
                 component.accept_timestep()
@@ -362,11 +361,29 @@ class SystemDirect(Orchestrator):
             c.component_idx: (c.snapshot_convergence_state(), copy.deepcopy(c.outlet)) for c in self._ordered
         }
 
+    def _produced_cooling(self, interval: SyncInterval) -> tuple[float, float] | None:
+        """``(T now, T in the first interval)`` of the fluid reaching the surface plant, if it has cooled since.
+
+        None in the first interval, without a surface plant, and when the
+        fluid is no cooler than in the first interval.
+        """
+        surface = next((c for c in self._ordered if isinstance(c, SurfaceComponent)), None)
+        if interval.index == 0 or surface is None:
+            return None
+        recorded: list[float] = getattr(getattr(surface, "history", None), "T_inlet", [])
+        if not recorded:
+            return None
+        t_now: float = surface.state.T_inlet.get_fresh()
+        if t_now >= recorded[0]:
+            return None
+        return t_now, recorded[0]
+
     def _shut_in(
         self,
         interval: SyncInterval,
         exc: Exception,
         accepted: dict[int, tuple[Any, Stream]],
+        cooling: tuple[float, float],
     ) -> None:
         """Stop the plant at the start of ``interval``, restoring every component to ``accepted``."""
         for component in self._ordered:
@@ -375,12 +392,21 @@ class SystemDirect(Orchestrator):
             component.outlet = outlet
             component.discard_held_steps()
         reason = f"{type(exc).__name__}: {exc}"
-        self.shut_in = ShutIn(time=interval.t_start, reason=reason)
+        t_now, t_initial = cooling
+        self.shut_in = ShutIn(
+            time=interval.t_start,
+            reason=reason,
+            T_produced=t_now,
+            T_produced_initial=t_initial,
+        )
         logger.warning(
-            "Plant shut in at %.6g s (sync interval %d of %d): it can no longer operate. %s",
+            "Plant shut in at %.6g s (sync interval %d of %d): the produced fluid has cooled from %.1f K "
+            "to %.1f K and the plant no longer delivers its output. %s",
             interval.t_start,
             interval.index + 1,
             len(self.intervals),
+            t_initial,
+            t_now,
             reason,
         )
 

@@ -39,14 +39,25 @@ from typing import Any
 import pytest
 
 from tango_core.components.well.grouped_subsurface import NumericalGroupedSubsurface
+from tango_core.core.errors import InvalidPowerStateError, SaturationError
 from tango_core.workflows.workflow import Workflow
 
 TEMPLATES_DIR = Path(__file__).parents[2] / "templates"
 
+
+def _fails_before_the_end(error: type[Exception], how: str) -> Any:
+    """A template whose design point fails part-way through its run (``.agent/FINDINGS.md`` F29).
+
+    Its golden is NaN until the design point is re-optimized and the
+    template runs to the end again.
+    """
+    return pytest.mark.xfail(raises=error, strict=True, reason=f"{how}; re-optimize the design point (F29)")
+
+
 # (filename, golden LCOE)
 # Values captured by actually running each config at its own
 # sim_config.num_tsteps -- see this module's own docstring for how/why.
-_CONFIGS: list[tuple[str, float]] = [
+_CONFIGS: list[Any] = [
     ("AGS_direct_heat.yml", 0.7191321530423379),
     ("AGS_ORC_electric.yml", 2.061905093287347),
     ("AGS_ORC_electric_grouped_subsurface.yml", 3.4193617636891585),
@@ -55,12 +66,27 @@ _CONFIGS: list[tuple[str, float]] = [
     ("CO2_AGS_electric.yml", 1.6625122145149076),
     ("CO2_AGS_ORC_electric.yml", 4.038549428101339),
     ("CO2_EGS_direct_heat.yml", 0.1462304427776843),
-    ("CO2_EGS_electric.yml", 0.3874779252620634),
-    ("CO2_EGS_ORC_electric.yml", 0.949377254631115),
+    pytest.param(
+        "CO2_EGS_electric.yml",
+        float("nan"),
+        marks=_fails_before_the_end(
+            SaturationError,
+            "the produced CO2 nears saturation in the well in year 16",
+        ),
+    ),
+    pytest.param(
+        "CO2_EGS_ORC_electric.yml",
+        float("nan"),
+        marks=_fails_before_the_end(InvalidPowerStateError, "orc_feed_pump would generate power in year 21"),
+    ),
     ("CPG_direct_heat.yml", 0.056466163448062386),
     ("CPG_electric.yml", 0.3038099358259784),
     ("EGS_direct_heat.yml", 0.05510589006147014),
-    ("EGS_electric.yml", 0.8098813695873495),
+    pytest.param(
+        "EGS_electric.yml",
+        float("nan"),
+        marks=_fails_before_the_end(InvalidPowerStateError, "condensate_pump would generate power in year 8"),
+    ),
     ("hydro_df_electric.yml", 0.4236438278706548),
     ("hydro_direct_heat.yml", 0.03600456578455728),
     ("hydro_ORC_electric.yml", 0.32694303779297584),
@@ -71,10 +97,13 @@ _CONFIGS: list[tuple[str, float]] = [
 ]
 
 
+_IDS = [(c.values if hasattr(c, "values") else c)[0] for c in _CONFIGS]
+
+
 def test_every_template_is_covered() -> None:
     """Every templates/*.yml is in _CONFIGS above."""
     on_disk = {p.name for p in TEMPLATES_DIR.glob("*.yml")}
-    covered = {name for name, _ in _CONFIGS}
+    covered = set(_IDS)
     missing = on_disk - covered
     assert not missing, (
         f"templates/ has file(s) with no regression coverage: {sorted(missing)} -- "
@@ -105,7 +134,7 @@ _MIN_RELATIVE_SPREAD = 1e-2
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize(("filename", "reference_lcoe"), _CONFIGS, ids=[c[0] for c in _CONFIGS])
+@pytest.mark.parametrize(("filename", "reference_lcoe"), _CONFIGS, ids=_IDS)
 def test_template_full_run(
     filename: str,
     reference_lcoe: float,

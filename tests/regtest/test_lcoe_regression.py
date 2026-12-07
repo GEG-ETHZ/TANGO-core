@@ -1018,21 +1018,19 @@ def test_condensing_below_cooling_limit_is_rejected(
 
 
 def test_depleted_plant_reports_its_own_failure_not_a_retried_pump() -> None:
-    """A depleted ORC plant is shut in for its ORC feed pump's failure, not a misleading retried-pump error.
+    """A depleted ORC plant reports its ORC feed pump's failure, not a misleading retried-pump error.
 
-    CO2_EGS_ORC_electric.yml at 80 kg/s cools its reservoir until, in year
-    16, the ORC loop's feed pump reports negative power, and the plant is
-    shut in. That isn't about circulation_control, so the PumpOrValve
-    fallback must not retry with it as a pump (which used to surface as
-    "circulation_control reports P=... (negative)").
+    CO2_EGS_ORC_electric.yml at 80 kg/s cools its reservoir until the ORC
+    loop's feed pump reports negative power. That is raised, not a
+    shut-in: only negative net output is. It isn't about
+    circulation_control, so the PumpOrValve fallback must not retry with it
+    as a pump (which used to surface as "circulation_control reports P=...
+    (negative)").
     """
     config = yaml.safe_load((TEMPLATES_DIR / "CO2_EGS_ORC_electric.yml").read_text(encoding="utf-8"))
     config["sim_config"]["mass_rate"] = 80
-    wf = Workflow(config)
-    wf.run()
-    assert wf.shut_in is not None
-    assert wf.shut_in.reason.startswith("InvalidPowerStateError")
-    assert "orc_feed_pump" in wf.shut_in.reason
+    with pytest.raises(InvalidPowerStateError, match="orc_feed_pump"):
+        Workflow(config).run()
 
 
 def test_pump_or_valve_does_not_retry_on_an_unrelated_invalid_state(
