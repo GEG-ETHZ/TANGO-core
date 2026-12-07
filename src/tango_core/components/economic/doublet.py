@@ -20,6 +20,10 @@ coefficients are overridable ``Field``s, its shape is not), and computes
 permitting, exploration, the capital recovery factor, O&M, and the
 levelized cost.
 
+The drilling, permitting and exploration formulas are genGEO's (see
+docs/SOURCES.md#adams2020gengeo), whose code cites no primary source for
+them (``.agent/FINDINGS.md`` F29).
+
 Runs exactly once, after every physical timestep completes; see
 ``EconomicComponent``'s (``base.py``) and ``SystemDirect.finalize()``'s
 docstrings for why. Equipment sizing and the LCOE denominator use run means,
@@ -265,6 +269,8 @@ class DoubletEconomicComponent(EconomicComponent):
         ``a``/``b``/``c`` are ``gengeo_quadratic_length_coeff``/
         ``gengeo_diameter_length_coeff``/``gengeo_mobilization_cost_usd``
         (H2O — the CO2-specific ``dC_CO2_well`` add-on is 0 for this fluid).
+        genGEO's well-cost model and default coefficients
+        (docs/SOURCES.md#adams2020gengeo).
         """
         return (
             X_IC_WELLS
@@ -351,13 +357,13 @@ class DoubletEconomicComponent(EconomicComponent):
     # ------------------------------------------------------------------
 
     def _compute_permitting_capex(self) -> float:
-        """``C = X_IC*X_PC*PPI_Permit*665700`` (H2O; 0 for BROWN_FIELD)."""
+        """``C = X_IC*X_PC*PPI_Permit*665700`` (H2O; 0 for BROWN_FIELD), genGEO's (docs/SOURCES.md#adams2020gengeo)."""
         if self.project_maturity == ProjectMaturity.BROWN_FIELD:
             return 0.0
         return X_IC_WELLS * X_PC_WELLS * PPI_PERMIT * PERMITTING_BASE_COST_USD
 
     def _compute_exploration_capex(self) -> float:
-        """``C = X_IC*X_PC*PPI_O&G-s*508000`` (H2O; 0 for BROWN_FIELD)."""
+        """``C = X_IC*X_PC*PPI_O&G-s*508000`` (H2O; 0 for BROWN_FIELD), genGEO's (docs/SOURCES.md#adams2020gengeo)."""
         if self.project_maturity == ProjectMaturity.BROWN_FIELD:
             return 0.0
         return X_IC_WELLS * X_PC_WELLS * PPI_O_AND_G_S * EXPLORATION_BASE_COST_USD

@@ -595,7 +595,20 @@ goal is a general modeling/scripting-bridge tool, not only a SaaS-tier feature.
 
 Moved to [GitHub #102](https://github.com/GEG-ETHZ/TANGO-core/issues/102), which holds the full design text and the first step taken toward it (the `grouped_subsurface` component).
 
-#### Object-oriented per-component economics — capex/opex/periodic cost tiers (alternative to a centralized economic component) — parked, needs careful thought
+#### Object-oriented per-component economics — capex/opex/periodic cost tiers (alternative to a centralized economic component) — adopted for capex and O&M
+
+**Adopted by `add-component-costs` (2026-12).** FlexGEO needs components
+that are not TESPy networks costed (the RevORC surface, models behind the
+wrapper base), so the decision below to keep the central component was
+revisited. Each component now reports its own `cost_items` and, for wells,
+`drilling_quantities`; the asset-group question is answered by pricing
+drilling per asset group in the economic component, which keeps project
+costs and financing. The surface-plant and permitting/exploration questions
+raised below were settled the same way: `GraphSurface` reports items from
+its node history, and permitting and exploration stay central. The periodic
+tier is not built: each cost will be discounted in its own year, as its own
+change (`add-component-costs` design D8). The note below is kept as the
+record of the earlier decision.
 
 Raised 2026-08-17 while fixing `DoubletEconomicComponent`'s (`components/economic/
 doublet.py`) well-costing logic (it was crashing on `opt_AGS_direct_heat`'s
