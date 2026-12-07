@@ -18,6 +18,19 @@ setup-raft:
 setup-raft:
     uv sync --group raft
 
+# Add the optional RAFT surrogate (needed only for `grouped_subsurface` variant `raft_surrogate`),
+# and keep it installed across direnv's exact `uv sync` via the git-ignored .envrc.local.
+# With RAFT too, set TANGO_UV_SYNC_ARGS to both groups: `--group raft --group surrogate`.
+[unix]
+setup-surrogate:
+    uv sync --group surrogate
+    grep -qs 'TANGO_UV_SYNC_ARGS' .envrc.local || echo 'export TANGO_UV_SYNC_ARGS="--group surrogate"' >> .envrc.local
+    command -v direnv >/dev/null 2>&1 && direnv allow . || true
+
+[windows]
+setup-surrogate:
+    uv sync --group surrogate
+
 [unix]
 _setup-raft-hint:
     @grep -qs 'TANGO_UV_SYNC_ARGS' .envrc.local || echo "For the optional RAFT simulator, also run 'just setup-raft' (once per clone or worktree)."

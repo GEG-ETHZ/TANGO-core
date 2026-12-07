@@ -9,7 +9,7 @@ path = [
     "**.md", "**.yml", "**.yaml", "**.drawio", "**.svg", "**.sh",
     "**.lock", "**.toml", "**.png", "**.json", "**.jpg", "**.txt",
     "**.typed", "**.msh", "**.ini", "**.hash", "**.geo", "**.csv",
-    "**.css", "**.cff", "**.gitignore", "**.ignore", "**.envrc", "**.editorconfig",
+    "**.npz", "**.css", "**.cff", "**.gitignore", "**.ignore", "**.envrc", "**.editorconfig",
     "**.dvcignore", "**.zprofile", "justfile", ".dvc/config",
 ]
 SPDX-FileCopyrightText = "2025 ETH Zurich"

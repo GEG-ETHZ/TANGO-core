@@ -58,6 +58,19 @@ jobs:
       # encoding (see pytest.ini), which breaks on Windows.
       - run: uv run python -X warn_default_encoding -m pytest -m "not slow and not perf" tests/ -v
 
+  surrogate:
+    # The optional `surrogate` group (grouped_subsurface variant `raft_surrogate`): numpy and pyyaml
+    # only. The test job above doesn't install it, so its tests skip there.
+    # The group's tests and the surrogate template run on the real trained surrogate in
+    # templates/surrogate/; they skip in every job without it.
+    name: tests with the surrogate (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked --group surrogate
+      - run: uv run python -X warn_default_encoding -m pytest tests/unit/test_surrogate_wrapper.py -v
+
   newer-python:
     # Development runs on Python 3.11 with uv.lock (the jobs above), but
     # requires-python also allows 3.12 and 3.13. Install tango-core the way a

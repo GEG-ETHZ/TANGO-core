@@ -79,6 +79,9 @@ docs = [
     "zensical==0.0.68", # docs site generator (reads mkdocs.yml); `uv run --group docs zensical serve`
     "mkdocstrings-python==2.0.9", # API reference pages from the Google-style docstrings
 ]
+surrogate = [
+    "raft-ags-surrogate",
+]
 
 # PyPI shows README.md as the project page but can't resolve relative paths,
 # so the copy in the package metadata points them at GitHub: images at the
@@ -165,6 +168,11 @@ packages = ["src/tango_core"]
 "templates/raft/AGS_single.geo" = "tango_core/templates/raft/AGS_single.geo"
 "templates/raft/AGS_single.msh" = "tango_core/templates/raft/AGS_single.msh"
 "templates/raft/config_example_AGS_coupled_single.yaml" = "tango_core/templates/raft/config_example_AGS_coupled_single.yaml"
+"templates/surrogate/P_inj.npz" = "tango_core/templates/surrogate/P_inj.npz"
+"templates/surrogate/T_prod.npz" = "tango_core/templates/surrogate/T_prod.npz"
+"templates/surrogate/fixtures.json" = "tango_core/templates/surrogate/fixtures.json"
+"templates/surrogate/surrogate.json" = "tango_core/templates/surrogate/surrogate.json"
+"templates/AGS_ORC_electric_surrogate.yml" = "tango_core/templates/AGS_ORC_electric_surrogate.yml"
 
 # User-facing docs from docs/. Files are listed individually, not the whole
 # directory: docs/ also holds the developer docs (task log, roadmap, design
@@ -301,6 +309,7 @@ style = { depends-on = ["fmt", "lint"] }
 # can't be a dependency of the published package. `uv sync --locked` without
 # the `raft` group never fetches it.
 geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
+raft-ags-surrogate = { git = "https://github.com/GEG-ETHZ/raft-ags-surrogate", rev = "264cdf138cfaca02e8262abac8a5aa3b99c1733a" }
 
 [tool.uv]
 # Common uv commands:
@@ -433,6 +442,7 @@ module = [
     "sklearn.*",
     "plotly.*",
     "geg_raft.*",  # optional `raft` group; absent in a plain `uv sync`
+    "raft_ags_surrogate.*",  # optional `surrogate` group; absent in a plain `uv sync`
 ]
 ignore_missing_imports = true
 
@@ -467,6 +477,7 @@ replace-imports-with-any = [
     "sklearn.**",
     "plotly.**",
     "geg_raft.**",
+    "raft_ags_surrogate.**",
 ]
 
 [tool.ty.rules]

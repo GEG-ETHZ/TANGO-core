@@ -17,6 +17,10 @@ by different models behind the same config shape:
   the surrounding rock (see ``tango_core.external.raft_wrapper``). Its segment
   blocks give only geometry (``well_length``, ``diameter``,
   ``pipe_roughness``), and a ``raft:`` block names RAFT's config template.
+- ``SurrogateGroupedSubsurface`` (variant ``raft_surrogate``): a trained surrogate of
+  RAFT's loop model (see ``tango_core.external.surrogate_wrapper``) in RAFT's
+  place. The same segment blocks, and a ``raft_surrogate:`` block in place of
+  ``raft:``; a case outside the surrogate's trained domain raises.
 
 The loop's geometry is given as three segment blocks, each a well config::
 
@@ -110,6 +114,7 @@ from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 from tango_core.external.raft_wrapper import LoopGeometry, RaftWrapper
+from tango_core.external.surrogate_wrapper import SurrogateWrapper
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
 """The loop's segment blocks, in flow order."""
@@ -459,16 +464,17 @@ class WellSegment(BaseModel):
     ``tango_core.workflows.linked_quantities``)."""
 
 
-class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
-    """Closed loop simulated by RAFT: wells and surrounding rock (see ``tango_core.external.raft_wrapper``).
+class ExternalGroupedSubsurface(GroupedSubsurfaceComponent, ABC):
+    """Abstract base for a loop whose wells and rock an external model simulates (RAFT or its surrogate).
 
-    RAFT models the loop as one well with one diameter and roughness, so the
-    three segments must share them. The segment lengths must match the well
-    alignment in RAFT's config template, which its mesh was built for.
+    The model models the loop as one well with one diameter and roughness, so
+    the three segments must share them. A subclass names the model behind the
+    same coupling (``model_wrapper``): ``prepare``, ``solve``, ``accept``, and
+    a recorded ``state`` and ``history``.
     """
 
     keeps_external_state: ClassVar[bool] = True
-    """RAFT holds its own rock and fluid state, committed only by ``accept()``."""
+    """The model holds its own state, committed only by ``accept()``."""
 
     injection_well: WellSegment
     """The injection segment's geometry."""
@@ -476,30 +482,35 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
     """The horizontal segment's geometry."""
     production_well: WellSegment
     """The production segment's geometry."""
-    raft: RaftWrapper
-    """RAFT's config template and the RAFT model run from it, with RAFT's own
-    per-timestep ``state``/``history``."""
+
+    @abstractmethod
+    def model_wrapper(self) -> RaftWrapper | SurrogateWrapper:
+        """Return the wrapper of the model behind this loop."""
+
+    @abstractmethod
+    def _variant(self) -> str:
+        """Return the variant's name, for error messages."""
 
     def segments(self) -> tuple[WellSegment, WellSegment, WellSegment]:
         """Return the three segments in flow order."""
         return self.injection_well, self.horizontal_well, self.production_well
 
     def init(self) -> None:
-        """Check the segments and prepare RAFT's config from its template.
+        """Check the segments and prepare the model from this config.
 
         Raises:
             ConfigError: The segments differ in diameter or roughness, or the
-                RAFT template disagrees with this config (see
-                ``RaftWrapper.prepare``).
+                model's setup disagrees with this config (see
+                ``RaftWrapper.prepare`` and ``SurrogateWrapper.prepare``).
         """
         for quantity in ("diameter", "pipe_roughness"):
             values = {getattr(segment, quantity) for segment in self.segments()}
             if len(values) > 1:
                 raise ConfigError(
-                    f"grouped_subsurface variant 'raft' models the loop as one well, so all three segments "
-                    f"need the same {quantity}; got {sorted(values)}.",
+                    f"grouped_subsurface variant {self._variant()!r} models the loop as one well, so all "
+                    f"three segments need the same {quantity}; got {sorted(values)}.",
                 )
-        self.raft.prepare(
+        self.model_wrapper().prepare(
             self.common,
             LoopGeometry(
                 injection_length=self.injection_well.well_length,
@@ -511,8 +522,8 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
         )
 
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
-        """Run one RAFT trial over this timestep, with RAFT solving for the injection pressure."""
-        result = self.raft.solve(inlet, step.dt, P_outlet)
+        """Run one trial of the model over this timestep, with the model solving for the injection pressure."""
+        result = self.model_wrapper().solve(inlet, step.dt, P_outlet)
         return self._record_loop_state(
             inlet,
             P_inlet=result.P_inlet,
@@ -523,22 +534,23 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
         )
 
     def snapshot_convergence_state(self) -> Any:
-        """Deep-copy the loop's own ``state`` and RAFT's (RAFT restarts each trial from its accepted state itself)."""
-        return {"loop": copy.deepcopy(self.state), "raft": copy.deepcopy(self.raft.state)}
+        """Deep-copy the loop's own ``state`` and the model's (the model restarts each trial from its accepted state itself)."""
+        return {"loop": copy.deepcopy(self.state), "model": copy.deepcopy(self.model_wrapper().state)}
 
     def restore_convergence_state(self, snapshot: Any) -> None:
-        """Restore the loop's own ``state`` and RAFT's from a ``snapshot_convergence_state()`` result."""
+        """Restore the loop's own ``state`` and the model's from a ``snapshot_convergence_state()`` result."""
         self.state = copy.deepcopy(snapshot["loop"])
-        self.raft.state = copy.deepcopy(snapshot["raft"])
+        self.model_wrapper().state = copy.deepcopy(snapshot["model"])
 
     def accept_timestep(self) -> None:
-        """Keep RAFT's last trial for this timestep."""
-        self.raft.accept()
+        """Keep the model's last trial for this timestep."""
+        self.model_wrapper().accept()
 
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
-        """Add RAFT's ``(state, history)`` pair to the loop's own."""
+        """Add the model's ``(state, history)`` pair to the loop's own."""
         pairs = super()._state_history_pairs()
-        pairs.append((self.raft.state, self.raft.history))
+        wrapper = self.model_wrapper()
+        pairs.append((wrapper.state, wrapper.history))
         return pairs
 
     def well_sections(self) -> list[WellSection]:
@@ -548,3 +560,42 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
             WellSection(role, segment.well_length, segment.diameter)
             for role, segment in zip(roles, self.segments(), strict=True)
         ]
+
+
+class RaftGroupedSubsurface(ExternalGroupedSubsurface):
+    """Closed loop simulated by RAFT: wells and surrounding rock (see ``tango_core.external.raft_wrapper``).
+
+    The segment lengths must match the well alignment in RAFT's config
+    template, which its mesh was built for.
+    """
+
+    raft: RaftWrapper
+    """RAFT's config template and the RAFT model run from it, with RAFT's own
+    per-timestep ``state``/``history``."""
+
+    def model_wrapper(self) -> RaftWrapper:
+        """Return RAFT's wrapper."""
+        return self.raft
+
+    def _variant(self) -> str:
+        return "raft"
+
+
+class SurrogateGroupedSubsurface(ExternalGroupedSubsurface):
+    """Closed loop simulated by a trained surrogate of RAFT (see ``tango_core.external.surrogate_wrapper``).
+
+    Swaps in for ``RaftGroupedSubsurface``: change ``variant: raft`` to
+    ``variant: raft_surrogate`` and the ``raft:`` block to a ``raft_surrogate:`` block.
+    A case outside the surrogate's trained domain raises.
+    """
+
+    raft_surrogate: SurrogateWrapper
+    """The surrogate's folder and the surrogate run from it, with the same per-timestep
+    ``state``/``history`` as RAFT's."""
+
+    def model_wrapper(self) -> SurrogateWrapper:
+        """Return the surrogate's wrapper."""
+        return self.raft_surrogate
+
+    def _variant(self) -> str:
+        return "surrogate"

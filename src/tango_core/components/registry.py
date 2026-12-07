@@ -20,7 +20,11 @@ from typing import TYPE_CHECKING
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.reservoir.lumped import LumpedReservoir
 from tango_core.components.surface.graph import GraphSurface
-from tango_core.components.well.grouped_subsurface import NumericalGroupedSubsurface, RaftGroupedSubsurface
+from tango_core.components.well.grouped_subsurface import (
+    NumericalGroupedSubsurface,
+    RaftGroupedSubsurface,
+    SurrogateGroupedSubsurface,
+)
 from tango_core.components.well.lumped import (
     LumpedInjectionWell,
     LumpedProductionWell,
@@ -48,6 +52,7 @@ COMPONENT_REGISTRY: dict[tuple[str, str], type[Component]] = {
     ("horizontal_well", "numerical"): NumericalWell,
     ("grouped_subsurface", "numerical"): NumericalGroupedSubsurface,
     ("grouped_subsurface", "raft"): RaftGroupedSubsurface,
+    ("grouped_subsurface", "raft_surrogate"): SurrogateGroupedSubsurface,
     ("surface", "graph"): GraphSurface,
     ("economic", "doublet"): DoubletEconomicComponent,
 }

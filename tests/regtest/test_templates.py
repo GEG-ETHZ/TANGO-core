@@ -51,6 +51,9 @@ _CONFIGS: list[tuple[str, float]] = [
     ("AGS_ORC_electric.yml", 2.061905093287347),
     ("AGS_ORC_electric_grouped_subsurface.yml", 3.4193617636891585),
     ("AGS_ORC_electric_raft.yml", 2.12360622207039),
+    # Checked against the RAFT line above on 2026-12-07: the same site and plant, run with real RAFT
+    # (LCOE 2.12361) and with the surrogate (2.12495, +0.06%); yearly T_prod within 0.39 K, P_inj within 26 kPa.
+    ("AGS_ORC_electric_surrogate.yml", 2.1249508473902576),
     ("CO2_AGS_direct_heat.yml", 0.38844042532415946),
     ("CO2_AGS_electric.yml", 1.6625122145149076),
     ("CO2_AGS_ORC_electric.yml", 4.038549428101339),
@@ -96,6 +99,8 @@ def _injection_well(comps: dict[str, Any]) -> Any:
 
 # Templates whose subsurface needs the optional RAFT dependency group; skipped without it.
 _NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
+# ... and the optional `surrogate` group.
+_NEEDS_SURROGATE = {"AGS_ORC_electric_surrogate.yml"}
 
 # Smallest change, relative to its largest value, that the main output has to
 # show between t=1 and the last timestep. A run that never advances time
@@ -114,6 +119,8 @@ def test_template_full_run(
     """Run one templates/*.yml at its own full sim_config.num_tsteps and check it."""
     if filename in _NEEDS_RAFT:
         pytest.importorskip("geg_raft")
+    if filename in _NEEDS_SURROGATE:
+        pytest.importorskip("raft_ags_surrogate")
     # RAFT's config template is given relative to the repository root.
     monkeypatch.chdir(TEMPLATES_DIR.parent)
     path = TEMPLATES_DIR / filename

@@ -42,6 +42,7 @@ from tango_core.components.well.grouped_subsurface import (
     SEGMENT_NAMES,
     NumericalGroupedSubsurface,
     RaftGroupedSubsurface,
+    SurrogateGroupedSubsurface,
 )
 from tango_core.workflows.workflow import Workflow
 
@@ -192,6 +193,8 @@ def _named_histories(wf: Workflow) -> list[tuple[str, Any, list[float]]]:
             ]
         elif isinstance(component, RaftGroupedSubsurface):
             named.append((f"{name}.raft", component.raft.history, t_end))
+        elif isinstance(component, SurrogateGroupedSubsurface):
+            named.append((f"{name}.raft_surrogate", component.raft_surrogate.history, t_end))
     return named
 
 

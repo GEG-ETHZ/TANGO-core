@@ -1,0 +1,291 @@
+{
+ "format_version": 1,
+ "description": "Surrogate of a RAFT closed-loop AGS (U-loop) for TANGO's yearly coupling: each year, the production wellhead temperature and the injection wellhead pressure from the loop's static parameters and that year's injection mass rate and temperature and production wellhead pressure. Two fading-memory networks: T_prod from one, P_inj from the other, which uses the predicted T_prod for its thermosiphon.",
+ "usage": "from raft_ags_surrogate.runtime import SurrogateLoop; loop = SurrogateLoop.load(folder); loop.prepare(static); then each step result = loop.solve(mass_rate, T_inlet, P_outlet, dt_seconds) as often as needed, and loop.accept()",
+ "units": "SI: m, K, K/m, W/(m K), kg/m3, J/(kg K), kg/s, Pa, s",
+ "test_metrics": {
+  "random": {
+   "steps": 8520,
+   "T_prod_mae_K": 0.577884720758738,
+   "T_prod_p95_K": 2.284924465667196,
+   "T_prod_within_tol": 0.8820422535211268,
+   "P_inj_mae_kPa": 10.541545683435945,
+   "P_inj_median_share": 0.010902640187462403,
+   "P_inj_within_tol": 0.6272300469483568,
+   "heat_within_tol": 0.8873239436619719
+  },
+  "coupled": {
+   "steps": 2130,
+   "T_prod_mae_K": 0.25807028960422296,
+   "T_prod_p95_K": 0.9479714088574918,
+   "T_prod_within_tol": 0.9511737089201878,
+   "P_inj_mae_kPa": 9.36219084092361,
+   "P_inj_median_share": 0.007760840518009143,
+   "P_inj_within_tol": 0.6816901408450704,
+   "heat_within_tol": 0.7746478873239436
+  },
+  "coupled_narrow": {
+   "steps": 4260,
+   "T_prod_mae_K": 0.3538632584832092,
+   "T_prod_p95_K": 1.3865018324738128,
+   "T_prod_within_tol": 0.9546948356807512,
+   "P_inj_mae_kPa": 7.233119309513434,
+   "P_inj_median_share": 0.010684774878264495,
+   "P_inj_within_tol": 0.6767605633802817,
+   "heat_within_tol": 0.8943661971830986
+  }
+ },
+ "tolerances": "T_prod within max(1 K, 2% of the heat gain); P_inj within 2% of |P_inj - P_prod|; 30-year heat within 2%",
+ "geg_raft_version": "0.2.1",
+ "geg_raft_commit": "2b9c5fed14e7c128911ad8b5acaffc59551bd713",
+ "raft_ags_surrogate_version": "0.1.0",
+ "models": {
+  "T_prod": {
+   "weights": "T_prod.npz",
+   "trained_as": "mlp_all_difference",
+   "torch_file": "T_prod.pt",
+   "kind": "mlp",
+   "config": {
+    "width": 128,
+    "depth": 3,
+    "timescales_years": [
+     1.0,
+     4.0,
+     16.0
+    ],
+    "dt_years": 1.0,
+    "horizon_years": 30.0
+   },
+   "scaling": {
+    "static_ranges": {
+     "depth": [
+      2000.0,
+      8000.0,
+      "linear"
+     ],
+     "lateral_length": [
+      1000.0,
+      8000.0,
+      "linear"
+     ],
+     "thermal_gradient": [
+      0.02,
+      0.07,
+      "linear"
+     ],
+     "surface_temperature": [
+      278.0,
+      303.0,
+      "linear"
+     ],
+     "rock_k": [
+      1.5,
+      4.5,
+      "linear"
+     ],
+     "rock_density": [
+      2400.0,
+      3000.0,
+      "linear"
+     ],
+     "rock_cp": [
+      700.0,
+      1100.0,
+      "linear"
+     ],
+     "diameter": [
+      0.15,
+      0.35,
+      "linear"
+     ],
+     "pipe_roughness": [
+      1e-05,
+      0.001,
+      "log"
+     ]
+    },
+    "control_ranges": {
+     "mass_rate": [
+      5.0,
+      80.0
+     ],
+     "injection_temperature": [
+      293.0,
+      353.0
+     ],
+     "production_pressure": [
+      500000.0,
+      10000000.0
+     ]
+    },
+    "target_mean": [
+     32.17471482485642,
+     782324.0378800092
+    ],
+    "target_std": [
+     25.758451013888557,
+     2187323.1585748508
+    ],
+    "target_kind": "difference",
+    "predicts": [
+     "T_prod",
+     "P_inj"
+    ]
+   }
+  },
+  "P_inj": {
+   "weights": "P_inj.npz",
+   "trained_as": "mlp_all_physics",
+   "torch_file": "P_inj.pt",
+   "kind": "mlp",
+   "config": {
+    "width": 128,
+    "depth": 3,
+    "timescales_years": [
+     1.0,
+     4.0,
+     16.0
+    ],
+    "dt_years": 1.0,
+    "horizon_years": 30.0
+   },
+   "scaling": {
+    "static_ranges": {
+     "depth": [
+      2000.0,
+      8000.0,
+      "linear"
+     ],
+     "lateral_length": [
+      1000.0,
+      8000.0,
+      "linear"
+     ],
+     "thermal_gradient": [
+      0.02,
+      0.07,
+      "linear"
+     ],
+     "surface_temperature": [
+      278.0,
+      303.0,
+      "linear"
+     ],
+     "rock_k": [
+      1.5,
+      4.5,
+      "linear"
+     ],
+     "rock_density": [
+      2400.0,
+      3000.0,
+      "linear"
+     ],
+     "rock_cp": [
+      700.0,
+      1100.0,
+      "linear"
+     ],
+     "diameter": [
+      0.15,
+      0.35,
+      "linear"
+     ],
+     "pipe_roughness": [
+      1e-05,
+      0.001,
+      "log"
+     ]
+    },
+    "control_ranges": {
+     "mass_rate": [
+      5.0,
+      80.0
+     ],
+     "injection_temperature": [
+      293.0,
+      353.0
+     ],
+     "production_pressure": [
+      500000.0,
+      10000000.0
+     ]
+    },
+    "target_mean": [
+     0.22184460107315773,
+     -0.028426285556229794
+    ],
+    "target_std": [
+     0.13331010175164928,
+     0.17998158627498242
+    ],
+    "target_kind": "physics",
+    "predicts": [
+     "T_prod",
+     "P_inj"
+    ]
+   }
+  }
+ },
+ "domain": {
+  "static": {
+   "depth": [
+    2000.0,
+    8000.0
+   ],
+   "lateral_length": [
+    1000.0,
+    8000.0
+   ],
+   "thermal_gradient": [
+    0.02,
+    0.07
+   ],
+   "surface_temperature": [
+    278.0,
+    303.0
+   ],
+   "rock_k": [
+    1.5,
+    4.5
+   ],
+   "rock_density": [
+    2400.0,
+    3000.0
+   ],
+   "rock_cp": [
+    700.0,
+    1100.0
+   ],
+   "diameter": [
+    0.15,
+    0.35
+   ],
+   "pipe_roughness": [
+    1e-05,
+    0.001
+   ]
+  },
+  "controls": {
+   "mass_rate": [
+    5.0,
+    80.0
+   ],
+   "injection_temperature": [
+    293.0,
+    353.0
+   ],
+   "production_pressure": [
+    500000.0,
+    10000000.0
+   ]
+  },
+  "bottom_temperature": [
+   353.15,
+   573.15
+  ],
+  "injection_below_bottom_temperature": true,
+  "step_years": 1.0,
+  "max_steps": 30
+ }
+}
