@@ -205,17 +205,18 @@ class EconomicState(StateMethods):
     CAPEX_total: LockedState[float] = field(default_factory=_ls)  # noqa: N815
     """Sum of all CAPEX categories above ($)."""
     net_power_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Net electric power after parasitic loads, averaged over the whole lifetime
-    with zero after a shut-in (W)."""
+    """Net electric power after parasitic loads, averaged over the time the plant operated,
+    up to a shut-in (W)."""
     net_thermal_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Net thermal power, averaged over the whole lifetime with zero after a shut-in (W)."""
+    """Net thermal power, averaged over the time the plant operated, up to a shut-in (W)."""
     shut_in_time: LockedState[float] = field(default_factory=lambda: _ls(float("inf")))
     """When the plant stopped operating before the end of the run (s); infinite if it never did.
     See ``SystemDirect.run``."""
     operating_fraction: LockedState[float] = field(default_factory=lambda: _ls(1.0))
     """Share of the lifetime the plant operated, 1 without a shut-in (dimensionless)."""
     LCOE: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
-    """Levelized cost of the main product, electricity or heat ($/kWh); NaN when undefined."""
+    """Levelized cost of the main product, electricity or heat ($/kWh), over the years the plant
+    operated; NaN when undefined. See ``_compute_lcoe``."""
     specific_investment_cost: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """CAPEX_total per unit of main-product power ($/kW) -- see ``_compute_specific_investment_cost``."""
     OPEX: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))  # noqa: N815
@@ -284,12 +285,8 @@ class DoubletEconomicComponent(EconomicComponent):
         capex_plant = self._compute_surface_plant_capex(surface, node_detail)
         capex_total = capex_well + capex_permitting + capex_exploration + capex_pipes + capex_plant
 
-        # Averaged over the time the plant operated; zero output after a shut-in brings the
-        # lifetime average down by the share of the lifetime it operated.
-        operating_fraction = self._operating_fraction
-        operating_power_w, operating_thermal_w = self._read_net_power(surface, node_detail, wells)
-        net_power_w = operating_fraction * operating_power_w
-        net_thermal_w = operating_fraction * operating_thermal_w
+        # Averaged over the recorded history, which ends at a shut-in: the time the plant operated.
+        net_power_w, net_thermal_w = self._read_net_power(surface, node_detail, wells)
 
         s.CAPEX_well.update(capex_well)
         s.CAPEX_permitting.update(capex_permitting)
@@ -300,7 +297,7 @@ class DoubletEconomicComponent(EconomicComponent):
         s.net_power_W.update(net_power_w)
         s.net_thermal_W.update(net_thermal_w)
         s.shut_in_time.update(self._shut_in_time)
-        s.operating_fraction.update(operating_fraction)
+        s.operating_fraction.update(self._operating_fraction)
         s.LCOE.update(self._compute_lcoe(capex_total, net_power_w, net_thermal_w))
         s.specific_investment_cost.update(
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),
@@ -729,12 +726,17 @@ class DoubletEconomicComponent(EconomicComponent):
         return power_w, thermal_w
 
     def _compute_lcoe(self, capex_total: float, net_power_w: float, net_thermal_w: float) -> float:
-        r"""``CAPEX*(CRF+F_OM) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``.
+        r"""``CAPEX*(CRF+F_OM) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``, over the years the plant operated.
 
-        ``t`` (project lifetime, years) comes from the end of the run's time
-        grid, set on this component by ``Workflow.__init__``
-        (``_total_project_years``) since it has no ``sim_config`` access of
-        its own.
+        ``CRF = d(1+d)^t / ((1+d)^t - 1)`` is the capital recovery factor:
+        the annuity that repays CAPEX at discount rate ``d`` over ``t``
+        years. ``t`` is the time the plant operated
+        (``_operating_years``): the whole lifetime, the end of the run's
+        time grid set on this component by ``Workflow.__init__``, or the
+        time up to a shut-in. The O&M term ``F_OM`` and the main product's
+        power (averaged over the same years) are per operating year, so a
+        shut-in plant repays its full CAPEX, and pays O&M, over the years it
+        produced, and nothing is charged after it stops.
 
         Guards ``CAPEX <= 0`` and also ``main_power_w <= 0`` → NaN, since a
         negative net power (a real, observed case, ~53/500 designs in the
@@ -751,7 +753,7 @@ class DoubletEconomicComponent(EconomicComponent):
             return float("nan")
 
         d = self.discount_rate
-        t = self._total_project_years
+        t = self._operating_years
         crf = d * (1.0 + d) ** t / ((1.0 + d) ** t - 1.0)
         f_om = self.opex_cost_fraction - (bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price) / capex_total
         return capex_total * (crf + f_om) / (main_power_w * W_TO_KW * self.capacity_factor * YEAR_TO_HOUR)
@@ -820,12 +822,14 @@ class DoubletEconomicComponent(EconomicComponent):
         return f_om * capex_total
 
     @property
-    def _total_project_years(self) -> float:
-        """Total simulated project lifetime (years), for the discounting formulas.
+    def _operating_years(self) -> float:
+        """Time the plant operated (years), the ``t`` of the discounting formulas.
 
-        Converted from ``_lifetime`` (s), which ``Workflow.__init__`` sets
-        from the end of the run's time grid, since this component itself
-        has no ``sim_config`` access.
+        The project lifetime, ``_lifetime`` (s), which ``Workflow.__init__``
+        sets from the end of the run's time grid since this component itself
+        has no ``sim_config`` access, times the share of it the plant
+        operated before a shut-in (``_operating_fraction``, set by
+        ``SystemDirect.finalize``).
         """
         lifetime: float = getattr(self, "_lifetime", float("nan"))
-        return lifetime / YEAR_TO_SECOND
+        return self._operating_fraction * lifetime / YEAR_TO_SECOND

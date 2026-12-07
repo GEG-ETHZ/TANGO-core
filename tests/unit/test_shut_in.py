@@ -8,7 +8,7 @@ output is negative (``check_operable`` raises one of ``SHUT_IN_ERRORS``),
 and the produced fluid reaching the surface plant is cooler than in the
 first interval. The run then stops there: the record keeps every interval
 before it, the components are left in their last accepted state, and the
-economics count zero output for the rest of the lifetime. Every other
+LCOE is an annuity over the years the plant operated. Every other
 failure is raised.
 """
 
@@ -23,7 +23,7 @@ import yaml
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.base import WellComponent
-from tango_core.core.constants import YEAR_TO_SECOND
+from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
 from tango_core.core.errors import (
     FrackingViolationError,
     InvalidPowerStateError,
@@ -111,21 +111,35 @@ def test_a_shut_in_plant_keeps_its_last_accepted_state(monkeypatch: pytest.Monke
     assert reservoir.outlet.h.get_fresh() == reservoir.history.h_outlet[-1]
 
 
-def test_the_economics_count_no_output_after_the_shut_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Net power is averaged over the whole lifetime with zero after the shut-in, and LCOE is costed on that."""
+def test_the_lcoe_of_a_shut_in_plant_is_an_annuity_over_the_years_it_operated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Net power is averaged over the two years the plant ran, and CAPEX is repaid, with O&M, over those two years."""
     full = _workflow()
     full.run()
     _negative_output_in_year(monkeypatch, _COOLED_YEAR)
     shut = _workflow()
     shut.run()
 
-    econ = shut._economic.state  # type: ignore[union-attr]  # noqa: SLF001
+    economic = shut._economic  # noqa: SLF001
+    assert isinstance(economic, DoubletEconomicComponent)
+    econ = economic.state
     assert econ.operating_fraction.get_fresh() == pytest.approx(_COOLED_YEAR / _YEARS)
     assert econ.shut_in_time.get_fresh() == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
     surface = shut._orchestrator.components["surface"]  # noqa: SLF001
-    operating_mean = sum(surface.history.net_power_W) / _COOLED_YEAR
-    # Parasitic loads the economics subtract keep this from being exact; the scaling is.
-    assert econ.net_power_W.get_fresh() < operating_mean * _COOLED_YEAR / _YEARS
+    # Parasitic loads take the rest; nothing is averaged in for the years after the shut-in.
+    assert 0 < econ.net_power_W.get_fresh() < sum(surface.history.net_power_W) / _COOLED_YEAR
+    assert econ.net_power_W.get_fresh() > 0.5 * sum(surface.history.net_power_W) / _COOLED_YEAR
+
+    d = economic.discount_rate
+    crf = d * (1 + d) ** _COOLED_YEAR / ((1 + d) ** _COOLED_YEAR - 1)
+    capex = econ.CAPEX_total.get_fresh()
+    kwh_per_year = econ.net_power_W.get_fresh() * W_TO_KW * economic.capacity_factor * YEAR_TO_HOUR
+    assert econ.LCOE.get_fresh() == pytest.approx(
+        (capex * crf + econ.OPEX.get_fresh()) / kwh_per_year,
+        rel=1e-12,
+    )
+
     full_econ = full._economic.state  # type: ignore[union-attr]  # noqa: SLF001
     assert full.shut_in is None
     assert full_econ.shut_in_time.get_fresh() == float("inf")

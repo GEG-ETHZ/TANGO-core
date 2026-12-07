@@ -62,6 +62,6 @@ except TangoError as exc:
 
 Not every failure is a `TangoError`. A few invalid configs raise a plain `ValueError` or `KeyError`, for example an unknown node type in the plant graph, and a bug can raise anything. `tango_core run` ends both with exit code `1` and a traceback.
 
-An optimization treats the run-stage errors with a *config* cause as an infeasible design and keeps searching; `ConfigError` and the `LockedStateError` family stop it. A design whose plant is shut in after its first interval is not infeasible: it is costed on the energy it produced. The list is `INFEASIBLE_DESIGN_EXCEPTIONS` in [`pymoo_api`](optimization.md).
+An optimization treats the run-stage errors with a *config* cause as an infeasible design and keeps searching; `ConfigError` and the `LockedStateError` family stop it. A design whose plant is shut in after its first interval is not infeasible: its LCOE is an annuity over the years it operated. The list is `INFEASIBLE_DESIGN_EXCEPTIONS` in [`pymoo_api`](optimization.md).
 
 How an error collects the component, the step, and the iteration on its way up is described in [Error tracebacks](../ERROR_TRACEBACKS.md).

@@ -48,8 +48,9 @@ as LCOE does), and the produced fluid
 reaching the surface plant is cooler than in the first timestep: the
 components go back to the last timestep that worked, the loop stops, and
 `Workflow.shut_in` gives the time, the failure, and the produced-fluid
-temperature then and in the first timestep. The economics count zero output
-from then to the end of the lifetime. Negative output in the first
+temperature then and in the first timestep. The levelized cost then covers
+only the time the plant operated: net power is averaged over it, and CAPEX
+is repaid as an annuity over it, with O&M for each year of it. Negative output in the first
 timestep means the design never worked, and is raised; so is negative
 output when the fluid has not cooled. Every other failure is raised in any
 timestep, even when cooling may have caused it, such as a pump that would

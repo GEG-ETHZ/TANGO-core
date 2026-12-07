@@ -154,7 +154,7 @@ class Workflow:
         if self._economic is not None:
             # Total project lifetime (s) — DoubletEconomicComponent needs
             # this for its discount-rate/CRF term but has no sim_config
-            # access of its own (see its _total_project_years property).
+            # access of its own (see its _operating_years property).
             self._economic._lifetime = self._sim_config.end  # noqa: SLF001
 
         components = _build_components(

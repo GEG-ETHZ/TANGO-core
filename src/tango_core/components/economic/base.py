@@ -48,7 +48,8 @@ class EconomicComponent(Component):
     ``sim_config`` access of its own)."""
     _operating_fraction: float = PrivateAttr(default=1.0)
     """Share of the lifetime the plant operated before a shut-in, 1 if it ran
-    to the end — set by ``SystemDirect.finalize()``."""
+    to the end — set by ``SystemDirect.finalize()``; the levelized cost is
+    an annuity over that share of the lifetime."""
     _shut_in_time: float = PrivateAttr(default=float("inf"))
     """When the plant was shut in (s), infinite if it ran to the end — set by
     ``SystemDirect.finalize()``."""

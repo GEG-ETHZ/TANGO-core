@@ -29,8 +29,8 @@ a single sync interval takes once that topology choice has been made.
 
 A plant whose produced fluid has cooled so far, after its first
 interval, that it no longer delivers its output is shut in: the run stops
-there, keeps the record of every interval before it, and the economics
-count zero output for the rest of the lifetime (see ``SystemDirect.run``).
+there, keeps the record of every interval before it, and the levelized
+cost is an annuity over the time it operated (see ``SystemDirect.run``).
 Every other failure ends the run with an error.
 """
 
@@ -328,8 +328,9 @@ class SystemDirect(Orchestrator):
         the produced fluid reaching the surface plant is cooler than in the
         first interval: every component goes back to its state at the end
         of the last accepted interval, ``shut_in`` records when and why,
-        and the remaining intervals are not run. The economics then count
-        zero output for the rest of the lifetime.
+        and the remaining intervals are not run. The economics then repay
+        CAPEX, and charge O&M, over the time the plant operated
+        (``DoubletEconomicComponent._compute_lcoe``).
 
         Raises:
             TangoError: Any failure to solve an interval; and one of

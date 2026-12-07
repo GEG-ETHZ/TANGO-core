@@ -36,8 +36,8 @@ parallel when `n_processes` is above one. A run that fails to converge or
 breaks a physical limit counts as infeasible instead of stopping the search.
 A plant whose net output turns negative after its first timestep because
 its produced fluid has cooled is shut in instead
-([One run, end to end](../runtime/one-run.md)), and is costed on the energy
-it produced; any other failure, in any timestep, makes the design
+([One run, end to end](../runtime/one-run.md)), and its LCOE is an annuity
+over the years it operated; any other failure, in any timestep, makes the design
 infeasible.
 
 ```python

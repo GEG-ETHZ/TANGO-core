@@ -340,7 +340,7 @@ def test_project_lifetime_comes_from_end() -> None:
     wf = _run(_with_time_stepping(_load(_AGS), {"scheme": "times", "times": times}))
     economic = wf._economic  # noqa: SLF001
     assert isinstance(economic, DoubletEconomicComponent)
-    assert economic._total_project_years == pytest.approx(2.0)  # noqa: SLF001
+    assert economic._operating_years == pytest.approx(2.0)  # noqa: SLF001
 
 
 # ---------------------------------------------------------------------------

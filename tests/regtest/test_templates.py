@@ -74,7 +74,7 @@ _CONFIGS: list[Any] = [
             "the produced CO2 nears saturation in the well in year 16",
         ),
     ),
-    ("CO2_EGS_ORC_electric.yml", 0.9418479827044232),
+    ("CO2_EGS_ORC_electric.yml", 0.7615782317766285),
     ("CPG_direct_heat.yml", 0.056466163448062386),
     ("CPG_electric.yml", 0.3038099358259784),
     ("EGS_direct_heat.yml", 0.05510589006147014),
@@ -83,10 +83,10 @@ _CONFIGS: list[Any] = [
         float("nan"),
         marks=_fails_before_the_end(InvalidPowerStateError, "condensate_pump would generate power in year 8"),
     ),
-    ("hydro_df_electric.yml", 0.42022808849789933),
+    ("hydro_df_electric.yml", 0.2994071650774146),
     ("hydro_direct_heat.yml", 0.03600456578455728),
     ("hydro_ORC_electric.yml", 0.32694303779297584),
-    ("hydro_sf_electric.yml", 0.4671921566883908),
+    ("hydro_sf_electric.yml", 0.3490419085515916),
     # A change detector only: five-spot economics and well flows are still
     # those of a single doublet (#109), so this LCOE isn't a valid cost.
     ("hydro_sf_electric_5spot.yml", 0.8108358034934499),
