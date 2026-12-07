@@ -387,6 +387,29 @@ def test_raft_loop_is_drawn_as_its_three_segments(
             )
 
 
+def test_raft_surrogate_loop_is_drawn_as_one_line_from_the_plant_outlet_to_the_production_wellhead() -> None:
+    """The surrogate has no profile along the wells, so the loop is one node: the production wellhead."""
+    pytest.importorskip("raft_ags_surrogate")
+    cfg: dict[str, Any] = yaml.safe_load(
+        Path("templates/AGS_ORC_electric_surrogate.yml").read_text(encoding="utf-8"),
+    )
+    cfg["sim_config"]["num_tsteps"] = 2
+    wf = Workflow(cfg)
+    wf.run()
+    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    assert isinstance(surface, GraphSurface)
+    loop = wf._orchestrator.components["grouped_subsurface"]
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+    for t, frame in enumerate(fig.frames):
+        trace = next(tr for tr in frame.data if tr.name == "outlet -> grouped_subsurface")
+        # from the plant's exit (the injection pressure the loop solved for) to the production wellhead
+        assert trace.y[0] == pytest.approx(loop.history.P_inlet[t] * phase_diagrams.PA_TO_BAR, rel=1e-6)  # type: ignore[attr-defined]
+        assert trace.x[-1] == pytest.approx(loop.history.h_outlet[t] / 1000)  # type: ignore[attr-defined]
+        assert trace.y[-1] == pytest.approx(loop.history.P_outlet[t] * phase_diagrams.PA_TO_BAR)  # type: ignore[attr-defined]
+        assert not any(tr.name and "injection_well" in tr.name for tr in frame.data)
+
+
 def test_pumped_well_line_starts_at_the_pump_suction() -> None:
     """A well with a pump at its inlet is drawn from the upstream outlet (suction), through the discharge, onward.
 

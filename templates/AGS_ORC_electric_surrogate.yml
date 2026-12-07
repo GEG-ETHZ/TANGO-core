@@ -1,8 +1,10 @@
 # tango format — Advanced Geothermal System (AGS), binary (ORC) power
 # extraction, with the subsurface loop simulated by a trained surrogate of RAFT:
-# the surrogate variant of grouped_subsurface (see
-# tango_core.external.surrogate_wrapper). Needs the surrogate package: in a source checkout `just setup-surrogate`, in your own project
-# `uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate"`.
+# the raft_surrogate variant of grouped_subsurface (see
+# tango_core.external.surrogate_wrapper). Needs the surrogate package: in a
+# source checkout `just setup-surrogate`, in your own project
+# `uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate@264cdf138cfaca02e8262abac8a5aa3b99c1733a"`
+# (the commit whose runtime the shipped templates/surrogate/ weights match).
 # Run it from the folder that holds templates/.
 #
 # This is AGS_ORC_electric_raft.yml with `variant: raft_surrogate` and a `raft_surrogate:`

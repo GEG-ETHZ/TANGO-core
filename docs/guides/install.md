@@ -62,11 +62,11 @@ TANGO is released under the Apache License 2.0 (see [`LICENSE.txt`](https://gith
 6. Optional: add the [RAFT surrogate](https://github.com/GEG-ETHZ/raft-ags-surrogate), a fast stand-in for RAFT in the `raft_surrogate` variant, and run `templates/AGS_ORC_electric_surrogate.yml`, which `tango_core init` copied together with the trained surrogate in `templates/surrogate/`:
 
    ```bash
-   uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate"
+   uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate@264cdf138cfaca02e8262abac8a5aa3b99c1733a"
    uv run tango_core run templates/AGS_ORC_electric_surrogate.yml --no-save
    ```
 
-   A run takes about a second.
+   The 25 years take about a second.
 
 To upgrade to the latest release, run `uv lock --upgrade-package tango-core && uv sync`, or `uv add "tango-core==<version>"` for a specific one.
 

@@ -227,6 +227,13 @@ def test_config_round_trips(config: dict[str, Any]) -> None:
     assert Workflow(copy.deepcopy(dumped)).to_dict() == dumped
 
 
+def test_segments_must_share_diameter_and_the_error_names_the_variant(config: dict[str, Any]) -> None:
+    """Different segment diameters are a ``ConfigError`` that names ``raft_surrogate``."""
+    config["components"]["grouped_subsurface"]["horizontal_well"]["diameter"] = 0.25
+    with pytest.raises(ConfigError, match="variant 'raft_surrogate'.*diameter"):
+        Workflow(config)
+
+
 def test_the_two_variants_are_distinct_components() -> None:
     """``variant: raft_surrogate`` builds the surrogate component, not RAFT's."""
     assert not issubclass(SurrogateGroupedSubsurface, RaftGroupedSubsurface)

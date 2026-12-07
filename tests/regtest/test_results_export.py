@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from tango_core import results_export
 from tango_core.workflows.workflow import Workflow
@@ -25,7 +26,12 @@ _N_TSTEPS_FAST = 3
 
 
 def _run_fast(filename: str, request: pytest.FixtureRequest | None = None) -> Workflow:
-    """Run ``filename`` for ``_N_TSTEPS_FAST`` timesteps; a RAFT subsurface runs against the fake RAFT."""
+    """Run ``filename`` for ``_N_TSTEPS_FAST`` timesteps; a RAFT subsurface runs against the fake RAFT, and a RAFT surrogate subsurface
+    against the shipped surrogate (skipped without it).
+    """
+    raw = yaml.safe_load((_TEMPLATES_DIR / filename).read_text(encoding="utf-8"))
+    if any(component.get("variant") == "raft_surrogate" for component in raw["components"].values()):
+        pytest.importorskip("raft_ags_surrogate")  # before from_file, which prepares the surrogate
     cfg = Workflow.from_file(_TEMPLATES_DIR / filename).to_dict()
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
     for component in cfg["components"].values():
@@ -33,6 +39,8 @@ def _run_fast(filename: str, request: pytest.FixtureRequest | None = None) -> Wo
             assert request is not None, f"{filename} needs the fake_raft fixture"
             request.getfixturevalue("fake_raft")
             component["raft"]["template"] = str(request.getfixturevalue("raft_template"))
+        elif component.get("variant") == "raft_surrogate":
+            component["raft_surrogate"]["model"] = str(_TEMPLATES_DIR / "surrogate")
     wf = Workflow(cfg)
     wf.run()
     return wf

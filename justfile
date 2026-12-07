@@ -25,6 +25,7 @@ setup-raft:
 setup-surrogate:
     uv sync --group surrogate
     grep -qs 'TANGO_UV_SYNC_ARGS' .envrc.local || echo 'export TANGO_UV_SYNC_ARGS="--group surrogate"' >> .envrc.local
+    grep -qs 'TANGO_UV_SYNC_ARGS=.*group surrogate' .envrc.local || echo "WARNING: .envrc.local sets TANGO_UV_SYNC_ARGS without '--group surrogate' (for RAFT too, use '--group raft --group surrogate'); direnv's next exact sync would remove the surrogate."
     command -v direnv >/dev/null 2>&1 && direnv allow . || true
 
 [windows]

@@ -598,4 +598,4 @@ class SurrogateGroupedSubsurface(ExternalGroupedSubsurface):
         return self.raft_surrogate
 
     def _variant(self) -> str:
-        return "surrogate"
+        return "raft_surrogate"
