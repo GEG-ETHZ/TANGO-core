@@ -21,6 +21,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from tango_core.components.economic import doublet as economic_module
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.surface.plant_costs import (
@@ -174,6 +175,26 @@ def test_well_capex_brown_field_charges_only_production() -> None:
     """A brown field already has its injection and horizontal wells."""
     economic = _economic(project_maturity="brown_field")
     assert economic._compute_well_capex(_drilling()) == pytest.approx(6378848.429624548, rel=_REL)
+
+
+@pytest.mark.parametrize("maturity", ["green_field", "brown_field"])
+def test_no_production_section_pays_no_production_drilling(maturity: str) -> None:
+    """With nothing on the production side to drill, no production mobilization is charged."""
+    economic = _economic(project_maturity=maturity)
+    without_production = [q for q in _drilling() if q.role is not WellRole.PRODUCTION]
+    expected = (
+        sum(
+            (
+                economic._well_section_cost(q.length_m, q.diameter_m)
+                for q in without_production
+                if maturity == "green_field"
+            ),
+            start=0.0,
+        )
+        / economic_module._DEFAULT_PROBABILITY_OF_SUCCESS
+    )
+    assert economic._compute_well_capex(without_production) == pytest.approx(expected, rel=1e-12)
+    assert economic._compute_well_capex([]) == 0.0
 
 
 def test_split_production_well_pays_one_mobilization() -> None:

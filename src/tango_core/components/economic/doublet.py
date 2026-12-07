@@ -305,19 +305,13 @@ class DoubletEconomicComponent(EconomicComponent):
         Each role's total is divided by the drilling success probability. On
         a ``BROWN_FIELD`` only production is charged: the injection and
         horizontal wells already exist. A circuit with no production section
-        is still charged one production mobilization, as the formula prices a
-        production well of length 0.
+        pays no production drilling, since there is nothing to drill.
         """
         cost_by_role = dict.fromkeys(WellRole, 0.0)
-        production_groups = 0
         for role, length_m, diameter_m in self._drilling_groups(drilling).values():
-            if role is WellRole.PRODUCTION:
-                production_groups += 1
-            elif self.project_maturity == ProjectMaturity.BROWN_FIELD:
+            if role is not WellRole.PRODUCTION and self.project_maturity == ProjectMaturity.BROWN_FIELD:
                 continue
             cost_by_role[role] += self._well_section_cost(length_m, diameter_m)
-        if production_groups == 0:
-            cost_by_role[WellRole.PRODUCTION] = self._well_section_cost(0.0, 0.0)
 
         cost_inj = cost_by_role[WellRole.INJECTION] / _DEFAULT_PROBABILITY_OF_SUCCESS
         cost_horizontal = cost_by_role[WellRole.HORIZONTAL] / _DEFAULT_PROBABILITY_OF_SUCCESS
