@@ -13,6 +13,7 @@ From `1.1.0` on, version numbers follow [Effort-based Versioning (EffVer)](https
 - **Heat exchangers can be costed**: every plant `HeatExchanger`, and every `SimpleHeatExchanger` that is not a cooler or condenser, reports a `heat_exchanger:<node>` cost item, priced on its heat duty or, with the node's `cost_basis: area` and `overall_heat_transfer_coefficient_W_per_m2K`, on its area. The prices are the economic config's `hx_duty_cost_usd_per_W`, `hx_area_cost_usd_per_m2` and `hx_fixed_cost_usd`, which default to 0, so no result changes until they are set.
 - **`economic.startup_pump_sizing`** chooses how the pump that starts a thermosiphon's flow is sized: `first_step_friction` (the default) or `none`, and **`economic.startup_pump_power_fraction`** (default 1.0) sizes it on a share of that power, such as 0.1 for a tenth. See *Changed* for what the default does to LCOE.
 - **Documentation**: new pages list every error class with the stage it occurs at ([Errors](docs/reference/errors.md)), say what repeats exactly between runs ([Reproducibility](docs/runtime/reproducibility.md)), and show where the time of a run goes ([What a run costs](docs/runtime/run-cost.md)). The architecture pages now cover the component names a circuit must use and the values a config gives once; the optimization guide covers stopping and restarting a search.
+- **`tango_core.config`**: a package for logic that works on a config without building or running a workflow. It starts with `resolve_linked_quantities` and `expunge_linked_quantities`, and re-exports `ConfigError` and `TangoError`. Importing it loads no solver (no CoolProp, TESPy, numpy, or scipy), so a web server or a script that only reads or edits configs can use it cheaply. See [Config tools](docs/reference/config-tools.md).
 
 ### Changed
 
@@ -30,6 +31,10 @@ From `1.1.0` on, version numbers follow [Effort-based Versioning (EffVer)](https
   The startup sizing is conservative on purpose: it pushes the full design flow against the loop's friction, although a slower flow often carries itself on far less power. In `CPG_electric` it gives a 453 kW pump, where 10% of the design flow, which still carries itself, would need 4 kW. Set `economic.startup_pump_sizing: none` to size it on running power only.
 - Run averages are time-weighted: net electric and thermal power, the node duties used for plant CAPEX, and downhole pump power each weight a step by its length, so LCOE and the opt apps' mean-power objectives are right on uneven steps. On an even grid the results are unchanged.
 - Each component records the step behind every history entry in a new `time_history` (`t_start` and `dt`, in seconds).
+
+### Deprecated
+
+- Importing from `tango_core.workflows.linked_quantities` still works but warns with a `DeprecationWarning`; import the two functions from `tango_core.config` instead. The old path will be removed in a later release.
 
 ### Breaking
 

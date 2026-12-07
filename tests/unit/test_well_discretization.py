@@ -24,8 +24,8 @@ from tango_core.components.well.numerical import (
     default_num_cells,
     set_well_length,
 )
+from tango_core.config.linked_quantities import expunge_linked_quantities
 from tango_core.core.errors import ConfigError
-from tango_core.workflows.linked_quantities import expunge_linked_quantities
 from tango_core.workflows.workflow import Workflow
 
 _AGS = Path(__file__).resolve().parents[2] / "templates" / "AGS_direct_heat.yml"

@@ -16,12 +16,12 @@ from pydantic import ValidationError
 
 from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.registry import COMPONENT_REGISTRY
+from tango_core.config.linked_quantities import resolve_linked_quantities
 from tango_core.core.component import Component, FlowComponent
 from tango_core.core.errors import ConfigError
 from tango_core.core.specs import Common, Description, Layout, SimConfig
 from tango_core.orchestrators.system_bc_iteration import SystemBCIteration
 from tango_core.orchestrators.system_direct import SystemDirect
-from tango_core.workflows.linked_quantities import resolve_linked_quantities
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ class Workflow:
 
         Linked values across components (e.g. a doublet's reservoir depth and
         its wells' lengths) are filled in and checked first; see
-        ``tango_core.workflows.linked_quantities``.
+        ``tango_core.config.linked_quantities``.
         """
         config = resolve_linked_quantities(config)
         self.title = config.get("title")

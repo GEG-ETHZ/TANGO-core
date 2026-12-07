@@ -40,7 +40,7 @@ class ReservoirComponent(FlowComponent):
     hydro_static_pressure: PositiveFloat = Field(frozen=True)
     """Hydrostatic pressure at reservoir depth (Pa), used only for the
     fracking-safety ceiling. Derived from the config as ``brine_density ×
-    gravity × reservoir_depth`` (see ``tango_core.workflows.linked_quantities``),
+    gravity × reservoir_depth`` (see ``tango_core.config.linked_quantities``),
     so it's the same pressure the reservoir starts at; a config value that
     disagrees raises ``ConfigError``. For another in-situ density, set
     ``brine_density`` and leave this out."""
