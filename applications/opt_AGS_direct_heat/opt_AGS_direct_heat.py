@@ -212,11 +212,16 @@ class _EconomicStateEvaluate:
 
 @dataclass
 class _NegativeMeanThermalPowerEvaluate:
-    """Picklable ``ObjectiveSpec.evaluate``: ``-`` mean of the surface's ``history.net_thermal_W``."""
+    """Picklable ``ObjectiveSpec.evaluate``: ``-`` ``economic.state.net_thermal_W``.
+
+    The net heat LCOH divides by: averaged over the time the plant
+    operated, each step weighted by its length. A design that is shut in
+    early is penalized only through its LCOH, the annuity over its shorter
+    life, not by averaging zero heat into this objective.
+    """
 
     def __call__(self, wf: Workflow) -> float:
-        net_thermal_w: list[float] = wf._orchestrator.components["surface"].history.net_thermal_W  # noqa: SLF001
-        return -sum(net_thermal_w) / len(net_thermal_w)
+        return -float(wf.to_dict()["economic"]["state"]["net_thermal_W"])
 
 
 def _final_production_temperature_c(wf: Workflow) -> float:
