@@ -140,6 +140,36 @@ in turbulent pipe flow. *Journal of Fluids Engineering*, 105(1), 89–90.
   (`core/fluid_utils.py`, `core/physics_models.py`).
 - **Verified:** Crossref.
 
+## McConville2023
+
+McConville, E. (2023). *Fervo's Commercialization Plans for Enhanced
+Geothermal Systems (EGS)*. Presentation, 2023 EGI Technical Conference,
+Salt Lake City, UT, 19 September 2023.
+<https://egi.utah.edu/wp-content/uploads/2023/09/09.45-Emma-McConville-Fervo_EGI_Sept-19-2023.pdf>
+
+- **Used for:** the fracture conductivity behind the EGS templates'
+  `fracture_aperture`: "300 – 400 md-ft", implied by a 150 psi pressure
+  drop across the Project Red reservoir at 15,000 bbl/day through 100
+  fracture flow zones (slide 12). Under the cubic law a conductivity k·w =
+  w³/12 is a hydraulic aperture of 0.10–0.11 mm; the templates use
+  0.12 mm (see their reservoir blocks).
+- **Verified:** read directly (conference slides, not peer reviewed).
+
+## Singh2025
+
+Singh, A., Galban, G., McClure, M., Briggs, K., & Norbeck, J. (2025).
+Designing the record-breaking Enhanced Geothermal System at Project Cape.
+*Proceedings of the 2025 Unconventional Resources Technology Conference*
+(URTeC 4245311). <https://doi.org/10.15530/urtec-2025-4245311>
+
+- **Used for:** the EGS templates' fracture geometry, from Fervo's Project
+  Cape design: 4,700 ft laterals (p. 2), a median propped fracture height of
+  ~550 ft (p. 4), 30 ft cluster spacing (p. 5), and the implemented
+  "500 ft x 200 ft well spacing", 500 ft being the horizontal
+  injector-producer spacing within a bench (p. 19).
+- **Verified:** Crossref; values read directly from the paper. The heights
+  are those of the paper's calibrated simulation, not measurements.
+
 ## SwameeJain1976
 
 Swamee, P.K. & Jain, A.K. (1976). Explicit equations for pipe-flow

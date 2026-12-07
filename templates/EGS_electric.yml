@@ -17,12 +17,14 @@
 # brine reaches the surface at only ~115 degC -- too cold for a flash
 # plant, which works by boiling the brine at reduced pressure; with
 # realistic turbine/pump efficiencies the plant there barely stayed
-# net-positive (LCOE ~31). At 5000 m the brine arrives at ~178 degC in the
-# first year. At this config's 147 kg/s the reservoir cools quickly: ~125 degC
-# by year 4 and ~111 degC by year 19, when net power has fallen from 7.5 MW
-# to almost zero. This design is kept anyway: the optimizer scores LCOE
-# averaged over the run and only rejects negative output, so a plant that
-# idles for its last ~10 years can still be the pick. See GitHub #121.
+# net-positive (LCOE ~31). At 5000 m the brine reaches the wellhead at ~178 degC
+# in the first year. At this config's 147 kg/s the rock between the fractures
+# (see the reservoir block) is soon depleted: ~145 degC at the wellhead by
+# year 4 and ~113 degC in year 6, when net power has fallen from 7.6 MW
+# (year 1) to 0.2 MW. In year 7 the plant can no longer run (its condensate
+# pump would have to generate power) and is shut in for the rest of the
+# 20 years. The design point was picked with the former lumped reservoir and
+# 500 m well spacing, not for this geometry; see GitHub #121.
 #
 # Site parameters (Triemli-like, deepened):
 #   surface temperature : 11 degC (284.15 K)
@@ -67,7 +69,7 @@ common:
   surface_pressure: 100_000     # Pa — ambient
 
 layout:
-  well_spacing: 500.0        # m — typical for EGS doublet
+  well_spacing: 152.4        # m (500 ft), Fervo's Project Cape injector-producer spacing; see the reservoir block
   well_pattern: DOUBLET
 
 sim_config:
@@ -100,17 +102,29 @@ components:
 
   reservoir:
     type: reservoir
-    variant: lumped
+    variant: gringarten
     component_idx: 1
     prev: 0
     next: 2
     reservoir_depth: 5000.0       # m (hypothetical deepened site, see header)
-    thickness: 300.0              # m
-    permeability: 1.0e-13         # m2  (~100 mD — moderate EGS)
-    porosity: 0.1
+    # Heat extraction from parallel fractures, Gringarten et al. (1975) -- see
+    # docs/SOURCES.md#gringarten1975 -- with the fracture geometry of Fervo's
+    # Project Cape design (Singh et al. 2025, docs/SOURCES.md#singh2025): one
+    # fracture per perforation cluster, 30 ft apart along a 4,700 ft lateral,
+    # each ~550 ft high, and the 500 ft injector-producer spacing above. The
+    # design point above was picked with the former lumped reservoir, not
+    # re-optimized for this one.
+    fracture_height: 167.6        # m (550 ft, median propped height)
+    # Hydraulic aperture: Fervo's Project Red fractures conduct 300-400 mD-ft
+    # (McConville 2023, docs/SOURCES.md#mcconville2023), 0.10-0.11 mm under the
+    # cubic law (k w = w^3 / 12). 0.12 mm is the smallest round value that keeps
+    # EGS_direct_heat.yml's 60 kg/s under its flow-induced fracking limit; the
+    # same value is used in all five EGS templates.
+    fracture_aperture: 1.2e-4     # m
+    fracture_count: 157           # 4,700 ft lateral / 30 ft cluster spacing
+    fracture_spacing: 9.144       # m (30 ft cluster spacing)
     # hydro_static_pressure: derived: brine_density x gravity x reservoir_depth (see tango_core.workflows.linked_quantities)
     over_pressure_percentage: 10
-    # well_eff_diameter: derived: mean of the injection and production well diameters (see tango_core.workflows.linked_quantities)
 
   production_well_lower:
     type: production_well
