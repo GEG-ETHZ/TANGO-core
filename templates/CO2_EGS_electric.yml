@@ -22,9 +22,13 @@
 #
 # injection_pressure is 5.87 MPa, the condensing pressure itself and below
 # CO2's 7.38 MPa critical pressure: the CO2 is reinjected as subcooled
-# liquid at the condensing pressure. mass_rate (171 kg/s) and the other
-# design values are set by the opt_CO2_EGS_electric Pareto pick (see the
-# Design point header).
+# liquid at the condensing pressure. The design values are set by the
+# opt_CO2_EGS_electric Pareto pick (see the Design point header), except
+# mass_rate. TEMPORARY: at the pick's 171 kg/s the produced CO2 nears
+# saturation in the production well in year 16 and the run fails, so
+# mass_rate is lowered to 102.6 kg/s, the highest tried that runs all 25
+# years, only so opt_CO2_EGS_electric has a feasible baseline to start
+# from; replace it with the re-optimized pick (.agent/FINDINGS.md F29).
 #
 # Site parameters (Triemli, Zurich) — rock properties/gradient identical to
 # EGS_direct_heat.yml/CO2_EGS_direct_heat.yml, depth deepened (see above):
@@ -57,7 +61,7 @@ sim_config:
                                           # anything here (plain
                                           # production_well, no pump).
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 171.0              # kg/s — see header comment
+  mass_rate: 102.6              # kg/s — see header comment
   bc_checkpoint_idx: 4           # component_idx of the surface (below)
 
 economic:

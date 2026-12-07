@@ -21,11 +21,12 @@
 # in the first year. At this config's 147 kg/s the rock between the fractures
 # (see the reservoir block) is soon depleted: ~145 degC at the wellhead by
 # year 4 and ~113 degC in year 6, when net power has fallen from 7.6 MW
-# (year 1) to 0.2 MW. In year 8 the run fails: its condensate pump would
-# have to generate power, an error rather than a shut-in (only negative
-# net output shuts a plant in). The design point was picked with the
-# former lumped reservoir and 500 m well spacing, not for this geometry;
-# see GitHub #121.
+# (year 1) to 0.2 MW. At that design point's 147 kg/s the run failed in
+# year 8 (its condensate pump would have to generate power). TEMPORARY:
+# mass_rate is lowered to 132.3 kg/s, where the run completes and the
+# plant is shut in after 7 years, only so opt_EGS_electric has a feasible
+# baseline to start from; replace this design point with its Pareto pick
+# (.agent/FINDINGS.md F29, GitHub #121).
 #
 # Site parameters (Triemli-like, deepened):
 #   surface temperature : 11 degC (284.15 K)
@@ -80,7 +81,7 @@ sim_config:
                                           # any component declaring this field
                                           # (surface, pump-bearing production wells)
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 147.0              # kg/s
+  mass_rate: 132.3              # kg/s
   bc_checkpoint_idx: 4           # component_idx of the surface (below)
 
 economic:
