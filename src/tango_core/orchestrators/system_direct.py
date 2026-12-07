@@ -76,6 +76,8 @@ class SystemDirect(Orchestrator):
         self.intervals: list[SyncInterval] = time_stepping.intervals()
         """The run's sync intervals, in order; each pass of ``run()`` solves one."""
         self._economic = economic
+        self._lifetime = time_stepping.end
+        """Project lifetime (s), where every subsystem's grid ends; passed to the economic component."""
 
         # Sort components by component_idx for deterministic solve order.
         self._ordered: list[FlowComponent] = sorted(
@@ -247,24 +249,21 @@ class SystemDirect(Orchestrator):
 
         Called by ``run()`` after the loop over ``self.intervals``
         finishes — not once per interval like ``run_interval()``, because
-        CAPEX sizing and the LCOE denominator both read the physical
-        components' recorded ``history`` over the whole run (run-averaged
-        turbine/pump/HX duty and net power/thermal output; see
-        ``components/economic/doublet.py``), which is complete only after
-        the last timestep.
+        CAPEX sizing and the LCOE denominator both use the physical
+        components' run means (turbine, pump and exchanger duty, net power
+        and heat; see each component's ``sizing``), which are complete only
+        after the last timestep.
 
         The economic component has no ``inlet``/``outlet`` (it is a plain
         ``Component``, not a ``FlowComponent``), so it gets the whole
-        ``components`` dict handed to it directly (a private, non-Pydantic
-        attribute — the same "live cross-reference" pattern ``GraphSurface``
-        already uses for its TESPy network), rather than going through the
-        ``Stream`` hand-off every flow component uses.
+        ``components`` dict and the project lifetime as ``solve()``
+        arguments, rather than going through the ``Stream`` hand-off every
+        flow component uses.
         """
         if self._economic is None:
             return
-        self._economic._components = self._components  # noqa: SLF001
         self._economic.mark_all_stale()
-        self._economic.solve()
+        self._economic.solve(self._components, self._lifetime)
 
     def run(self) -> None:
         """Execute every sync interval, then the economic finalize step (if any)."""

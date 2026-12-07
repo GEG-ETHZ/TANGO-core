@@ -2,7 +2,7 @@
 
 ![System key: surface plant blue, wells purple, reservoir red, economics teal](../diagrams/system-key.drawio.svg){ align=right width="260" }
 
-A TANGO system is a closed loop of components. Each component's `solve(inlet)` turns an inlet `Stream` (temperature, pressure, mass rate, each held in a `LockedState`) into an outlet `Stream`, which the orchestrator passes to the component named by `next`. Components are solved in `component_idx` order; the loop is cut at the injection well, so the surface plant's outlet feeds the injection well on the next pass. Economics (`components/economic`) is not part of the loop: it runs once after the last timestep and prices the wells (geometry, pump power) and the surface plant (turbine, pump, condenser). It does not price the reservoir and never feeds back into the physics.
+A TANGO system is a closed loop of components. Each component's `solve(inlet)` turns an inlet `Stream` (temperature, pressure, mass rate, each held in a `LockedState`) into an outlet `Stream`, which the orchestrator passes to the component named by `next`. Components are solved in `component_idx` order; the loop is cut at the injection well, so the surface plant's outlet feeds the injection well on the next pass. Economics (`components/economic`) is not part of the loop: it runs once after the last timestep and never feeds back into the physics. Each component reports its own costs to it: a well the sections it drills (`drilling_quantities`) and its pump power, the surface plant one item per turbine, pump, cooling tower and heat exchanger (`cost_items`), and the reservoir nothing. See [Economics](../components/economics.md).
 
 ```mermaid
 %%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFFFFF","primaryTextColor":"#202124","primaryBorderColor":"#DADCE0","lineColor":"#5F6368","secondaryColor":"#F8F9FA","tertiaryColor":"#F8F9FA","clusterBkg":"#F8F9FA","clusterBorder":"#DADCE0","edgeLabelBackground":"#FFFFFF"},"flowchart":{"curve":"basis","nodeSpacing":40,"rankSpacing":64,"useMaxWidth":true}} }%%
@@ -19,8 +19,8 @@ flowchart TB
   res -- Stream --> pl
   pl -- Stream --> pu
   pu -- Stream --> surf
-  pu -. "geometry, pump power" .-> eco
-  surf -. "turbine, pump, condenser" .-> eco
+  pu -. "drilled sections, pump power" .-> eco
+  surf -. "equipment cost items" .-> eco
 
   class inj,pl,pu well
   class res res
@@ -76,4 +76,4 @@ In a doublet, `production_well_upper` is a `production_well_with_pump` in the Hâ
 | `surface` | `graph` | `GraphSurface` |
 | `economic` | `doublet` | `DoubletEconomicComponent` |
 
-To add a component, see `src/tango_core/components/AGENTS.md`.
+To add a component, or to cost one, see `src/tango_core/components/AGENTS.md`.

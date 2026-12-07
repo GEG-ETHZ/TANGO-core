@@ -59,9 +59,9 @@ def test_full_yaml_is_reloadable(tmp_path: Path) -> None:
 
     reloaded = Workflow.from_file(tmp_path / "hydro_sf_electric.results.yml")
     assert reloaded.title == wf.title
-    assert reloaded._economic is not None  # noqa: SLF001
-    assert wf._economic is not None  # noqa: SLF001
-    assert reloaded._economic.state.LCOE.get_fresh() == wf._economic.state.LCOE.get_fresh()  # noqa: SLF001
+    assert reloaded._economic is not None
+    assert wf._economic is not None
+    assert reloaded._economic.state.LCOE.get_fresh() == wf._economic.state.LCOE.get_fresh()
 
 
 def test_smry_csv_has_one_row_per_timestep(tmp_path: Path) -> None:
@@ -93,8 +93,8 @@ def test_econ_csv_matches_economic_state(tmp_path: Path) -> None:
     with (tmp_path / "hydro_sf_electric.econ.csv").open(encoding="utf-8") as f:
         header, row = list(csv.reader(f))
 
-    assert wf._economic is not None  # noqa: SLF001
-    state = wf._economic.state  # noqa: SLF001
+    assert wf._economic is not None
+    state = wf._economic.state
     names = [column.split(" [")[0] for column in header]
     for name, value in zip(names, row, strict=True):
         assert float(value) == getattr(state, name).get_fresh()

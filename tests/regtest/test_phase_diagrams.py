@@ -74,7 +74,7 @@ def test_branching_node_records_each_outgoing_connection_separately() -> None:
     the bug.
     """
     wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     node_history = surface.history.node_history
 
@@ -101,10 +101,10 @@ def test_splitting_node_with_unported_edge_connects_every_branch() -> None:
     2026-09-26 screenshot).
     """
     wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
 
-    targets = phase_diagrams._target_history_keys(surface, "separator", None)  # noqa: SLF001
+    targets = phase_diagrams._target_history_keys(surface, "separator", None)
 
     assert set(targets) == {"separator:out1", "separator:out2"}
 
@@ -112,10 +112,10 @@ def test_splitting_node_with_unported_edge_connects_every_branch() -> None:
 def test_fluid_groups_separates_geofluid_from_secondary_fluid() -> None:
     """A dual-fluid HeatExchanger's two sides are correctly attributed to different fluids."""
     wf = _run_fast("hydro_ORC_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
 
-    groups = phase_diagrams._fluid_groups(surface)  # noqa: SLF001
+    groups = phase_diagrams._fluid_groups(surface)
 
     assert set(groups.keys()) == {"H2O", "R245fa"}
     assert "evaporator:out1" in groups["H2O"]
@@ -135,12 +135,12 @@ def test_every_frame_pins_its_own_axis_range() -> None:
     slider.
     """
     wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    groups = phase_diagrams._fluid_groups(surface)  # noqa: SLF001
+    groups = phase_diagrams._fluid_groups(surface)
     fluid_name, node_names = next(iter(groups.items()))
 
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
 
     assert fig.frames
     for frame in fig.frames:
@@ -161,35 +161,35 @@ def test_two_phase_state_gets_its_own_color_not_the_gray_fallback() -> None:
     until a 4th color was added for ``iphase_twophase`` (2026-09-28).
     """
     wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     hist = surface.history.node_history["turbine"]
     h_kj = hist["h"][-1] * phase_diagrams.J_PER_KG_TO_KJ_PER_KG
     p_bar = hist["p"][-1] * phase_diagrams.PA_TO_BAR
 
-    color = phase_diagrams._phase_color("H2O", h_kj, p_bar, surface.common.coolprop_backend)  # noqa: SLF001
+    color = phase_diagrams._phase_color("H2O", h_kj, p_bar, surface.common.coolprop_backend)
 
-    assert color != phase_diagrams._PHASE_COLOR_FALLBACK  # noqa: SLF001
+    assert color != phase_diagrams._PHASE_COLOR_FALLBACK
     assert color == "red"
 
 
 def test_no_graph_surface_writes_nothing(tmp_path: Path) -> None:
     """A Workflow with no GraphSurface component writes nothing (nothing to error on either)."""
     wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components.pop("surface")  # noqa: SLF001
+    surface = wf._orchestrator.components.pop("surface")
     try:
         written = phase_diagrams.write_phase_diagrams(wf, tmp_path, "no_surface")
         assert written == []
     finally:
-        wf._orchestrator.components["surface"] = surface  # noqa: SLF001
+        wf._orchestrator.components["surface"] = surface
 
 
 def _sf_figure(config: phase_diagrams.PropertyLineConfig | None = None) -> object:
     wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
-    return phase_diagrams._build_figure(  # noqa: SLF001
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    return phase_diagrams._build_figure(
         wf,
         surface,
         fluid_name,
@@ -239,7 +239,7 @@ def test_explicit_reference_line_values_draw_one_line_each() -> None:
 def test_subcritical_isotherm_is_flat_across_the_dome() -> None:
     """Below the critical temperature an isotherm crosses the dome at constant saturation pressure."""
     pressures = np.geomspace(1e3, 1e8, 100)
-    h_vals, p_vals = phase_diagrams._isotherm("Water", "HEOS", 400.0, pressures)  # noqa: SLF001
+    h_vals, p_vals = phase_diagrams._isotherm("Water", "HEOS", 400.0, pressures)
     p_sat_bar = CP.PropsSI("P", "T", 400.0, "Q", 0, "Water") * phase_diagrams.PA_TO_BAR
     flat = [h for h, p in zip(h_vals, p_vals, strict=True) if p == pytest.approx(p_sat_bar)]
     assert len(flat) == 2
@@ -292,7 +292,7 @@ def test_isotherm_never_enters_the_dome_off_saturation(backend: str) -> None:
     h = 2138 kJ/kg, inside the dome, drawing a spurious notch.
     """
     pressures = np.geomspace(1e4, 1e7, 150)
-    h_vals, p_vals = phase_diagrams._isotherm("Water", backend, 423.15, pressures)  # noqa: SLF001
+    h_vals, p_vals = phase_diagrams._isotherm("Water", backend, 423.15, pressures)
     h_liquid = CP.PropsSI("H", "T", 423.15, "Q", 0, "Water") / 1000
     h_vapor = CP.PropsSI("H", "T", 423.15, "Q", 1, "Water") / 1000
     p_sat_bar = CP.PropsSI("P", "T", 423.15, "Q", 0, "Water") * phase_diagrams.PA_TO_BAR
@@ -306,10 +306,10 @@ def test_isotherm_never_enters_the_dome_off_saturation(backend: str) -> None:
 
 def test_round_numbered_line_values() -> None:
     """Count specs give round values; ties between round steps pick the step with more lines."""
-    assert phase_diagrams._resolve_line_values(5, [-5.0, 4.0]) == [-4.0, -2.0, 0.0, 2.0, 4.0]  # noqa: SLF001
-    assert phase_diagrams._resolve_line_values(5, [0.05, 1000.0], log=True) == [0.05, 0.6, 7.0, 80.0, 1000.0]  # noqa: SLF001
-    assert phase_diagrams._resolve_line_values((1.5, 2.5), [0.0, 100.0]) == [1.5, 2.5]  # noqa: SLF001
-    assert phase_diagrams._resolve_line_values(0, [0.0, 100.0]) == []  # noqa: SLF001
+    assert phase_diagrams._resolve_line_values(5, [-5.0, 4.0]) == [-4.0, -2.0, 0.0, 2.0, 4.0]
+    assert phase_diagrams._resolve_line_values(5, [0.05, 1000.0], log=True) == [0.05, 0.6, 7.0, 80.0, 1000.0]
+    assert phase_diagrams._resolve_line_values((1.5, 2.5), [0.0, 100.0]) == [1.5, 2.5]
+    assert phase_diagrams._resolve_line_values(0, [0.0, 100.0]) == []
 
 
 def test_surface_exit_point_is_the_recorded_state_into_outlet() -> None:
@@ -320,11 +320,11 @@ def test_surface_exit_point_is_the_recorded_state_into_outlet() -> None:
     for near-critical CO2 (75 bar, ~31.7 degC).
     """
     wf = _run_fast("CO2_EGS_ORC_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     h_kj: dict[str, list[float]] = {"circulation_control": [1.0, 2.0, 3.0]}
     p_bar: dict[str, list[float]] = {"circulation_control": [4.0, 5.0, 6.0]}
-    phase_diagrams._add_subsurface_points(  # noqa: SLF001
+    phase_diagrams._add_subsurface_points(
         wf,
         surface,
         surface.common.coolprop_backend,
@@ -345,11 +345,11 @@ def test_wells_are_drawn_as_their_marched_profiles() -> None:
     state lost across the boundary shows as a gap rather than being bridged.
     """
     wf = _run_fast("CO2_EGS_ORC_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    well = wf._orchestrator.components["injection_well"]  # noqa: SLF001
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+    well = wf._orchestrator.components["injection_well"]
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
     for t, frame in enumerate(fig.frames):
         trace = next(tr for tr in frame.data if tr.name == "outlet -> injection_well")
         assert list(trace.x) == pytest.approx([h / 1000 for h in well.history.h_cells[t]])
@@ -368,11 +368,11 @@ def test_raft_loop_is_drawn_as_its_three_segments(
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    raft = wf._orchestrator.components["grouped_subsurface"].raft.history  # type: ignore[attr-defined]  # noqa: SLF001
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+    raft = wf._orchestrator.components["grouped_subsurface"].raft.history  # type: ignore[attr-defined]
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
     edges = [
         ("outlet", "injection_well"),
         ("injection_well", "horizontal_well"),
@@ -401,13 +401,13 @@ def test_numerical_grouped_loop_is_drawn_as_its_three_segments(tmp_path: Path) -
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
     wf = Workflow(cfg)
     wf.run()
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    grouped = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    grouped = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(grouped, NumericalGroupedSubsurface)
     segments = dict(zip(SEGMENT_NAMES, grouped.segments(), strict=True))
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
     assert len(fig.frames) == _N_TSTEPS_FAST
     sources = ("outlet", *SEGMENT_NAMES[:-1])
     for t, frame in enumerate(fig.frames):
@@ -418,7 +418,7 @@ def test_numerical_grouped_loop_is_drawn_as_its_three_segments(tmp_path: Path) -
             assert list(trace.y) == pytest.approx([p * phase_diagrams.PA_TO_BAR for p in history.P_cells[t]])
 
     written = phase_diagrams.write_phase_diagrams(wf, tmp_path, "grouped")
-    assert len(written) == len(phase_diagrams._fluid_groups(surface))  # noqa: SLF001
+    assert len(written) == len(phase_diagrams._fluid_groups(surface))
     assert all(path.is_file() for path in written)
 
 
@@ -429,12 +429,12 @@ def test_pumped_well_line_starts_at_the_pump_suction() -> None:
     pump's pressure and enthalpy rise would be a gap between the two wells.
     """
     wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    lower = wf._orchestrator.components["production_well_lower"]  # noqa: SLF001
-    upper = wf._orchestrator.components["production_well_upper"]  # noqa: SLF001
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+    lower = wf._orchestrator.components["production_well_lower"]
+    upper = wf._orchestrator.components["production_well_upper"]
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
     for t, frame in enumerate(fig.frames):
         assert upper.history.pump_power_watts[t] > 0
         trace = next(tr for tr in frame.data if tr.name == "production_well_lower -> production_well_upper")
@@ -458,8 +458,8 @@ def test_written_diagram_title_names_the_config(tmp_path: Path) -> None:
 def test_phase_legend_has_one_entry_per_color() -> None:
     """Every phase color has a legend entry backed by a real data point (an empty trace gets no legend entry)."""
     fig = _sf_figure()
-    legend_traces = [tr for tr in fig.data if tr.name in phase_diagrams._PHASE_LEGEND.values()]  # noqa: SLF001
-    assert sorted(tr.name for tr in legend_traces) == sorted(phase_diagrams._PHASE_LEGEND.values())  # noqa: SLF001
+    legend_traces = [tr for tr in fig.data if tr.name in phase_diagrams._PHASE_LEGEND.values()]
+    assert sorted(tr.name for tr in legend_traces) == sorted(phase_diagrams._PHASE_LEGEND.values())
     assert all(len(tr.x) == 1 and len(tr.y) == 1 for tr in legend_traces)
 
 
@@ -484,11 +484,11 @@ def test_written_diagram_opens_static_on_the_final_year(tmp_path: Path) -> None:
 def test_state_points_are_numbered_in_flow_order() -> None:
     """Geofluid points are numbered from the surface inlet downstream; the key lists every point once."""
     wf = _run_fast("hydro_ORC_electric.yml")
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    groups = phase_diagrams._fluid_groups(surface)  # noqa: SLF001
+    groups = phase_diagrams._fluid_groups(surface)
     for fluid_name, node_names in groups.items():
-        fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+        fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
         key = [tr.name for tr in fig.data if tr.legend == "legend2"]
         names = [entry.split("  ", 1)[1] for entry in key]
         assert [entry.split("  ", 1)[0] for entry in key] == [str(i) for i in range(1, len(key) + 1)]
@@ -512,9 +512,9 @@ def test_well_profile_changes_color_where_it_crosses_the_critical_pressure() -> 
     """
     p_bar = [50.0, 150.0, 200.0, 250.0, 400.0]
     h_kj = [CP.PropsSI("H", "P", p / phase_diagrams.PA_TO_BAR, "T", 330.0, "Water") / 1000 for p in p_bar]
-    colors = phase_diagrams._segment_colors("H2O", "HEOS", h_kj, p_bar)  # noqa: SLF001
+    colors = phase_diagrams._segment_colors("H2O", "HEOS", h_kj, p_bar)
     assert colors == ["blue", "blue", "green", "green"]
-    traces = phase_diagrams._profile_traces("a", "b", h_kj, p_bar, colors)  # noqa: SLF001
+    traces = phase_diagrams._profile_traces("a", "b", h_kj, p_bar, colors)
     points, *lines = traces
     assert list(points.x) == h_kj
     by_color = {trace.line.color: trace for trace in lines}
@@ -527,6 +527,6 @@ def test_separate_runs_of_one_color_are_not_joined() -> None:
     """Two runs of one phase separated by another get a gap, not a line drawn across the other phase."""
     p_bar = [1.0, 2.0, 3.0, 4.0, 5.0]
     h_kj = [100.0, 200.0, 300.0, 400.0, 500.0]
-    traces = phase_diagrams._profile_traces("a", "b", h_kj, p_bar, ["blue", "green", "green", "blue"])  # noqa: SLF001
+    traces = phase_diagrams._profile_traces("a", "b", h_kj, p_bar, ["blue", "green", "green", "blue"])
     blue = next(trace for trace in traces[1:] if trace.line.color == "blue")
     assert list(blue.x) == [100.0, 200.0, None, 400.0, 500.0]
