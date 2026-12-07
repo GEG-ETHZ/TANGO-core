@@ -4,7 +4,7 @@
 
 - [x] 1.1 Add unit tests that call each cost function in `doublet.py` with fixed inputs and pin its output: drilling per role, permitting, exploration, surface pipe, turbine, pump, cooler/condenser grouping, cooling parasitic power, production pump parasitic power, CRF, LCOE, specific investment cost, OPEX. Verify they pass on unchanged code.
 - [x] 1.2 Confirm every template records node detail, so D7's `ConfigError` changes no golden. Verify with a test over `templates/`.
-- [ ] 1.3 Record the gaps listed in design D7 in `.agent/FINDINGS.md` (F23 to F29), linking #84, #99 and other issues where they exist; open issues for the rest after asking the person.
+- [x] 1.3 Record the gaps listed in design D7 in `.agent/FINDINGS.md` (F23 to F29), linking #84, #99 and other issues where they exist; open issues for the rest after asking the person.
 
 ## 2. Interface
 
