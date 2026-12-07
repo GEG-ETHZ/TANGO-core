@@ -45,15 +45,17 @@ class StartupPumpSizing(StrEnum):
     FIRST_STEP_FRICTION = "first_step_friction"
     """The loop's friction at its first step, at the design mass rate, with no help from buoyancy.
 
-    This is a sufficient startup power rather than the least one: the run
-    shows that the design flow carries itself, so a pump that pushes it
-    against the full friction gets the plant going. A slower startup flow
-    may also carry itself on a smaller pump, but whether one does, and how
-    much smaller it can be, takes solving the loop at reduced flows, since
-    a slower flow lets both the production and the injection leg exchange
-    more heat with the rock. Against a start from a cold loop at the design
-    flow it errs slightly low, because the first step's production leg is
-    already warm."""
+    This is a sufficient startup power rather than the least one, and it is
+    conservative on purpose, so that a low-fidelity model overstates this
+    cost rather than understates it. The run shows that the design flow
+    carries itself, so a pump that pushes it against the full friction gets
+    the plant going. A slower flow often carries itself too, on far less
+    power: the power scales with about the square of the flow when the
+    reservoir's Darcy drop dominates. In ``CPG_electric`` the loop carries
+    itself at 10% of the design flow, which needs 4 kW against this
+    member's 453 kW. Against a start from rest at the design flow it errs
+    slightly low, because the first step's production leg is already
+    warm."""
 
 
 class CostCategory(StrEnum):
@@ -160,6 +162,9 @@ class CostContext:
     """Pressure (Pa) a pump must supply to start the circuit's flow, per ``StartupPumpSizing``: the sum of
     every component's ``startup_friction_loss_Pa``. 0 under ``StartupPumpSizing.NONE``, and when a
     production-well pump starts the flow (a component's ``starts_flow``)."""
+    startup_pump_power_fraction: float = 1.0
+    """Multiplier on the startup power that ``loop_friction_loss_Pa`` gives: 1.0 sizes the startup pump to push the
+    design flow against the full loop friction, 0.1 sizes it at a tenth of that power."""
 
 
 FRICTION_LOSS_QUANTITY = "friction_loss_Pa"

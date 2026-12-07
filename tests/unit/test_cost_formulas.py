@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 import yaml
+from pydantic import ValidationError
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
@@ -588,6 +589,51 @@ def test_pump_or_valve_is_priced_on_the_larger_power(ratio: float) -> None:
         installed_cost(pump_cost(expected_w)),
         rel=1e-12,
     )
+
+
+@pytest.mark.parametrize("fraction", [0.1, 1.5])
+def test_startup_power_fraction_scales_the_startup_power(fraction: float) -> None:
+    """The startup pump is sized on the given share of the power to push the first-step flow."""
+    plant = _plant(_PLANT_EDGES, _PUMPED_PLANT_NODES)
+    context = CostContext(loop_friction_loss_Pa=_LOOP_FRICTION_PA, startup_pump_power_fraction=fraction)
+    capex = next(i.capex_usd for i in plant.cost_items(SizingBasis.AVERAGE, context) if i.name == "pump:pov")
+    assert capex == pytest.approx(installed_cost(pump_cost(fraction * _startup_power_w())), rel=1e-12)
+
+
+def test_startup_power_fraction_does_not_scale_the_running_power() -> None:
+    """A pump that runs harder than the scaled startup power is still priced on its running power."""
+    running_w = 0.5 * _startup_power_w()
+    plant = _plant(_PLANT_EDGES, _PUMPED_PLANT_NODES, pump_mode_power_w=running_w)
+    context = CostContext(loop_friction_loss_Pa=_LOOP_FRICTION_PA, startup_pump_power_fraction=0.1)
+    capex = next(i.capex_usd for i in plant.cost_items(SizingBasis.AVERAGE, context) if i.name == "pump:pov")
+    assert capex == pytest.approx(installed_cost(pump_cost(running_w)), rel=1e-12)
+
+
+@pytest.mark.parametrize("fraction", [0.0, -0.5, float("inf"), float("nan")])
+def test_startup_power_fraction_must_be_positive_and_finite(fraction: float) -> None:
+    """A share of 0 or below, or not finite, is rejected; ``startup_pump_sizing: none`` is how to drop the pump."""
+    with pytest.raises(ValidationError, match="startup_pump_power_fraction"):
+        _economic(startup_pump_power_fraction=fraction)
+
+
+def test_economic_component_passes_its_startup_power_fraction_on() -> None:
+    """The economic config's share reaches every component's cost items through the cost context."""
+    seen: list[CostContext] = []
+
+    class _Recorder:
+        def drilling_quantities(self) -> list[Any]:
+            return []
+
+        def cost_items(self, basis: SizingBasis, context: CostContext) -> list[Any]:
+            seen.append(context)
+            return []
+
+        def starts_flow(self) -> bool:
+            return True
+
+    _economic(startup_pump_power_fraction=0.25).solve({"c": _Recorder()}, lifetime=3.1536e7)  # ty: ignore[invalid-argument-type]
+    assert seen
+    assert seen[0].startup_pump_power_fraction == 0.25
 
 
 def test_without_loop_friction_only_the_running_power_counts() -> None:

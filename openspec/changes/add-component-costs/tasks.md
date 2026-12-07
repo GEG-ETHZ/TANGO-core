@@ -36,10 +36,11 @@ One commit each. Update only the goldens each changes, from runs Chad has checke
 - [x] 5.1 F23, running cost: `PumpOrValve` costed as a pump on its mean pump-mode power (D12, item 1).
 - [x] 5.2a F23, startup sizing plumbing, results-neutral: `StartupPumpSizing` and the economic config's `startup_pump_sizing`; `delta_p_friction` on numerical wells and grouped subsurfaces (RAFT's from its reported profile); each component's friction in its sizing accumulators, with `RunningMean.first`; `starts_flow()` and `startup_friction_loss_Pa()` on every flow component; `CostContext.loop_friction_loss_Pa` (D12, item 2).
 - [x] 5.2b F23, startup power: price the `PumpOrValve` on the larger of its running and startup power (D12, item 2). Verify both D12 scenarios.
+- [x] 5.2c F23, `startup_pump_power_fraction` (default 1.0): scale the startup power without changing the estimate; results-neutral at the default.
 
 ## 6. Docs and release
 
 - [x] 6.1 Cite each moved formula's source in its docstring; add a GETEM entry to `docs/SOURCES.md` and list the cost formulas under Adams2020genGEO (D16). Update `docs/components/economics.md`, `docs/architecture/components.md`, `src/tango_core/README.md`, `src/tango_core/components/README.md` and `components/AGENTS.md` (how to cost a new component, including one that wraps an external model), and the roadmap note that recorded keeping the central component. Run `just docs-gen` and `just docs-build`.
 - [x] 6.2 Add `CHANGELOG.md` entries under `[In Development]`: the internal change, the fixes, and the LCOE changes from 5.1 and 5.2.
-- [ ] 6.3 Run one template for real and compare `.econ.csv` with a run on `main`.
+- [x] 6.3 Run one template for real and compare `.econ.csv` with a run on `main`.
 - [ ] 6.4 Update `add-revorc-coupling` D8 and open question 11 (and the RevORC tasks) to use `cost_items` directly, once open question 4 is answered.

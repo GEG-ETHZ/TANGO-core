@@ -11,7 +11,7 @@ From `1.1.0` on, version numbers follow [Effort-based Versioning (EffVer)](https
 - **Subsystems on different time grids**: `sim_config.time_stepping` can split the circuit into several subsystems, each a contiguous run of components with its own grid, for example a closed loop's wells on 6-month steps and the surface plant on 1-year steps. Streams between subsystems are passed on at the times every grid shares, by a per-edge sync rule (`hold` or `period_average`, set under `sync:` or left to the default). Each component records its own steps; `SystemBCIteration` converges the injection enthalpy once per sync interval. A component with external simulator state (RAFT) takes one step per sync interval. See [Time stepping](docs/runtime/time-stepping.md).
 
 - **Heat exchangers can be costed**: every plant `HeatExchanger`, and every `SimpleHeatExchanger` that is not a cooler or condenser, reports a `heat_exchanger:<node>` cost item, priced on its heat duty or, with the node's `cost_basis: area` and `overall_heat_transfer_coefficient_W_per_m2K`, on its area. The prices are the economic config's `hx_duty_cost_usd_per_W`, `hx_area_cost_usd_per_m2` and `hx_fixed_cost_usd`, which default to 0, so no result changes until they are set.
-- **`economic.startup_pump_sizing`** chooses how the pump that starts a thermosiphon's flow is sized: `first_step_friction` (the default) or `none`. See *Changed* for what the default does to LCOE.
+- **`economic.startup_pump_sizing`** chooses how the pump that starts a thermosiphon's flow is sized: `first_step_friction` (the default) or `none`, and **`economic.startup_pump_power_fraction`** (default 1.0) sizes it on a share of that power, such as 0.1 for a tenth. See *Changed* for what the default does to LCOE.
 - **Documentation**: new pages list every error class with the stage it occurs at ([Errors](docs/reference/errors.md)), say what repeats exactly between runs ([Reproducibility](docs/runtime/reproducibility.md)), and show where the time of a run goes ([What a run costs](docs/runtime/run-cost.md)). The architecture pages now cover the component names a circuit must use and the values a config gives once; the optimization guide covers stopping and restarting a search.
 
 ### Changed
@@ -27,7 +27,7 @@ From `1.1.0` on, version numbers follow [Effort-based Versioning (EffVer)](https
   | `CO2_AGS_direct_heat` | +0.9% |
   | `AGS_ORC_electric`, `CO2_AGS_ORC_electric`, `CO2_AGS_electric`, `hydro_direct_heat`, `AGS_ORC_electric_grouped_subsurface`, `AGS_ORC_electric_raft`, `AGS_direct_heat` | +0.02% to +0.1% |
 
-  Set `economic.startup_pump_sizing: none` to size it on running power only.
+  The startup sizing is conservative on purpose: it pushes the full design flow against the loop's friction, although a slower flow often carries itself on far less power. In `CPG_electric` it gives a 453 kW pump, where 10% of the design flow, which still carries itself, would need 4 kW. Set `economic.startup_pump_sizing: none` to size it on running power only.
 - Run averages are time-weighted: net electric and thermal power, the node duties used for plant CAPEX, and downhole pump power each weight a step by its length, so LCOE and the opt apps' mean-power objectives are right on uneven steps. On an even grid the results are unchanged.
 - Each component records the step behind every history entry in a new `time_history` (`t_start` and `dt`, in seconds).
 

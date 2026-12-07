@@ -736,14 +736,16 @@ class GraphSurface(SurfaceComponent):
         return [pipe, *equipment, *fans]
 
     def _startup_pump_power_W(self, name: str, cfg: dict[str, Any], context: CostContext) -> float:
-        """Power (W) the ``PumpOrValve`` ``name`` needs to start the flow: ``Δp × ṁ / ρ_in / η``.
+        """Power (W) the ``PumpOrValve`` ``name`` is sized on to start the flow: ``f × Δp × ṁ / ρ_in / η``.
 
         ``Δp`` is the loop's friction (``context.loop_friction_loss_Pa``),
         and the mass rate ``ṁ`` and inlet density ``ρ_in`` are the node's at
         the first step, so ``ṁ / ρ_in`` is the volume flow it pushes. ``η``
-        is its ``efficiency``. 0 when there is no loop friction to beat (a
-        production-well pump starts the flow, or ``StartupPumpSizing.NONE``),
-        or when the node is not on the geofluid's path.
+        is its ``efficiency``, and ``f`` is the share of that power to size
+        on (``context.startup_pump_power_fraction``). 0 when there is no
+        loop friction to beat (a production-well pump starts the flow, or
+        ``StartupPumpSizing.NONE``), or when the node is not on the
+        geofluid's path.
 
         Raises:
             ConfigError: A startup power is needed and the node has no
@@ -770,7 +772,13 @@ class GraphSurface(SurfaceComponent):
             first("p"),
             self.common.coolprop_backend,
         ).rho
-        return context.loop_friction_loss_Pa * first("m") / rho_in / float(cfg["efficiency"])
+        return (
+            context.startup_pump_power_fraction
+            * context.loop_friction_loss_Pa
+            * first("m")
+            / rho_in
+            / float(cfg["efficiency"])
+        )
 
     def startup_friction_loss_Pa(self) -> float:
         """The gathering pipe's friction and the plant's passive pressure drops on the geofluid's path, on the first step (Pa).

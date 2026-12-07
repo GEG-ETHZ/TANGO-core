@@ -128,6 +128,25 @@ The economic config's `startup_pump_sizing` SHALL select how the startup power i
 - **WHEN** `startup_pump_sizing` is `none`
 - **THEN** the loop friction passed to every component's `cost_items` is 0
 
+### Requirement: The startup power can be scaled
+
+The economic config's `startup_pump_power_fraction` SHALL multiply the startup power a `PumpOrValve` is sized on. It SHALL default to 1.0, SHALL be positive and finite, and SHALL NOT scale the running power.
+
+#### Scenario: A tenth of the startup power
+
+- **WHEN** `startup_pump_power_fraction` is 0.1 and the `PumpOrValve` never pumps
+- **THEN** it is priced on a tenth of the power to push its first-step flow against the loop friction
+
+#### Scenario: The running power is not scaled
+
+- **WHEN** the `PumpOrValve`'s running power is larger than the scaled startup power
+- **THEN** it is priced on its running power
+
+#### Scenario: A share of zero is rejected
+
+- **WHEN** `startup_pump_power_fraction` is 0, negative, or not finite
+- **THEN** the config fails to load, and `startup_pump_sizing: none` remains the way to size no startup pump
+
 #### Scenario: Every component reports its friction
 
 - **WHEN** a flow type is registered

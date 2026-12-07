@@ -171,6 +171,11 @@ class DoubletEconomicComponent(EconomicComponent):
     startup_pump_sizing: StartupPumpSizing = Field(default=StartupPumpSizing.FIRST_STEP_FRICTION, frozen=True)
     """How the pump that starts a thermosiphon's flow is sized (see ``StartupPumpSizing``). Ignored when a
     production-well pump starts the flow."""
+    startup_pump_power_fraction: float = Field(default=1.0, gt=0.0, allow_inf_nan=False, frozen=True)
+    """Share of the startup power to size the startup pump on (dimensionless). The default, 1.0, sizes it to push
+    the design flow against the loop's full friction, which is conservative on purpose: a slower flow often
+    carries itself on far less power. 0.1 sizes the pump at a tenth of that power; a value above 1 adds a margin.
+    Used only with ``startup_pump_sizing: first_step_friction``; for no startup pump, use ``none``."""
 
     state: EconomicState = Field(default_factory=EconomicState)
     """Final economic results, computed once after the last timestep."""
@@ -200,6 +205,7 @@ class DoubletEconomicComponent(EconomicComponent):
             hx_fixed_cost_usd=self.hx_fixed_cost_usd,
             hx_duty_cost_usd_per_W=self.hx_duty_cost_usd_per_W,
             loop_friction_loss_Pa=self._loop_friction_loss(components),
+            startup_pump_power_fraction=self.startup_pump_power_fraction,
         )
         items = [item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, context)]
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
