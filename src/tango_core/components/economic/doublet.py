@@ -211,9 +211,11 @@ class EconomicState(StateMethods):
     """Net thermal power, averaged over the time the plant operated, up to a shut-in (W)."""
     shut_in_time: LockedState[float] = field(default_factory=lambda: _ls(float("inf")))
     """When the plant stopped operating before the end of the run (s); infinite if it never did.
+    The start of the sync interval whose check failed, so known to within one interval.
     See ``SystemDirect.run``."""
     operating_fraction: LockedState[float] = field(default_factory=lambda: _ls(1.0))
-    """Share of the lifetime the plant operated, 1 without a shut-in (dimensionless)."""
+    """Share of the lifetime the plant operated, 1 without a shut-in (dimensionless); up to one
+    sync interval short, like ``shut_in_time``."""
     LCOE: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """Levelized cost of the main product, electricity or heat ($/kWh), over the years the plant
     operated; NaN when undefined. See ``_compute_lcoe``."""

@@ -75,7 +75,11 @@ class ShutIn:
     """When and why a run's plant stopped operating before the end of its lifetime."""
 
     time: float
-    """Start of the interval the plant could not operate in; it ran up to here (s)."""
+    """Start of the interval the plant could not operate in; it ran up to here (s).
+
+    The whole interval is dropped, so this understates the time the plant
+    operated by up to one sync interval; see ``docs/runtime/time-stepping.md``.
+    """
     reason: str
     """The failure that stopped it, with its type, e.g. ``NegativeNetPowerError: ...``."""
     T_produced: float

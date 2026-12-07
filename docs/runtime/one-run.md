@@ -50,7 +50,10 @@ components go back to the last timestep that worked, the loop stops, and
 `Workflow.shut_in` gives the time, the failure, and the produced-fluid
 temperature then and in the first timestep. The levelized cost then covers
 only the time the plant operated: net power is averaged over it, and CAPEX
-is repaid as an annuity over it, with O&M for each year of it. Negative output in the first
+is repaid as an annuity over it, with O&M for each year of it. The shut-in
+time is the start of the interval whose check failed, so it is known to
+within one interval ([Time stepping](time-stepping.md#when-a-plant-is-shut-in)).
+Negative output in the first
 timestep means the design never worked, and is raised; so is negative
 output when the fluid has not cooled. Every other failure is raised in any
 timestep, even when cooling may have caused it, such as a pump that would
