@@ -48,6 +48,17 @@ from tango_core.workflows.workflow import Workflow
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
 _REL = 1e-12
+_SOLVER_REL = 1e-8
+"""Tolerance for values that come out of a full TESPy and CoolProp solve, which differ by platform.
+
+Their last digits change with the maths libraries, the compiled builds and the dependency
+versions: on CI's Linux and Windows runners and on the newest dependencies, the pinned plant
+CAPEX and net power differ from the macOS pins by 1e-13 to 6e-11, and the plant CAPEX of
+``hydro_direct_heat`` by 1e-9. Its only priced equipment is a 2.8 kW pump, whose power is a small
+enthalpy difference (about 56 J/kg on about 4e5 J/kg), so a last-digit change in the enthalpies
+becomes a much larger relative change in the power. 1e-8 leaves a factor of 10 over the largest
+difference seen, and stays 100 times tighter than the template goldens (1e-6). Values computed
+without a solver, such as the pipe CAPEX, agree exactly and use ``_REL``."""
 _DURATIONS = (1.0, 3.0)
 _LIFETIME_YEARS = 30.0
 _CAPEX_TOTAL_USD = 5.0e7
@@ -540,9 +551,9 @@ def test_template_surface_costs_are_unchanged(template: str) -> None:
         s.CAPEX_surface_pipes.get_fresh(),
         s.net_power_W.get_fresh(),
     )
-    assert computed == pytest.approx(_SURFACE_COST_PINS[template], rel=_REL, abs=1e-6)
+    assert computed == pytest.approx(_SURFACE_COST_PINS[template], rel=_SOLVER_REL, abs=1e-6)
     loop_friction = economic._loop_friction_loss(wf._orchestrator.components)
-    assert loop_friction == pytest.approx(_LOOP_FRICTION_PINS[template], rel=_REL, abs=1e-6)
+    assert loop_friction == pytest.approx(_LOOP_FRICTION_PINS[template], rel=_SOLVER_REL, abs=1e-6)
 
 
 _PLANT_NODES: dict[str, dict[str, Any]] = {
