@@ -1020,15 +1020,18 @@ def test_condensing_below_cooling_limit_is_rejected(
 def test_depleted_plant_reports_its_own_failure_not_a_retried_pump() -> None:
     """A depleted ORC plant reports its ORC feed pump's failure, not a misleading retried-pump error.
 
-    CO2_EGS_ORC_electric.yml at 80 kg/s cools its reservoir until the ORC
-    loop's feed pump reports negative power. That is raised, not a
-    shut-in: only negative net output is. It isn't about
+    CO2_EGS_ORC_electric.yml at 80 kg/s cools its reservoir until, in year
+    16, the ORC loop's feed pump reports negative power. That is raised, not
+    a shut-in: only negative net output is. It isn't about
     circulation_control, so the PumpOrValve fallback must not retry with it
     as a pump (which used to surface as "circulation_control reports P=...
-    (negative)").
+    (negative)"). Without its economic block: the economic component's
+    check of net power after the cooling towers would shut the plant in a
+    year earlier.
     """
     config = yaml.safe_load((TEMPLATES_DIR / "CO2_EGS_ORC_electric.yml").read_text(encoding="utf-8"))
     config["sim_config"]["mass_rate"] = 80
+    del config["economic"]
     with pytest.raises(InvalidPowerStateError, match="orc_feed_pump"):
         Workflow(config).run()
 

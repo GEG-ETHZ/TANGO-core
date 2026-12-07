@@ -20,7 +20,9 @@ from typing import Any
 import pytest
 import yaml
 
+from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
+from tango_core.components.well.base import WellComponent
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.errors import (
     FrackingViolationError,
@@ -159,3 +161,50 @@ def test_a_failure_after_the_first_year_is_raised(monkeypatch: pytest.MonkeyPatc
     wf = _failing_in_interval(monkeypatch, _COOLED_YEAR, error)
     with pytest.raises(type(error), match="forced by test"):
         wf.run()
+
+
+def test_the_check_counts_the_same_net_power_as_the_economics() -> None:
+    """In a one-year run with a pumped well, the net power checked after parasitic loads is the economics' ``net_power_W``."""
+    text = (_TEMPLATES / "hydro_sf_electric.yml").read_text(encoding="utf-8")
+    config: dict[str, Any] = yaml.safe_load(text)
+    config["sim_config"]["num_tsteps"] = 1
+    config["sim_config"]["dt_years"] = 1.0
+    # High enough that the production well's downhole pump has to run.
+    config["sim_config"]["target_extraction_pressure"] = 3_000_000
+    wf = Workflow(config)
+    wf.run()
+
+    economic = wf._economic  # noqa: SLF001
+    assert isinstance(economic, DoubletEconomicComponent)
+    net_w, surface_w, parasitic_w, pumps_w = economic._net_power_now()  # noqa: SLF001
+    assert parasitic_w > 0
+    assert pumps_w > 0
+    assert net_w == pytest.approx(surface_w - parasitic_w - pumps_w)
+    assert net_w == pytest.approx(economic.state.net_power_W.get_fresh(), rel=1e-12)
+
+
+def test_negative_net_power_after_parasitic_loads_shuts_the_plant_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A surface plant with positive net power whose downhole pump takes more than that is shut in, once cooled."""
+
+    def pump_outgrows_the_plant(self: WellComponent) -> float:
+        return 1.0e12 if len(self.time_history.dt) >= _COOLED_YEAR else 0.0
+
+    monkeypatch.setattr(WellComponent, "pump_power_now", pump_outgrows_the_plant)
+    wf = _workflow()
+    wf.run()
+
+    assert wf.shut_in is not None
+    assert wf.shut_in.time == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
+    assert wf.shut_in.reason.startswith("NegativeNetPowerError: plant net_power_W=")
+    assert "after parasitic loads" in wf.shut_in.reason
+    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    assert all(p > 0 for p in surface.history.net_power_W)
+
+
+def test_negative_net_power_after_parasitic_loads_in_the_first_year_is_raised(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """In the first year the same shortfall means the design never delivered power, so it is raised."""
+    monkeypatch.setattr(WellComponent, "pump_power_now", lambda _self: 1.0e12)
+    with pytest.raises(NegativeNetPowerError, match="after parasitic loads"):
+        _workflow().run()

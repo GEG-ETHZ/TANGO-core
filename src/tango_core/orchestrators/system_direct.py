@@ -321,7 +321,8 @@ class SystemDirect(Orchestrator):
         """Execute every sync interval, then the economic finalize step (if any).
 
         An interval is accepted once it has solved and every component finds
-        it operable (``Component.check_operable``). The plant is shut in
+        it operable (``Component.check_operable``), the economic component
+        last: its check is the plant's net power after parasitic loads. The plant is shut in
         when an interval after the first solves but its net output is
         negative (one of ``SHUT_IN_ERRORS`` from ``check_operable``) and
         the produced fluid reaching the surface plant is cooler than in the
@@ -343,6 +344,9 @@ class SystemDirect(Orchestrator):
             try:
                 for component in self._ordered:
                     component.check_operable()
+                if self._economic is not None:
+                    self._economic._components = self._components  # noqa: SLF001
+                    self._economic.check_operable()
             except SHUT_IN_ERRORS as exc:
                 cooling = self._produced_cooling(interval)
                 if cooling is None:

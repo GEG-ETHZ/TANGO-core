@@ -82,6 +82,7 @@ from tango_core.core.economic_constants import (
     X_PC_SURFACE,
     X_PC_WELLS,
 )
+from tango_core.core.errors import NegativeNetPowerError
 from tango_core.core.locked_state import LockedState
 from tango_core.core.policies import MainProduct, ProjectMaturity
 from tango_core.core.state_methods import StateMethods
@@ -305,6 +306,51 @@ class DoubletEconomicComponent(EconomicComponent):
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),
         )
         s.OPEX.update(self._compute_opex(capex_total, net_power_w, net_thermal_w))
+
+    def check_operable(self) -> None:
+        """Raise if the plant's net electric power, after its parasitic loads, is negative in the interval just solved.
+
+        Checked only for ``main_product: electricity``. It is the net power
+        ``net_power_W`` averages (``_read_net_power``), for the last step
+        solved: the surface plant's net power less the cooling-tower and
+        condenser parasitic power and the downhole pumps, which the surface
+        plant's own check (``GraphSurface.check_operable``) does not see.
+        ``SystemDirect.run`` calls it after every flow component's own
+        check, with ``_components`` set.
+
+        Raises:
+            NegativeNetPowerError: With each term of the net power.
+        """
+        if self.main_product is not MainProduct.ELECTRICITY:
+            return
+        net_w, surface_w, parasitic_w, pumps_w = self._net_power_now()
+        if net_w < 0:
+            raise NegativeNetPowerError(
+                f"plant net_power_W={net_w:.1f} W after parasitic loads is negative: surface plant "
+                f"{surface_w:.1f} W, less cooling/condensing {parasitic_w:.1f} W and downhole pumps "
+                f"{pumps_w:.1f} W -- the plant consumes more electricity than it generates.",
+            )
+
+    def _net_power_now(self) -> tuple[float, float, float, float]:
+        """``(net, surface plant, cooling/condensing parasitic, downhole pumps)`` power (W) in the step last solved.
+
+        ``net`` is the surface plant's net power less the other two, the
+        same sum ``_read_net_power`` takes over the run's history.
+        """
+        components: dict[str, FlowComponent] = self._components
+        surface = next((c for c in components.values() if isinstance(c, SurfaceComponent)), None)
+        if surface is None:
+            return 0.0, 0.0, 0.0, 0.0
+        surface_w: float = surface.state.net_power_W.get_fresh()
+        node_detail: dict[str, dict[str, float]] = surface.state.node_detail.get_fresh()
+        power_plant: dict[str, Any] = getattr(surface, "power_plant", {})
+        parasitic_w = self._cooling_condenser_parasitic_power(
+            surface,
+            power_plant.get("nodes", {}),
+            node_detail,
+        )
+        pumps_w = sum(c.pump_power_now() for c in components.values() if isinstance(c, HasWellSections))
+        return surface_w - parasitic_w - pumps_w, surface_w, parasitic_w, pumps_w
 
     # ------------------------------------------------------------------
     # Wells (gengeo model only — see module docstring's scope-limit list)

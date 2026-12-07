@@ -41,7 +41,10 @@ sequenceDiagram
 | Write files | `write_results` (`src/tango_core/results_export.py`) |
 
 A plant is shut in when a timestep after the first solves but its net
-power or heat is negative (`check_operable`), and the produced fluid
+heat, or its net power after every parasitic load, is negative
+(`check_operable`; the economic component's check subtracts the cooling
+towers, condensers and downhole pumps from the surface plant's net power,
+as LCOE does), and the produced fluid
 reaching the surface plant is cooler than in the first timestep: the
 components go back to the last timestep that worked, the loop stops, and
 `Workflow.shut_in` gives the time, the failure, and the produced-fluid

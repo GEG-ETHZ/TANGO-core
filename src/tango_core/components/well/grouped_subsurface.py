@@ -441,6 +441,10 @@ class NumericalGroupedSubsurface(GroupedSubsurfaceComponent):
             for role, segment in zip(roles, self.segments(), strict=True)
         ]
 
+    def pump_power_now(self) -> float:
+        """Downhole pump power draw (W) of the horizontal and production segments in the step last solved."""
+        return sum(segment.state.pump_power_watts.get_fresh() for segment in self.segments()[1:])
+
 
 class WellSegment(BaseModel):
     """One segment of a grouped subsurface whose wells an external simulator models: geometry only."""
@@ -548,3 +552,7 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
             WellSection(role, segment.well_length, segment.diameter)
             for role, segment in zip(roles, self.segments(), strict=True)
         ]
+
+    def pump_power_now(self) -> float:
+        """No downhole pumps: 0 W."""
+        return 0.0

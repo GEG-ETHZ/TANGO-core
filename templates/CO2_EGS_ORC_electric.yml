@@ -48,7 +48,8 @@
 # mass_rate (99.8 kg/s) and the other design values are set by the
 # opt_CO2_EGS_ORC_electric Pareto pick (see the Design point header). More
 # flow cools the reservoir faster, until the turbine's output no longer
-# covers the plant's own pumps.
+# covers the plant's own pumps and cooling. At this rate that happens in
+# year 20, and the plant is shut in for the last 6 of its 25 years.
 #
 # Site parameters (Triemli, Zurich) — rock properties/gradient identical to
 # EGS_direct_heat.yml/CO2_EGS_direct_heat.yml, depth deepened (see above):

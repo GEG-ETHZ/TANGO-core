@@ -8,7 +8,7 @@ from __future__ import annotations
 import enum
 from abc import abstractmethod
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from pydantic import Field, PositiveFloat
 
@@ -16,6 +16,9 @@ from tango_core.core.component import FlowComponent
 from tango_core.core.constants import GRAVITY
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.locked_state import LockedState
 
 HORIZONTAL_ANGLE_DEG: float = 90.0
 """``angle_from_vert_deg`` of a horizontal well (0 = straight down, 180 =
@@ -57,6 +60,16 @@ class HasWellSections(Protocol):
         """Return this component's well sections, in flow order."""
         ...
 
+    def pump_power_now(self) -> float:
+        """Downhole pump power draw (W) of the sections that are not the injection well, in the step last solved.
+
+        The same sections' pumps the economic model subtracts from the
+        plant's net power (``WellSection.pump_power_watts_history``), read
+        from the state rather than the history, so it can be checked before
+        the step is recorded.
+        """
+        ...
+
 
 class WellComponent(FlowComponent):
     """Abstract base for all wellbore components (injection and production).
@@ -93,20 +106,29 @@ class WellComponent(FlowComponent):
         ``angle_from_vert_deg`` (``NumericalWell`` only) is 90, and a
         vertical production section otherwise.
         """
-        if self.component_idx == 0:
-            role = WellRole.INJECTION
-        elif getattr(self, "angle_from_vert_deg", None) == HORIZONTAL_ANGLE_DEG:
-            role = WellRole.HORIZONTAL
-        else:
-            role = WellRole.PRODUCTION
         history = getattr(self, "history", None)
         pump_history: list[float] = getattr(history, "pump_power_watts", [])
         return [
             WellSection(
-                role,
+                self._role(),
                 self.well_length,
                 self.diameter,
                 tuple(pump_history),
                 tuple(self.time_history.dt),
             ),
         ]
+
+    def pump_power_now(self) -> float:
+        """Downhole pump power draw (W) in the step last solved; 0 for the injection well or a well without a pump."""
+        if self._role() is WellRole.INJECTION:
+            return 0.0
+        pump: LockedState[float] | None = getattr(self.state, "pump_power_watts", None)
+        return pump.get_fresh() if pump is not None else 0.0
+
+    def _role(self) -> WellRole:
+        """This well's section role; see ``well_sections``."""
+        if self.component_idx == 0:
+            return WellRole.INJECTION
+        if getattr(self, "angle_from_vert_deg", None) == HORIZONTAL_ANGLE_DEG:
+            return WellRole.HORIZONTAL
+        return WellRole.PRODUCTION
