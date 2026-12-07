@@ -629,10 +629,10 @@ class GraphSurface(SurfaceComponent):
           never did) and its startup power (``_startup_pump_power_W``).
         - ``cooling_tower:<set_number>``: the coolers and condensers
           (``SimpleHeatExchanger`` with ``Subtype: cooler`` or ``condenser``)
-          that share a ``set_number``, priced as one tower. Within a set, one
-          cooler and one condenser are counted; a later node of the same
-          subtype replaces an earlier one, and the first node sets the
-          tower's ``cooling_tower_mode`` and ``design``.
+          that share a ``set_number``, priced as one tower on the summed
+          heat duty of its coolers and of its condensers. Every node of a set
+          gives the same ``cooling_tower_mode`` and ``design``, which
+          ``init`` checks (``_check_cooling_tower_sets``).
         - ``heat_exchanger:<node>``: every other ``HeatExchanger`` and
           ``SimpleHeatExchanger`` (e.g. ORC evaporators and preheaters,
           district-heating exchangers), sized by its ``cost_basis``
@@ -712,7 +712,7 @@ class GraphSurface(SurfaceComponent):
                     set_number,
                     {"Q_cooler": 0.0, "Q_condenser": 0.0, "mode": mode, "design": design},
                 )
-                tower["Q_cooler" if subtype == "cooler" else "Q_condenser"] = abs(q_w)
+                tower["Q_cooler" if subtype == "cooler" else "Q_condenser"] += abs(q_w)
 
         for set_number, tower in towers.items():
             cost = cooling_tower_cost(
@@ -974,6 +974,7 @@ class GraphSurface(SurfaceComponent):
 
         self._validate_pressure_monotonicity(node_cfgs, edge_cfgs)
         self._check_cooling_tower_designs(node_cfgs)
+        self._check_cooling_tower_sets(node_cfgs)
 
         self._dual_mode = any(cfg.get("type") == "PumpOrValve" for cfg in node_cfgs.values())
         if self._dual_mode:
@@ -1031,6 +1032,39 @@ class GraphSurface(SurfaceComponent):
                 f"power_plant.nodes.{name}: design: {cfg.get('design')} is not supported with fluid {fluid}; "
                 f"the cooling-tower cost model supports {sorted(supported)}.{why} Use design: CLOSED.",
             )
+
+    @staticmethod
+    def _check_cooling_tower_sets(node_cfgs: dict[str, dict[str, Any]]) -> None:
+        """Reject a cooling-tower set whose coolers and condensers disagree on the tower's mode or design.
+
+        The nodes that share a ``set_number`` are priced as one tower, so
+        they must describe the same tower: one ``cooling_tower_mode`` (default
+        ``WET``) and one ``design`` (default ``CLOSED``), compared without
+        regard to case.
+
+        Raises:
+            ConfigError: Two nodes of one set differ; names the set, the
+                nodes, and their values.
+        """
+        sets: dict[Any, dict[str, tuple[str, str]]] = {}
+        for name, cfg in node_cfgs.items():
+            if cfg.get("type") != "SimpleHeatExchanger" or cfg.get("set_number") is None:
+                continue
+            if str(cfg.get("Subtype", "")).lower() not in ("cooler", "condenser"):
+                continue
+            mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
+            design = str(cfg.get("design", "closed")).upper()
+            sets.setdefault(cfg["set_number"], {})[name] = (mode, design)
+        for set_number, members in sets.items():
+            if len(set(members.values())) > 1:
+                described = ", ".join(
+                    f"{name} (cooling_tower_mode: {mode}, design: {design})"
+                    for name, (mode, design) in members.items()
+                )
+                raise ConfigError(
+                    f"power_plant: the coolers and condensers with set_number {set_number} share one cooling "
+                    f"tower, so they must give it the same cooling_tower_mode and design: {described}.",
+                )
 
     @staticmethod
     def _build_bundle(

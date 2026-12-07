@@ -124,8 +124,9 @@ def _surface(
     node_history: dict[str, dict[str, list[float]]] | None = None,
     *,
     record_node_detail: bool = True,
+    nodes_cfg: dict[str, dict[str, Any]] | None = None,
 ) -> GraphSurface:
-    """A ``GraphSurface`` with ``_NODES`` and two fixed steps in its sizing accumulators, built without TESPy.
+    """A ``GraphSurface`` with ``_NODES`` (or ``nodes_cfg``) and two fixed steps in its sizing accumulators, built without TESPy.
 
     By default each node's run mean is its ``_NODE_DETAIL`` value.
     """
@@ -142,7 +143,7 @@ def _surface(
     return GraphSurface.model_construct(
         well_spacing=1000.0,
         pipe_diameter=0.3,
-        power_plant={"nodes": _NODES},
+        power_plant={"nodes": _NODES if nodes_cfg is None else nodes_cfg},
         common=SimpleNamespace(surface_temperature=288.15, fluid_name="H2O"),
         approach_temperature=7.0,
         record_node_detail=record_node_detail,
@@ -292,6 +293,53 @@ def test_surface_plant_capex() -> None:
         "cooling_tower:2",
     ]
     assert sum(item.capex_usd for item in plant) == pytest.approx(8544282.103810593, rel=_REL)
+
+
+def test_coolers_sharing_a_tower_add_their_duties() -> None:
+    """Two coolers in one set size their tower on their summed duty, not on one of them (F31)."""
+    nodes = {**_NODES, "cool1b": {"type": "SimpleHeatExchanger", "Subtype": "cooler", "set_number": 1}}
+    history = _constant_history({**_NODE_DETAIL, "cool1b": {"Q": -3.0e6}})
+    items = _items(_surface(history, nodes_cfg=nodes))
+    tower = next(item.capex_usd for item in items if item.name == "cooling_tower:1")
+    expected = cooling_tower_cost(
+        1.0e6 + 3.0e6,
+        4.0e6,
+        mode="WET",
+        design="CLOSED",
+        fluid_name="H2O",
+        t_ambient=288.15,
+        dt_approach=7.0,
+    )
+    assert tower == pytest.approx(installed_cost(expected), rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("cooling_tower_mode", "dry"), ("design", "open")],
+)
+def test_a_tower_set_must_agree_on_mode_and_design(key: str, value: str) -> None:
+    """Nodes of one set are one tower, so differing modes or designs are rejected at load, naming the set (F31)."""
+    nodes = {
+        "cool": {"type": "SimpleHeatExchanger", "Subtype": "cooler", "set_number": 1},
+        "cond": {"type": "SimpleHeatExchanger", "Subtype": "condenser", "set_number": 1, key: value},
+    }
+    with pytest.raises(ConfigError, match=r"set_number 1.*cool .*cond "):
+        GraphSurface._check_cooling_tower_sets(nodes)
+
+
+def test_a_tower_set_that_agrees_after_defaults_loads() -> None:
+    """Unset mode and design take their defaults, and case does not matter, so this set is one tower."""
+    nodes = {
+        "cool": {"type": "SimpleHeatExchanger", "Subtype": "cooler", "set_number": 1},
+        "cond": {
+            "type": "SimpleHeatExchanger",
+            "Subtype": "condenser",
+            "set_number": 1,
+            "cooling_tower_mode": "wet",
+            "design": "CLOSED",
+        },
+    }
+    GraphSurface._check_cooling_tower_sets(nodes)
 
 
 def test_surface_plant_without_node_detail_is_an_error() -> None:
