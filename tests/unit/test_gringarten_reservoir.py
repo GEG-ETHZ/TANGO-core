@@ -131,7 +131,7 @@ def test_superposition_is_linear_in_the_deficits() -> None:
     step = _year(5)
 
     def drawdown(deficits: np.ndarray) -> float:
-        return GringartenReservoir._step_averaged_drawdown(starts, deficits, step, 3e9, 0.1)  # noqa: SLF001
+        return GringartenReservoir._step_averaged_drawdown(starts, deficits, step, 3e9, 0.1)
 
     assert drawdown(first + second) == pytest.approx(drawdown(first) + drawdown(second), rel=1e-12)
 
@@ -141,7 +141,7 @@ def test_constant_injection_is_a_single_unit_response() -> None:
     starts = np.arange(4) * YEAR_TO_SECOND
     deficits = np.full(4, 90.0)
     step, time_scale, x_ed = _year(3), 3e9, 0.1
-    got = GringartenReservoir._step_averaged_drawdown(starts, deficits, step, time_scale, x_ed)  # noqa: SLF001
+    got = GringartenReservoir._step_averaged_drawdown(starts, deficits, step, time_scale, x_ed)
     ends = integrated_drawdown(np.array([step.t_end, step.t_start]) / time_scale, x_ed)
     assert got == pytest.approx(90.0 * (ends[0] - ends[1]) * time_scale / step.dt, rel=1e-12)
 
@@ -264,7 +264,7 @@ def test_fracking_threshold_is_the_rate_that_uses_up_the_allowed_over_pressure()
     res = _reservoir()
     mu, rho = 2e-4, 950.0
     threshold = res.fracking_flow_threshold(wellbore_diameter=0.2, mu=mu, rho=rho)
-    assert threshold * res._impedance(mu, rho) == pytest.approx(5e6, rel=1e-12)  # noqa: SLF001  # 10 % of 50 MPa
+    assert threshold * res._impedance(mu, rho) == pytest.approx(5e6, rel=1e-12)  # 10 % of 50 MPa
     assert res.fracking_flow_threshold(wellbore_diameter=0.4, mu=mu, rho=rho) == threshold
 
 

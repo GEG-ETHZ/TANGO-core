@@ -1,24 +1,30 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
 
-"""Abstract base for well components in tango, and the well sections the economic model costs."""
+"""Abstract base for well components in tango, and the roles their drilled sections are priced by."""
 
 from __future__ import annotations
 
 import enum
 from abc import abstractmethod
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING
 
 from pydantic import Field, PositiveFloat
 
 from tango_core.core.component import FlowComponent
 from tango_core.core.constants import GRAVITY
+from tango_core.core.costs import (
+    FRICTION_LOSS_QUANTITY,
+    CostCategory,
+    CostItem,
+    DrillingQuantity,
+    SizingBasis,
+)
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 
 if TYPE_CHECKING:
-    from tango_core.core.locked_state import LockedState
+    from tango_core.core.costs import CostContext
 
 HORIZONTAL_ANGLE_DEG: float = 90.0
 """``angle_from_vert_deg`` of a horizontal well (0 = straight down, 180 =
@@ -37,38 +43,22 @@ class WellRole(enum.StrEnum):
     wellbore (e.g. a lower section plus an upper one carrying a pump)."""
 
 
-@dataclass(frozen=True)
-class WellSection:
-    """One drilled well section, as the economic model sees it."""
-
-    role: WellRole
-    well_length: float
-    """Drilled length (m)."""
-    diameter: float
-    """Inner diameter (m)."""
-    pump_power_watts_history: tuple[float, ...] = ()
-    """Downhole pump power draw (W) per recorded timestep; empty for a section without a pump."""
-    pump_power_durations: tuple[float, ...] = ()
-    """Length (s) of the step behind each entry of ``pump_power_watts_history``, for time-weighted means."""
+PRODUCTION_ASSET_GROUP = "production"
+"""The asset group of every vertical production section: the sections of one
+production wellbore are drilled as one operation, so they pay one mobilization."""
 
 
-@runtime_checkable
-class HasWellSections(Protocol):
-    """A component that contains drilled well sections."""
+def default_asset_group(role: WellRole, component_idx: int) -> str:
+    """The asset group a section is priced in unless a config names one.
 
-    def well_sections(self) -> list[WellSection]:
-        """Return this component's well sections, in flow order."""
-        ...
-
-    def pump_power_now(self) -> float:
-        """Downhole pump power draw (W) of the sections that are not the injection well, in the step last solved.
-
-        The same sections' pumps the economic model subtracts from the
-        plant's net power (``WellSection.pump_power_watts_history``), read
-        from the state rather than the history, so it can be checked before
-        the step is recorded.
-        """
-        ...
+    Every production section shares ``PRODUCTION_ASSET_GROUP``. An injection or
+    horizontal section is a separate drilling operation, so it gets a group of
+    its own, named after its role and the circuit index of the component that
+    holds it.
+    """
+    if role is WellRole.PRODUCTION:
+        return PRODUCTION_ASSET_GROUP
+    return f"{role}:{component_idx}"
 
 
 class WellComponent(FlowComponent):
@@ -98,37 +88,77 @@ class WellComponent(FlowComponent):
     def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """Compute and return the outlet fluid state from the inlet state through the wellbore."""
 
-    def well_sections(self) -> list[WellSection]:
-        """Return this well as a single section.
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report this well as one drilled section.
 
         The well at the circuit entry (``component_idx == 0``) is the
         injection well. Any other well is horizontal if its
         ``angle_from_vert_deg`` (``NumericalWell`` only) is 90, and a
         vertical production section otherwise.
         """
-        history = getattr(self, "history", None)
-        pump_history: list[float] = getattr(history, "pump_power_watts", [])
+        if self.component_idx == 0:
+            role = WellRole.INJECTION
+        elif getattr(self, "angle_from_vert_deg", None) == HORIZONTAL_ANGLE_DEG:
+            role = WellRole.HORIZONTAL
+        else:
+            role = WellRole.PRODUCTION
         return [
-            WellSection(
-                self._role(),
-                self.well_length,
-                self.diameter,
-                tuple(pump_history),
-                tuple(self.time_history.dt),
+            DrillingQuantity(
+                role=role,
+                length_m=self.well_length,
+                diameter_m=self.diameter,
+                asset_group=default_asset_group(role, self.component_idx),
             ),
         ]
 
-    def pump_power_now(self) -> float:
-        """Downhole pump power draw (W) in the step last solved; 0 for the injection well or a well without a pump."""
-        if self._role() is WellRole.INJECTION:
-            return 0.0
-        pump: LockedState[float] | None = getattr(self.state, "pump_power_watts", None)
-        return pump.get_fresh() if pump is not None else 0.0
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report no equipment beyond the drilling, which ``drilling_quantities`` reports.
 
-    def _role(self) -> WellRole:
-        """This well's section role; see ``well_sections``."""
-        if self.component_idx == 0:
-            return WellRole.INJECTION
-        if getattr(self, "angle_from_vert_deg", None) == HORIZONTAL_ANGLE_DEG:
-            return WellRole.HORIZONTAL
-        return WellRole.PRODUCTION
+        A well that carries equipment, such as a downhole pump, overrides this.
+
+        Args:
+            basis: Unused.
+            context: Unused.
+
+        Returns:
+            An empty list.
+        """
+        return []
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The step's friction loss (``state.delta_p_friction``), for the startup pump.
+
+        A well's drilling is priced from its geometry, so nothing else is
+        sized on its run. A pumped well adds its pump's power.
+        """
+        return {FRICTION_LOSS_QUANTITY: self.state.delta_p_friction.get_fresh()}
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The well's wall friction on its first step (Pa): its share of what starts a thermosiphon's flow."""
+        return self.sizing.first(FRICTION_LOSS_QUANTITY)
+
+    def _downhole_pump_item(self, basis: SizingBasis) -> CostItem:
+        """The downhole pump's electricity draw, sized on ``basis`` over this well's steps.
+
+        Read from ``sizing``'s ``pump_power_watts``, which a pumped well's
+        ``_sizing_quantities`` reports, or for ``SizingBasis.LAST_STEP``
+        from ``state``. Its capital cost is not modeled, so the item
+        carries the parasitic power only.
+
+        Args:
+            basis: Which part of the run sizes the pump.
+
+        Returns:
+            One item, named ``downhole_pump``.
+        """
+        match basis:
+            case SizingBasis.AVERAGE:
+                power_w = self.sizing.mean("pump_power_watts")
+            case SizingBasis.LAST_STEP:
+                power_w = self.state.pump_power_watts.get_fresh()
+        return CostItem(
+            name="downhole_pump",
+            category=CostCategory.DRILLING,
+            capex_usd=0.0,
+            parasitic_power_W=power_w,
+        )

@@ -75,6 +75,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 import numpy.typing as npt
@@ -82,6 +83,7 @@ from pydantic import Field, PositiveFloat, PositiveInt
 
 from tango_core.components.reservoir.base import ReservoirComponent
 from tango_core.components.reservoir.wellpattern_impedance import WellPattern
+from tango_core.core.costs import FRICTION_LOSS_QUANTITY
 from tango_core.core.errors import ConfigError
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.fluid_utils import (
@@ -95,6 +97,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, DrillingQuantity, SizingBasis
 
 # ---------------------------------------------------------------------------
 # Gringarten (1975) unit response, inverted numerically
@@ -208,7 +213,7 @@ def _locked_series() -> LockedState[tuple[float, ...]]:
     return ls
 
 
-def _locked(value: bool) -> LockedState[bool]:  # noqa: FBT001
+def _locked(value: bool) -> LockedState[bool]:
     """Convenience: LockedState[bool] starting stale with value ``value``."""
     ls: LockedState[bool] = LockedState(value)
     ls.mark_stale()
@@ -452,6 +457,34 @@ class GringartenReservoir(ReservoirComponent):
         del wellbore_diameter
         return self.allowed_over_pressure / self._impedance(mu, rho)
 
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report no equipment costs: the reservoir is rock, and the wells that reach it are costed as wells.
+
+        Args:
+            basis: Unused.
+            context: Unused.
+
+        Returns:
+            An empty list.
+        """
+        return []
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The step's fracture-flow pressure drop (``state.delta_p_darcy``), for the startup pump; it reports no costs."""
+        return {FRICTION_LOSS_QUANTITY: self.state.delta_p_darcy.get_fresh()}
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The pressure drop across the fractures on the first step (Pa): the reservoir's share of what starts the flow."""
+        return self.sizing.first(FRICTION_LOSS_QUANTITY)
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report no drilling: the wells that reach the reservoir report their own.
+
+        Returns:
+            An empty list.
+        """
+        return []
+
     def _heat_capacity_for_transfer(self, T_inj: float, h_in: float, P_in: float) -> float:
         """c_w for the fracture energy balance, as an enthalpy secant from T_inj up to the rock temperature (J/(kg·K)).
 
@@ -463,7 +496,7 @@ class GringartenReservoir(ReservoirComponent):
         fluid_name = self.common.fluid_name
         backend = self.common.coolprop_backend
         dT = self.T_initial - T_inj
-        if abs(dT) < 1e-6:  # noqa: PLR2004  # K, below which the secant is 0/0
+        if abs(dT) < 1e-6:  # K, below which the secant is 0/0
             return fluid_cp(fluid_name, T_inj, P_in, backend)
         return (fluid_enthalpy(fluid_name, self.T_initial, P_in, backend) - h_in) / dT
 

@@ -90,7 +90,7 @@ def test_expunge_lets_a_to_dict_copy_be_edited() -> None:
         Workflow(wf_cfg)
     expunge_linked_quantities(wf_cfg)
     wf = Workflow(wf_cfg)
-    assert wf._orchestrator.components["injection_well"].well_length == 4000.0  # noqa: SLF001
+    assert wf._orchestrator.components["injection_well"].well_length == 4000.0
 
 
 def test_reservoir_derived_value_mismatch_raises() -> None:

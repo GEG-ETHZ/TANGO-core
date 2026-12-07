@@ -226,7 +226,7 @@ class _NegativeMeanThermalPowerEvaluate:
 
 def _final_production_temperature_c(wf: Workflow) -> float:
     """Final-timestep production-well outlet temperature (degC)."""
-    t_outlet_k: list[float] = wf._orchestrator.components["production_well"].history.T_outlet  # noqa: SLF001
+    t_outlet_k: list[float] = wf._orchestrator.components["production_well"].history.T_outlet
     return t_outlet_k[-1] - 273.15
 
 

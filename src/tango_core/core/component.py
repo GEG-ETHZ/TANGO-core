@@ -109,14 +109,18 @@ from __future__ import annotations
 import copy
 import math
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
+from tango_core.core.costs import SizingAccumulators
 from tango_core.core.errors import ConfigError
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream, StreamHistory
 from tango_core.core.time_stepping import TimeHistory, TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, DrillingQuantity, SizingBasis
 
 
 class Component(BaseModel, ABC, StateMethods):
@@ -160,6 +164,11 @@ class Component(BaseModel, ABC, StateMethods):
     """Time axis of this component's recorded history: the step behind each
     recorded entry (see ``record_step``)."""
 
+    sizing: SizingAccumulators = Field(default_factory=SizingAccumulators)
+    """Running totals of the quantities this component's costs and output are
+    sized on (``_sizing_quantities``), over every accepted step whatever
+    ``save_interval`` is."""
+
     keeps_external_state: ClassVar[bool] = False
     """Whether part of this component's memory across steps lives outside
     ``state``, in an external simulator that only ``accept_timestep()``
@@ -169,6 +178,9 @@ class Component(BaseModel, ABC, StateMethods):
     _held_records: list[tuple[TimeStep, list[Any]]] = PrivateAttr(default_factory=list)
     """Steps solved earlier in the current sync interval, each with a copy of
     the state ``record_step`` would have recorded for it (see ``hold_step_record``)."""
+    _held_sizing: list[tuple[float, dict[str, float]]] = PrivateAttr(default_factory=list)
+    """Every step solved earlier in the current sync interval, recorded or not: its
+    length (s) and its sizing quantities, added to ``sizing`` once the interval is accepted."""
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -255,15 +267,33 @@ class Component(BaseModel, ABC, StateMethods):
         """
         self.state = copy.deepcopy(snapshot)
 
-    def record_step(self, step: TimeStep) -> None:
-        """Record this component's state for an accepted ``step``, with the step itself.
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The current step's values of the quantities this component's costs and output are sized on.
 
-        Appends ``step`` to ``time_history`` whenever ``record()`` pushes
-        state, so the two stay aligned under ``save_interval`` thinning.
+        Read after each accepted step into ``sizing``. A component that sizes
+        nothing returns an empty dict.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning an empty dict, so that a new kind
+                of component never sizes its equipment on nothing by omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement _sizing_quantities(). Return an empty dict if nothing "
+            "it reports is sized on its run.",
+        )
+
+    def record_step(self, step: TimeStep) -> None:
+        """Add an accepted ``step`` to ``sizing``, and record this component's state for it, with the step itself.
+
+        ``sizing`` takes every accepted step. ``time_history`` takes ``step``
+        whenever ``record()`` pushes state, so the two stay aligned under
+        ``save_interval`` thinning.
 
         Args:
             step: The step that was just accepted.
         """
+        self.sizing.add(self._sizing_quantities(), step.dt)
         if not self.is_recorded(step.index):
             return
         self.time_history.record(step)
@@ -279,20 +309,31 @@ class Component(BaseModel, ABC, StateMethods):
         solves; ``record_held_steps`` records the copies from the pass that
         is accepted.
 
+        Its sizing quantities are held for every step, recorded or not.
+
         Args:
             step: The step that was just solved.
         """
+        self._held_sizing.append((step.dt, self._sizing_quantities()))
         if self.is_recorded(step.index):
             self._held_records.append(
                 (step, [copy.deepcopy(state) for state, _ in self._state_history_pairs()]),
             )
 
     def discard_held_steps(self) -> None:
-        """Drop the held records, at the start of each pass over a sync interval."""
+        """Drop the held records and sizing quantities, at the start of each pass over a sync interval."""
         self._held_records.clear()
+        self._held_sizing.clear()
 
     def record_held_steps(self) -> None:
-        """Record the held copies in step order, then drop them; called once the interval is accepted."""
+        """Add the held sizing quantities and record the held copies, in step order, then drop them.
+
+        Called once the interval is accepted, so a step the convergence loop
+        solved again is counted once.
+        """
+        for dt, values in self._held_sizing:
+            self.sizing.add(values, dt)
+        self._held_sizing.clear()
         for step, states in self._held_records:
             self.time_history.record(step)
             for state, (_, history) in zip(states, self._state_history_pairs(), strict=True):
@@ -382,6 +423,84 @@ class FlowComponent(Component):
             overwrites them.
 
         """
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report this component's equipment costs, sized on ``basis`` over its own steps.
+
+        Called once, after the run, by the economic component; it reads the
+        component's results and changes nothing. A component with no
+        equipment cost (a reservoir) returns an empty list.
+
+        Args:
+            basis: Which part of the run sizes the equipment.
+            context: Inputs that come from the rest of the circuit.
+
+        Returns:
+            One item per piece of equipment, with names unique within this component.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning an empty list, so that a new
+                kind of component is never costed at 0 by omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement cost_items(), so it cannot be costed. Return an empty list "
+            "if it has no equipment cost.",
+        )
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report the well sections this component drills, for the economic component to price.
+
+        Drilling is reported as quantities rather than as a cost because it
+        is priced per asset group: the lengths of one group are summed before
+        the cost formula is applied. A component that drills nothing (a
+        reservoir, a surface plant) returns an empty list.
+
+        Returns:
+            One quantity per drilled section, in flow order.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning an empty list, so that a new
+                kind of well is never drilled for free by omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement drilling_quantities(), so its drilling cannot be priced. "
+            "Return an empty list if it drills nothing.",
+        )
+
+    def starts_flow(self) -> bool:
+        """Whether this component carries a pump that starts the circuit's flow, such as a production-well pump.
+
+        When any component of a circuit does, no surface pump is sized to
+        start the flow (see ``StartupPumpSizing``). Called once, after the run,
+        by the economic component.
+        """
+        return False
+
+    def startup_friction_loss_Pa(self) -> float:
+        """Report the pressure (Pa) this component's flow loses to friction on its first step.
+
+        This is its share of what a pump must supply to start a
+        thermosiphon's flow (``StartupPumpSizing.FIRST_STEP_FRICTION``):
+        losses that don't come back around the loop, such as wall friction or
+        a passive pressure drop, not the gravity head, which the other leg
+        gives back. Called once, after the run, by the economic component,
+        and only when no component ``starts_flow``.
+
+        Returns:
+            A magnitude (Pa); 0 for a component whose flow loses nothing.
+
+        Raises:
+            NotImplementedError: The subclass does not implement it. This base
+                raises rather than returning 0, so that a new kind of
+                component never leaves its friction out of the startup pump by
+                omission.
+        """
+        raise NotImplementedError(
+            f"{type(self).__name__} does not implement startup_friction_loss_Pa(), so the pump that starts the "
+            "circuit's flow cannot be sized. Return 0.0 if its flow loses nothing to friction.",
+        )
 
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
         """Add ``(outlet, outlet_history)`` to ``StateMethods``'s default ``(state, history)`` pair."""

@@ -53,7 +53,7 @@ Example YAML (AGS direct-heat — the topology that motivated this class):
         nodes:
           inlet: {type: Source}
           district_heating_hx: {type: SimpleHeatExchanger, role: net_thermal, T_out: 323.15, pressure_ratio: 0.99}
-          circulation_control: {type: PumpOrValve, role: net_electric, efficiency: 1.0}
+          circulation_control: {type: PumpOrValve, role: net_electric, efficiency: 0.75}
           outlet: {type: Sink}
         edges:
           1: {source: inlet, target: district_heating_hx}
@@ -71,12 +71,25 @@ Unit conventions (TESPy network created with ``p_unit="bar"``, ``T_unit="C"``):
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from pydantic import Field
 
-from tango_core.components.surface.base import SurfaceComponent
+from tango_core.components.surface.base import NetOutput, SurfaceComponent
+from tango_core.components.surface.plant_costs import (
+    HxCostBasis,
+    cooling_parasitic_power,
+    cooling_tower_cost,
+    heat_exchanger_area_cost,
+    heat_exchanger_duty_cost,
+    installed_cost,
+    pump_cost,
+    surface_pipe_cost,
+    tower_designs,
+    turbine_generator_cost,
+)
 from tango_core.core.constants import (
     BAR_TO_PA,
     C_TO_K_OFFSET,
@@ -85,6 +98,7 @@ from tango_core.core.constants import (
     KJ_PER_KG_TO_J_PER_KG,
     PA_TO_BAR,
 )
+from tango_core.core.costs import CostCategory, CostItem, SizingBasis
 from tango_core.core.errors import (
     ConfigError,
     CoolingLimitError,
@@ -111,6 +125,8 @@ from tango_core.core.time_stepping import TimeStep
 
 if TYPE_CHECKING:
     from tespy.connections import Connection
+
+    from tango_core.core.costs import CostContext, DrillingQuantity
 
 logger = logging.getLogger(__name__)
 
@@ -170,11 +186,13 @@ _NODE_KEYS: frozenset[str] = frozenset(
         "T_out",
         "vapor_mass_fraction_out",
         "subcooling_K",
-        # Read by DoubletEconomicComponent for cooling-tower cost.
+        # Read by cost_items: cooling towers, and the heat exchangers' cost basis.
         "Subtype",
         "set_number",
         "design",
         "cooling_tower_mode",
+        "cost_basis",
+        "overall_heat_transfer_coefficient_W_per_m2K",
     },
 )
 """Every key a ``power_plant.nodes`` entry may have, besides the ``_PORT_SUFFIXED_ATTRS``
@@ -199,6 +217,94 @@ def _check_node_keys(name: str, cfg: dict[str, Any]) -> None:
         raise ConfigError(
             f"power_plant.nodes.{name}: unknown key(s) {sorted(unknown)}{hint}. Allowed: "
             f"{sorted(_NODE_KEYS)}, plus {sorted(p + '{N}' for p in _PORT_SUFFIXED_ATTRS)}.",
+        )
+
+
+_NODE_DETAIL_PREFIX = "node_detail/"
+"""Prefix of a node quantity's name in ``GraphSurface.sizing``: ``node_detail/<node>/<quantity>``."""
+
+_PIPE_FRICTION_QUANTITY = "pipe_friction_loss_Pa"
+"""Name in ``GraphSurface.sizing`` of the gathering pipe's friction loss on a step (``state.dP_pipe``, Pa)."""
+
+_STARTUP_EXCLUDED_TYPES = frozenset({"Turbine", "Compressor", "Valve", "PumpOrValve"})
+"""Node types whose pressure change on the geofluid's path a startup pump does not work against: a turbine
+is bypassed while the flow starts, a pump drives the flow, and a valve is opened."""
+
+_COOLING_SUBTYPES = ("cooler", "condenser")
+"""``Subtype`` values of a ``SimpleHeatExchanger`` priced as a cooling tower rather than as a heat exchanger."""
+_U_KEY = "overall_heat_transfer_coefficient_W_per_m2K"
+
+
+def _is_priced_exchanger(cfg: dict[str, Any]) -> bool:
+    """Whether a node is priced as a heat exchanger: any ``HeatExchanger``, or a ``SimpleHeatExchanger`` other
+    than a cooler or condenser.
+    """
+    return cfg.get("type") in ("HeatExchanger", "SimpleHeatExchanger") and (
+        str(cfg.get("Subtype", "")).lower() not in _COOLING_SUBTYPES
+    )
+
+
+def _hx_cost_basis(cfg: dict[str, Any]) -> HxCostBasis:
+    """A priced exchanger's ``cost_basis``, ``DUTY`` when not given (checked by ``_check_hx_cost_basis``)."""
+    return HxCostBasis(str(cfg.get("cost_basis", HxCostBasis.DUTY)).lower())
+
+
+def _check_hx_cost_basis(name: str, cfg: dict[str, Any]) -> None:
+    """Raise ``ConfigError`` unless node ``name``'s ``cost_basis`` and heat-transfer coefficient can be priced.
+
+    ``cost_basis`` and ``overall_heat_transfer_coefficient_W_per_m2K`` belong
+    to a priced exchanger only. ``area`` needs a two-sided ``HeatExchanger``,
+    whose ``kA`` TESPy computes, and a positive coefficient to turn ``kA``
+    into an area; the coefficient is read with ``area`` only.
+    """
+    if "cost_basis" not in cfg and _U_KEY not in cfg:
+        return
+    if not _is_priced_exchanger(cfg):
+        raise ConfigError(
+            f"power_plant.nodes.{name}: cost_basis and {_U_KEY} apply only to a HeatExchanger, or a "
+            "SimpleHeatExchanger that is not a cooler or condenser (those are priced as cooling towers).",
+        )
+    try:
+        basis = _hx_cost_basis(cfg)
+    except ValueError:
+        raise ConfigError(
+            f"power_plant.nodes.{name}: cost_basis must be one of {[b.value for b in HxCostBasis]}, "
+            f"got {cfg['cost_basis']!r}.",
+        ) from None
+    if basis is HxCostBasis.AREA:
+        if cfg.get("type") != "HeatExchanger":
+            raise ConfigError(
+                f"power_plant.nodes.{name}: cost_basis: area needs a HeatExchanger. A SimpleHeatExchanger has "
+                "one side, so TESPy gives it no kA to size an area on; use cost_basis: duty.",
+            )
+        u = cfg.get(_U_KEY)
+        if isinstance(u, bool) or not isinstance(u, int | float) or not math.isfinite(u) or u <= 0.0:
+            raise ConfigError(
+                f"power_plant.nodes.{name}: cost_basis: area needs {_U_KEY}, a positive number (W/m²K) "
+                f"that turns TESPy's kA into an area; got {u!r}.",
+            )
+    elif _U_KEY in cfg:
+        raise ConfigError(
+            f"power_plant.nodes.{name}: {_U_KEY} is read only with cost_basis: area; remove it or set "
+            "cost_basis: area.",
+        )
+
+
+def _check_node_efficiency(name: str, cfg: dict[str, Any]) -> None:
+    """Raise ``ConfigError`` unless node ``name``'s ``efficiency`` is strictly between 0 and 1.
+
+    An efficiency of 1 describes an ideal machine: it hides the power a real
+    pump or turbine loses, and so the parasitic load and the equipment size
+    that follow from it. One of 0 or less has no physical meaning.
+    """
+    if "efficiency" not in cfg:
+        return
+    efficiency = cfg["efficiency"]
+    if isinstance(efficiency, bool) or not isinstance(efficiency, int | float) or not 0.0 < efficiency < 1.0:
+        raise ConfigError(
+            f"power_plant.nodes.{name}: efficiency must be a number strictly between 0 and 1, "
+            f"got {efficiency!r}. The templates use 0.75 for pumps and 0.85 for turbines "
+            "(DiPippo 2016, see docs/SOURCES.md#dipippo2016).",
         )
 
 
@@ -477,7 +583,7 @@ class GraphSurface(SurfaceComponent):
             NegativeNetPowerError: with the net electric output.
             NegativeNetThermalError: with the net thermal output.
         """
-        net_power_W = self.state.net_power_W.get_fresh()  # noqa: N806
+        net_power_W = self.state.net_power_W.get_fresh()
         has_generator = any(type(node).__name__ == "Turbine" for node in self._net_electric_nodes)
         if has_generator and net_power_W < 0:
             raise NegativeNetPowerError(
@@ -485,7 +591,7 @@ class GraphSurface(SurfaceComponent):
                 "the surface plant is a net consumer, not producer, of electricity (turbine output no "
                 "longer covers its own surface pump parasitic load).",
             )
-        net_thermal_W = self.state.net_thermal_W.get_fresh()  # noqa: N806
+        net_thermal_W = self.state.net_thermal_W.get_fresh()
         if self._net_thermal_nodes and net_thermal_W < 0:
             raise NegativeNetThermalError(
                 f"surface plant net_thermal_W={net_thermal_W:.1f} W is negative -- "
@@ -507,6 +613,363 @@ class GraphSurface(SurfaceComponent):
     # Lifecycle: build TESPy network
     # ------------------------------------------------------------------
 
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report no drilling: the plant sits at the surface.
+
+        Returns:
+            An empty list.
+        """
+        return []
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report the gathering pipe, the plant's equipment, and its cooling towers' fan power.
+
+        Equipment is sized on each node's mean power or heat duty over this
+        surface's own steps (``basis``), from ``history.node_history``, and
+        priced with the formulas of ``plant_costs``, installed:
+
+        - ``surface_pipe``: one run of length ``well_spacing``.
+        - ``turbine:<node>``: every ``Turbine`` node.
+        - ``pump:<node>``: every ``Compressor`` node, and every ``PumpOrValve``
+          node, which is a pump in hardware even when a step resolves it to a
+          valve (a thermosiphon does not start by itself). A
+          ``PumpOrValve`` is sized on the larger of its running power (its
+          mean power over the steps on which it resolved to a pump, 0 if it
+          never did) and its startup power (``_startup_pump_power_W``).
+        - ``cooling_tower:<set_number>``: the coolers and condensers
+          (``SimpleHeatExchanger`` with ``Subtype: cooler`` or ``condenser``)
+          that share a ``set_number``, priced as one tower on the summed
+          heat duty of its coolers and of its condensers. Every node of a set
+          gives the same ``cooling_tower_mode`` and ``design``, which
+          ``init`` checks (``_check_cooling_tower_sets``).
+        - ``heat_exchanger:<node>``: every other ``HeatExchanger`` and
+          ``SimpleHeatExchanger`` (e.g. ORC evaporators and preheaters,
+          district-heating exchangers), sized by its ``cost_basis``
+          (``HxCostBasis``) at the prices in ``context``, which default to 0.
+          Coolers and condensers get no such item: the cooling-tower cost
+          above already prices the equipment that rejects their heat, so an
+          exchanger item as well would count it twice.
+        - ``cooling_fans:<node>``: every cooler and condenser, with or
+          without a ``set_number``: no capital cost, and the electricity its
+          tower draws to reject its heat as parasitic power.
+
+        Args:
+            basis: Which part of the run sizes the equipment.
+            context: The heat-exchanger prices.
+
+        Returns:
+            The items, in the order above, nodes in config order.
+
+        Raises:
+            ConfigError: ``record_node_detail`` is off, so there is no node
+                history to size the equipment on.
+        """
+        if not self.record_node_detail:
+            raise ConfigError(
+                "surface: costing the plant needs each node's power and heat duty, but record_node_detail is "
+                "false. Set record_node_detail: true (the default) in a config with an economic block.",
+            )
+        node_detail = self._mean_node_detail(basis)
+        nodes: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        t_ambient = self.common.surface_temperature
+        dt_approach = self.approach_temperature
+
+        equipment: list[CostItem] = []
+        fans: list[CostItem] = []
+        towers: dict[Any, dict[str, Any]] = {}
+        for name, cfg in nodes.items():
+            node_type = cfg.get("type")
+            if node_type == "Turbine":
+                cost = turbine_generator_cost(node_detail.get(name, {}).get("P", 0.0))
+                equipment.append(
+                    CostItem(f"turbine:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)),
+                )
+            elif node_type in ("Compressor", "PumpOrValve"):
+                # A PumpOrValve is a pump in hardware even on steps it resolves to a valve; its P is
+                # reported only on pump-mode steps, so its mean is the mean power while it pumps.
+                power_w = abs(node_detail.get(name, {}).get("P", 0.0))
+                if node_type == "PumpOrValve":
+                    power_w = max(power_w, self._startup_pump_power_W(name, cfg, context))
+                cost = pump_cost(power_w)
+                equipment.append(CostItem(f"pump:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)))
+            elif _is_priced_exchanger(cfg):
+                equipment.append(self._heat_exchanger_item(name, cfg, node_detail.get(name, {}), context))
+            elif node_type == "SimpleHeatExchanger":
+                # A cooler or condenser: every other exchanger was priced above.
+                subtype = str(cfg.get("Subtype", "")).lower()
+                mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
+                q_w = node_detail.get(name, {}).get("Q", 0.0)
+                fans.append(
+                    CostItem(
+                        f"cooling_fans:{name}",
+                        CostCategory.SURFACE_PLANT,
+                        0.0,
+                        parasitic_power_W=cooling_parasitic_power(
+                            q_w,
+                            condensing=subtype == "condenser",
+                            mode=mode,
+                            t_ambient=t_ambient,
+                            dt_approach=dt_approach,
+                        ),
+                    ),
+                )
+                set_number = cfg.get("set_number")
+                if set_number is None:
+                    continue
+                design = str(cfg.get("design", "closed")).upper()
+                tower = towers.setdefault(
+                    set_number,
+                    {"Q_cooler": 0.0, "Q_condenser": 0.0, "mode": mode, "design": design},
+                )
+                tower["Q_cooler" if subtype == "cooler" else "Q_condenser"] += abs(q_w)
+
+        for set_number, tower in towers.items():
+            cost = cooling_tower_cost(
+                tower["Q_cooler"],
+                tower["Q_condenser"],
+                mode=tower["mode"],
+                design=tower["design"],
+                fluid_name=self.common.fluid_name,
+                t_ambient=t_ambient,
+                dt_approach=dt_approach,
+            )
+            equipment.append(
+                CostItem(f"cooling_tower:{set_number}", CostCategory.SURFACE_PLANT, installed_cost(cost)),
+            )
+
+        pipe = CostItem(
+            "surface_pipe",
+            CostCategory.SURFACE_PIPE,
+            surface_pipe_cost(self.well_spacing, self.pipe_diameter),
+        )
+        return [pipe, *equipment, *fans]
+
+    def _startup_pump_power_W(self, name: str, cfg: dict[str, Any], context: CostContext) -> float:
+        """Power (W) the ``PumpOrValve`` ``name`` is sized on to start the flow: ``f × Δp × ṁ / ρ_in / η``.
+
+        ``Δp`` is the loop's friction (``context.loop_friction_loss_Pa``),
+        and the mass rate ``ṁ`` and inlet density ``ρ_in`` are the node's at
+        the first step, so ``ṁ / ρ_in`` is the volume flow it pushes. ``η``
+        is its ``efficiency``, and ``f`` is the share of that power to size
+        on (``context.startup_pump_power_fraction``). 0 when there is no
+        loop friction to beat (a production-well pump starts the flow, or
+        ``StartupPumpSizing.NONE``), or when the node is not on the
+        geofluid's path.
+
+        Raises:
+            ConfigError: A startup power is needed and the node has no
+                ``efficiency``.
+        """
+        if context.loop_friction_loss_Pa == 0.0:
+            return 0.0
+        in_key = next((entered for node, entered, _ in self._geofluid_path() if node == name), None)
+        if in_key is None:
+            return 0.0
+        if "efficiency" not in cfg:
+            raise ConfigError(
+                f"power_plant.nodes.{name}: sizing this PumpOrValve to start the flow needs its efficiency. "
+                "Give it one (the templates use 0.75 for pumps), or set startup_pump_sizing: none in the "
+                "economic block.",
+            )
+
+        def first(quantity: str) -> float:
+            return self.sizing.first(f"{_NODE_DETAIL_PREFIX}{in_key}/{quantity}")
+
+        rho_in = FluidState.with_HP(
+            self.common.fluid_name,
+            first("h"),
+            first("p"),
+            self.common.coolprop_backend,
+        ).rho
+        return (
+            context.startup_pump_power_fraction
+            * context.loop_friction_loss_Pa
+            * first("m")
+            / rho_in
+            / float(cfg["efficiency"])
+        )
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The gathering pipe's friction and the plant's passive pressure drops on the geofluid's path, on the first step (Pa).
+
+        The geofluid's path runs from the ``inlet`` node to the ``outlet``
+        node along ``power_plant.edges``. Every node on it counts its
+        pressure drop except turbines, compressors, valves, and
+        ``PumpOrValve`` nodes (``_STARTUP_EXCLUDED_TYPES``): a turbine is
+        bypassed while the flow starts, a pump drives the flow rather than
+        resisting it, and a valve is opened. A node that fixes the
+        geofluid's outlet pressure (``p_out_megapascals``) is left out too:
+        its drop is whatever the config sets, the way a throttle's is, not
+        friction. This errs low, since it also leaves out the node's own
+        friction.
+
+        Raises:
+            ConfigError: ``record_node_detail`` is off, so there are no node
+                pressures to read, or the geofluid's path is not a single
+                chain from ``inlet`` to ``outlet`` (it splits, as at a
+                separator, or another stream joins it), so it has no single
+                sum of pressure drops.
+        """
+        if not self.record_node_detail:
+            raise ConfigError(
+                "surface: sizing the pump that starts the flow needs each node's pressures, but "
+                "record_node_detail is false. Set record_node_detail: true (the default) in a config with an "
+                "economic block.",
+            )
+        nodes: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        total = self.sizing.first(_PIPE_FRICTION_QUANTITY)
+        for name, in_key, out_key in self._geofluid_path():
+            if nodes[name].get("type") in _STARTUP_EXCLUDED_TYPES:
+                continue
+            if out_key == self._fixed_outlet_pressure_key(name):
+                continue
+            p_in = self.sizing.first(f"{_NODE_DETAIL_PREFIX}{in_key}/p")
+            p_out = self.sizing.first(f"{_NODE_DETAIL_PREFIX}{out_key}/p")
+            total += p_in - p_out
+        return total
+
+    def _fixed_outlet_pressure_key(self, name: str) -> str | None:
+        """The ``node_detail`` key of the connection whose pressure node ``name``'s ``p_out_megapascals`` fixes.
+
+        The key sets the pressure of the node's first outgoing connection in
+        ``power_plant.edges`` order (``_apply_connection_config``). ``None``
+        when the node has no ``p_out_megapascals``.
+        """
+        if "p_out_megapascals" not in self.power_plant.get("nodes", {}).get(name, {}):
+            return None
+        leaving = [edge for edge in self.power_plant.get("edges", {}).values() if edge["source"] == name]
+        if len(leaving) == 1:
+            return name
+        return f"{name}:{leaving[0].get('source_port', 'out1')}"
+
+    def _geofluid_path(self) -> list[tuple[str, str, str]]:
+        """The nodes between ``inlet`` and ``outlet`` on the geofluid's path, in flow order.
+
+        A two-sided ``HeatExchanger`` keeps the geofluid on the side it
+        entered (``in<k>`` to ``out<k>``); every other node on the path must
+        have exactly one edge in and one out.
+
+        Returns:
+            One ``(node, in_key, out_key)`` per node, where ``in_key`` and
+            ``out_key`` name its entering and leaving connections the way
+            ``node_detail`` does: the upstream node's name, qualified with
+            its port when that node has more than one outgoing connection.
+
+        Raises:
+            ConfigError: The path splits, another stream joins it, or it
+                never reaches ``outlet``.
+        """
+        edges: list[dict[str, Any]] = list(self.power_plant.get("edges", {}).values())
+        nodes: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        outgoing: dict[str, list[dict[str, Any]]] = {}
+        incoming_count: dict[str, int] = {}
+        for edge in edges:
+            outgoing.setdefault(edge["source"], []).append(edge)
+            incoming_count[edge["target"]] = incoming_count.get(edge["target"], 0) + 1
+
+        def connection_key(edge: dict[str, Any]) -> str:
+            source = edge["source"]
+            if len(outgoing[source]) == 1:
+                return str(source)
+            return f"{source}:{edge.get('source_port', 'out1')}"
+
+        def fail(reason: str) -> ConfigError:
+            return ConfigError(
+                f"surface: the pump that starts the flow is sized on the pressure drops along the geofluid's path "
+                f"from 'inlet' to 'outlet', which must be a single chain, but {reason}. Use "
+                "startup_pump_sizing: none in the economic block, or give the production well a pump, which "
+                "starts the flow itself.",
+            )
+
+        path: list[tuple[str, str, str]] = []
+        node = "inlet"
+        entered: dict[str, Any] | None = None
+        while node != "outlet":
+            if any(visited == node for visited, _, _ in path):
+                raise fail(f"it runs through '{node}' twice")
+            leaving = outgoing.get(node, [])
+            two_sided = nodes.get(node, {}).get("type") == "HeatExchanger"
+            if entered is not None and two_sided:
+                side = str(entered.get("target_port", "in1")).removeprefix("in")
+                leaving = [edge for edge in leaving if edge.get("source_port", "out1") == f"out{side}"]
+            elif entered is not None and incoming_count.get(node, 0) != 1:
+                raise fail(f"another stream joins it at '{node}'")
+            if len(leaving) != 1:
+                raise fail(f"it splits at '{node}'" if leaving else f"it ends at '{node}'")
+            if entered is not None:
+                path.append((node, connection_key(entered), connection_key(leaving[0])))
+            entered = leaving[0]
+            node = entered["target"]
+        return path
+
+    @staticmethod
+    def _heat_exchanger_item(
+        name: str,
+        cfg: dict[str, Any],
+        detail: dict[str, float],
+        context: CostContext,
+    ) -> CostItem:
+        """One exchanger's installed cost, on area (``kA / U``) or on heat duty, per its ``cost_basis``."""
+        match _hx_cost_basis(cfg):
+            case HxCostBasis.AREA:
+                area_m2 = detail.get("kA", 0.0) / cfg[_U_KEY]
+                cost = heat_exchanger_area_cost(
+                    area_m2,
+                    context.hx_area_cost_usd_per_m2,
+                    context.hx_fixed_cost_usd,
+                )
+            case HxCostBasis.DUTY:
+                cost = heat_exchanger_duty_cost(detail.get("Q", 0.0), context.hx_duty_cost_usd_per_W)
+        return CostItem(f"heat_exchanger:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost))
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """Net power and heat, the gathering pipe's friction, and every node quantity in ``node_detail``.
+
+        Node quantities (``P``, ``Q``, ``kA``, and each outgoing connection's
+        ``T``, ``p``, ``m``, and ``h``) are named
+        ``node_detail/<node>/<quantity>``; none are reported with
+        ``record_node_detail`` off.
+        """
+        values = {
+            "net_power_W": self.state.net_power_W.get_fresh(),
+            "net_thermal_W": self.state.net_thermal_W.get_fresh(),
+            _PIPE_FRICTION_QUANTITY: self.state.dP_pipe.get_fresh(),
+        }
+        for node_name, quantities in self.state.node_detail.get_fresh().items():
+            for quantity, value in quantities.items():
+                values[f"{_NODE_DETAIL_PREFIX}{node_name}/{quantity}"] = value
+        return values
+
+    def _mean_node_detail(self, basis: SizingBasis) -> dict[str, dict[str, float]]:
+        """Each node's quantities (``P``, ``Q``, ...), reduced by ``basis`` over every step that reported them."""
+        if basis is SizingBasis.LAST_STEP:
+            return {name: dict(quantities) for name, quantities in self.state.node_detail.get_fresh().items()}
+        detail: dict[str, dict[str, float]] = {}
+        for name, running in self.sizing.quantities.items():
+            if not name.startswith(_NODE_DETAIL_PREFIX):
+                continue
+            node_name, _, quantity = name.removeprefix(_NODE_DETAIL_PREFIX).rpartition("/")
+            detail.setdefault(node_name, {})[quantity] = running.mean()
+        return detail
+
+    def net_output(self, basis: SizingBasis) -> NetOutput:
+        """Net electric and thermal power over every step this surface took, from ``sizing``.
+
+        Both are already net of every ``role: net_electric`` node (turbines
+        positive, pumps negative). For ``SizingBasis.AVERAGE`` each is the
+        mean over this surface's steps, weighted by step length, whatever its
+        ``save_interval``. A surface that took no steps reports 0. For
+        ``SizingBasis.LAST_STEP`` each is the step last solved.
+        """
+        match basis:
+            case SizingBasis.AVERAGE:
+                electric_w = self.sizing.mean("net_power_W")
+                thermal_w = self.sizing.mean("net_thermal_W")
+            case SizingBasis.LAST_STEP:
+                electric_w = self.state.net_power_W.get_fresh()
+                thermal_w = self.state.net_thermal_W.get_fresh()
+        return NetOutput(electric_W=electric_w, thermal_W=thermal_w)
+
     def init(self) -> None:
         """Build the TESPy network(s) from ``power_plant.nodes``/``edges``.
 
@@ -523,6 +986,8 @@ class GraphSurface(SurfaceComponent):
         edge_cfgs: dict[str, dict[str, Any]] = pp.get("edges", {})
 
         self._validate_pressure_monotonicity(node_cfgs, edge_cfgs)
+        self._check_cooling_tower_designs(node_cfgs)
+        self._check_cooling_tower_sets(node_cfgs)
 
         self._dual_mode = any(cfg.get("type") == "PumpOrValve" for cfg in node_cfgs.values())
         if self._dual_mode:
@@ -546,6 +1011,74 @@ class GraphSurface(SurfaceComponent):
                 self._build_bundle(node_cfgs, edge_cfgs, "Compressor", self.common.coolprop_backend),
             )
 
+    def _check_cooling_tower_designs(self, node_cfgs: dict[str, dict[str, Any]]) -> None:
+        """Reject a cooler or condenser whose tower ``design`` the cost model has no coefficient for with this fluid.
+
+        Checked when the config loads rather than when the plant is costed,
+        at the end of the run. A fluid the coefficient table does not list
+        is left alone.
+
+        Raises:
+            ConfigError: The node, its ``design``, the designs supported with
+                the fluid, and for CO2 with an open tower, why it needs a
+                closed one.
+        """
+        fluid = self.common.fluid_name
+        supported = tower_designs(fluid)
+        if not supported:
+            return
+        for name, cfg in node_cfgs.items():
+            if cfg.get("type") != "SimpleHeatExchanger":
+                continue
+            if str(cfg.get("Subtype", "")).lower() not in ("cooler", "condenser"):
+                continue
+            design = str(cfg.get("design", "closed")).upper()
+            if design in supported:
+                continue
+            why = (
+                " An open tower cools water in contact with air, so a CO2 plant would need an intermediate "
+                "condenser between the CO2 and the tower water, which the cost model does not have."
+                if fluid == "CO2" and design == "OPEN"
+                else ""
+            )
+            raise ConfigError(
+                f"power_plant.nodes.{name}: design: {cfg.get('design')} is not supported with fluid {fluid}; "
+                f"the cooling-tower cost model supports {sorted(supported)}.{why} Use design: CLOSED.",
+            )
+
+    @staticmethod
+    def _check_cooling_tower_sets(node_cfgs: dict[str, dict[str, Any]]) -> None:
+        """Reject a cooling-tower set whose coolers and condensers disagree on the tower's mode or design.
+
+        The nodes that share a ``set_number`` are priced as one tower, so
+        they must describe the same tower: one ``cooling_tower_mode`` (default
+        ``WET``) and one ``design`` (default ``CLOSED``), compared without
+        regard to case.
+
+        Raises:
+            ConfigError: Two nodes of one set differ; names the set, the
+                nodes, and their values.
+        """
+        sets: dict[Any, dict[str, tuple[str, str]]] = {}
+        for name, cfg in node_cfgs.items():
+            if cfg.get("type") != "SimpleHeatExchanger" or cfg.get("set_number") is None:
+                continue
+            if str(cfg.get("Subtype", "")).lower() not in ("cooler", "condenser"):
+                continue
+            mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
+            design = str(cfg.get("design", "closed")).upper()
+            sets.setdefault(cfg["set_number"], {})[name] = (mode, design)
+        for set_number, members in sets.items():
+            if len(set(members.values())) > 1:
+                described = ", ".join(
+                    f"{name} (cooling_tower_mode: {mode}, design: {design})"
+                    for name, (mode, design) in members.items()
+                )
+                raise ConfigError(
+                    f"power_plant: the coolers and condensers with set_number {set_number} share one cooling "
+                    f"tower, so they must give it the same cooling_tower_mode and design: {described}.",
+                )
+
     @staticmethod
     def _build_bundle(
         node_cfgs: dict[str, dict[str, Any]],
@@ -563,10 +1096,10 @@ class GraphSurface(SurfaceComponent):
         ``PumpOrValve`` node, or twice (once per resolution) for one that
         has one -- see ``init()``.
         """
-        import tespy.components as tespy_components  # noqa: PLC0415
-        from tespy.components import Sink, Source  # noqa: PLC0415
-        from tespy.connections import Connection  # noqa: PLC0415
-        from tespy.networks import Network  # noqa: PLC0415
+        import tespy.components as tespy_components
+        from tespy.components import Sink, Source
+        from tespy.connections import Connection
+        from tespy.networks import Network
 
         # TESPy manages its own logger ("TESPyLogger") independent of the
         # standard logging config (see ``cli.py``'s
@@ -632,6 +1165,8 @@ class GraphSurface(SurfaceComponent):
         # ---- Per-node fixed attributes (efficiency, T_out, p_out, ...) ----
         for name, cfg in node_cfgs.items():
             _check_node_keys(name, cfg)
+            _check_node_efficiency(name, cfg)
+            _check_hx_cost_basis(name, cfg)
             GraphSurface._apply_node_config(nodes[name], conns, cfg, backend)
 
         # ---- Role-tagged nodes, for net power/thermal aggregation ----
@@ -876,6 +1411,7 @@ class GraphSurface(SurfaceComponent):
         ``turbine``/``condenser``/``pump`` by name) is unaffected.
         """
         detail: dict[str, dict[str, float]] = {}
+        node_cfgs: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
         for name, node in self._nodes.items():
             values: dict[str, float] = {}
             p_attr = getattr(node, "P", None)
@@ -884,6 +1420,10 @@ class GraphSurface(SurfaceComponent):
             q_attr = getattr(node, "Q", None)
             if q_attr is not None and q_attr.val is not None:
                 values["Q"] = q_attr.val
+            cfg = node_cfgs.get(name, {})
+            if _is_priced_exchanger(cfg) and _hx_cost_basis(cfg) is HxCostBasis.AREA:
+                # Only where it sizes the exchanger, so other plants' histories stay as they were.
+                values["kA"] = node.kA.val
             detail[name] = values
 
             outgoing = [c for c in self._conns if c.source is node]

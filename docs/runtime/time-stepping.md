@@ -9,8 +9,8 @@ flowchart TB
   steps["TimeStepping.intervals(): each subsystem's TimeSteps per sync interval"]:::code
   solve["component.solve(inlet, step): advance by step.dt"]:::code
   sync["sync_stream: a stream into another subsystem, by its SyncRule"]:::code
-  rec["record(interval): history + time_history, per component"]:::code
-  econ["economics: time_weighted_mean over time_history.dt"]:::econ
+  rec["record(interval): sizing every step; history + time_history every save_interval"]:::code
+  econ["economics: each component's time-weighted means, from sizing"]:::econ
   cfg --> steps --> solve --> rec --> econ
   solve --> sync --> solve
   classDef code  fill:#FFFFFF,stroke:#DADCE0,color:#202124,font-size:15px
@@ -103,6 +103,6 @@ So the time the plant operated is understated by up to one sync interval: with y
 
 ## Combining steps
 
-Run averages weight each recorded value by the length of its own step (`time_weighted_mean` in `src/tango_core/core/time_stepping.py`), so a short early step does not count as much as a long late one. This covers net electric and thermal power, the node duties used for plant CAPEX, and downhole pump power (`src/tango_core/components/economic/doublet.py`), and with them LCOE and the opt apps' mean-power objectives. The project lifetime in the discounting is the time at which the grids end: the last `times` entry, `num_steps` steps of `step`, or `num_tsteps` steps of `dt_years`.
+Run averages weight each step's value by the length of its own step, so a short early step does not count as much as a long late one. They come from each component's `sizing` accumulators (`SizingAccumulators` in `src/tango_core/core/costs.py`), which every accepted step updates whatever the component's `save_interval`, and a step the convergence loop solves again counts once. This covers net electric and thermal power, the node duties used for plant CAPEX, and downhole pump power, and with them LCOE and the opt apps' mean-power objectives. On an evenly spaced grid the mean is computed as a plain mean, exactly as `time_weighted_mean` (`src/tango_core/core/time_stepping.py`) computes it over a recorded history. The project lifetime in the discounting is the time at which the grids end: the last `times` entry, `num_steps` steps of `step`, or `num_tsteps` steps of `dt_years`.
 
 The per-step results CSV (`<stem>.smry.csv`) has one row per step end time, `time [s]`; each component's values sit in the rows of its own step ends, and a component with no step ending at a row's time leaves that cell empty. The phase-diagram slider follows the surface plant's steps, and shows each other component at the step that covers the surface step's end time.

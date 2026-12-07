@@ -5,12 +5,19 @@
 
 from __future__ import annotations
 
+import math
 from abc import abstractmethod
+from typing import TYPE_CHECKING
 
-from pydantic import Field, PositiveFloat, PrivateAttr
+from pydantic import Field
 
-from tango_core.core.component import Component, FlowComponent
+from tango_core.core.component import Component
 from tango_core.core.policies import MainProduct, ProjectMaturity
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from tango_core.core.component import FlowComponent
 
 
 class EconomicComponent(Component):
@@ -24,35 +31,11 @@ class EconomicComponent(Component):
     ``solve()`` takes no inlet. See ``SystemDirect.finalize()`` and
     ``Workflow._build_economic_component()`` for how this is wired: an
     economic component is deliberately excluded from the per-timestep
-    ``_ordered``/``_by_idx`` circuit (no ``prev``/``next``), and instead
-    receives every other component by
-    reference (``self._components``, set by the orchestrator immediately
-    before calling ``solve()``) — see ``DoubletEconomicComponent`` for the
-    concrete implementation.
-
-    ``_components``/``_lifetime`` (and the shut-in pair below) are declared ``PrivateAttr`` (rather
-    than left as bare, undeclared attributes the way ``GraphSurface``'s
-    TESPy network is — see that class's docstring) specifically so
-    external callers (``SystemDirect.finalize()``, ``Workflow.__init__``)
-    setting them from OUTSIDE this class type-check under mypy; a bare
-    undeclared assignment only type-checks from within the defining
-    class's own methods.
+    ``_ordered``/``_by_idx`` circuit (no ``prev``/``next``). Instead the
+    orchestrator passes every other component and the project lifetime to
+    ``solve()`` — see ``DoubletEconomicComponent`` for the concrete
+    implementation.
     """
-
-    _components: dict[str, FlowComponent] = PrivateAttr(default_factory=dict)
-    """Every other component in the Workflow, keyed by YAML name — set by
-    ``SystemDirect.finalize()`` immediately before calling ``solve()``."""
-    _lifetime: PositiveFloat = PrivateAttr(default=float("nan"))
-    """Total simulated project lifetime (s), the end of the run's time
-    grid — set by ``Workflow.__init__`` (this component has no
-    ``sim_config`` access of its own)."""
-    _operating_fraction: float = PrivateAttr(default=1.0)
-    """Share of the lifetime the plant operated before a shut-in, 1 if it ran
-    to the end — set by ``SystemDirect.finalize()``; the levelized cost is
-    an annuity over that share of the lifetime."""
-    _shut_in_time: float = PrivateAttr(default=float("inf"))
-    """When the plant was shut in (s), infinite if it ran to the end — set by
-    ``SystemDirect.finalize()``."""
 
     project_maturity: ProjectMaturity = Field(frozen=True)
     """Whether wells/permitting/exploration already exist (BROWN_FIELD) or
@@ -63,11 +46,33 @@ class EconomicComponent(Component):
     """Which output is the plant's primary product — determines LCOE vs LCOH."""
 
     @abstractmethod
-    def solve(self) -> None:
+    def solve(
+        self,
+        components: Mapping[str, FlowComponent],
+        lifetime: float,
+        *,
+        operating_fraction: float = 1.0,
+        shut_in_time: float = math.inf,
+    ) -> None:
         """Compute economic metrics from the other components' final solved state.
 
-        Reads sibling components via ``self._components`` (a private,
-        non-Pydantic attribute set by the orchestrator right before this
-        call — see the class docstring).
+        Args:
+            components: Every flow component in the run, keyed by YAML name.
+            lifetime: Project lifetime (s), where the run's time grid ends.
+            operating_fraction: Share of the lifetime the plant operated
+                before a shut-in, 1 if it ran to the end; the levelized
+                cost is an annuity over that share of the lifetime.
+            shut_in_time: When the plant was shut in (s), infinite if it
+                ran to the end.
         """
         ...
+
+    def check_net_output(self, components: Mapping[str, FlowComponent]) -> None:
+        """Raise if the interval just solved leaves the plant's net output, as this component counts it, negative.
+
+        ``SystemDirect.run`` calls it after every flow component's own
+        ``check_operable``, before the interval is accepted. Default: no-op.
+
+        Args:
+            components: Every flow component in the run, keyed by YAML name.
+        """

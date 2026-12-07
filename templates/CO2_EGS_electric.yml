@@ -28,7 +28,7 @@
 # saturation in the production well in year 16 and the run fails, so
 # mass_rate is lowered to 102.6 kg/s, the highest tried that runs all 25
 # years, only so opt_CO2_EGS_electric has a feasible baseline to start
-# from; replace it with the re-optimized pick (.agent/FINDINGS.md F29).
+# from; replace it with the re-optimized pick (.agent/FINDINGS.md F37).
 #
 # Site parameters (Triemli, Zurich) — rock properties/gradient identical to
 # EGS_direct_heat.yml/CO2_EGS_direct_heat.yml, depth deepened (see above):

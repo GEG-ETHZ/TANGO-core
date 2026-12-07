@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import numpy as np
 from pydantic import Field, PositiveFloat
@@ -37,6 +38,7 @@ from scipy.special import erfc  # type: ignore[import-untyped]
 
 from tango_core.components.reservoir.base import ReservoirComponent
 from tango_core.components.reservoir.wellpattern_impedance import WellPattern
+from tango_core.core.costs import FRICTION_LOSS_QUANTITY
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.fluid_utils import (
     fluid_cp,
@@ -51,6 +53,9 @@ from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, DrillingQuantity, SizingBasis
+
 # ---------------------------------------------------------------------------
 # State dataclass
 # ---------------------------------------------------------------------------
@@ -63,7 +68,7 @@ def _ls(v: float = float("nan")) -> LockedState[float]:
     return ls
 
 
-def _locked(value: bool) -> LockedState[bool]:  # noqa: FBT001
+def _locked(value: bool) -> LockedState[bool]:
     """Convenience: LockedState[bool] starting stale with value ``value``."""
     ls: LockedState[bool] = LockedState(value)
     ls.mark_stale()
@@ -346,6 +351,34 @@ class LumpedReservoir(ReservoirComponent):
             mu=mu,
             rho=rho,
         )
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report no equipment costs: the reservoir is rock, and the wells that reach it are costed as wells.
+
+        Args:
+            basis: Unused.
+            context: Unused.
+
+        Returns:
+            An empty list.
+        """
+        return []
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The step's Darcy pressure drop (``state.delta_p_darcy``), for the startup pump; it reports no costs."""
+        return {FRICTION_LOSS_QUANTITY: self.state.delta_p_darcy.get_fresh()}
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The Darcy pressure drop across the reservoir on its first step (Pa): its share of what starts the flow."""
+        return self.sizing.first(FRICTION_LOSS_QUANTITY)
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report no drilling: the wells that reach the reservoir report their own.
+
+        Returns:
+            An empty list.
+        """
+        return []
 
     def _recompute_depletion_coeffs(self, m_dot: float, rho_fluid: float, cp_fluid: float) -> None:
         """Update ``state``'s thermal-depletion curve-fit coefficients p1/p2/p3 from current fluid properties.

@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import copy
 import logging
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -126,6 +127,8 @@ class SystemDirect(Orchestrator):
         self.intervals: list[SyncInterval] = time_stepping.intervals()
         """The run's sync intervals, in order; each pass of ``run()`` solves one."""
         self._economic = economic
+        self._lifetime = time_stepping.end
+        """Project lifetime (s), where every subsystem's grid ends; passed to the economic component."""
 
         # Sort components by component_idx for deterministic solve order.
         self._ordered: list[FlowComponent] = sorted(
@@ -300,35 +303,36 @@ class SystemDirect(Orchestrator):
 
         Called by ``run()`` after the loop over ``self.intervals``
         finishes — not once per interval like ``run_interval()``, because
-        CAPEX sizing and the LCOE denominator both read the physical
-        components' recorded ``history`` over the whole run (run-averaged
-        turbine/pump/HX duty and net power/thermal output; see
-        ``components/economic/doublet.py``), which is complete only after
-        the last timestep.
+        CAPEX sizing and the LCOE denominator both use the physical
+        components' run means (turbine, pump and exchanger duty, net power
+        and heat; see each component's ``sizing``), which are complete only
+        after the last timestep.
 
         The economic component has no ``inlet``/``outlet`` (it is a plain
         ``Component``, not a ``FlowComponent``), so it gets the whole
-        ``components`` dict handed to it directly (a private, non-Pydantic
-        attribute — the same "live cross-reference" pattern ``GraphSurface``
-        already uses for its TESPy network), rather than going through the
-        ``Stream`` hand-off every flow component uses.
+        ``components`` dict and the project lifetime as ``solve()``
+        arguments, rather than going through the ``Stream`` hand-off every
+        flow component uses.
         """
         if self._economic is None:
             return
-        self._economic._components = self._components  # noqa: SLF001
-        self._economic._operating_fraction = self._operating_fraction()  # noqa: SLF001
-        self._economic._shut_in_time = self.shut_in.time if self.shut_in is not None else float("inf")  # noqa: SLF001
         self._economic.mark_all_stale()
-        self._economic.solve()
+        self._economic.solve(
+            self._components,
+            self._lifetime,
+            operating_fraction=self._operating_fraction(),
+            shut_in_time=self.shut_in.time if self.shut_in is not None else math.inf,
+        )
 
     def run(self) -> None:
         """Execute every sync interval, then the economic finalize step (if any).
 
-        An interval is accepted once it has solved and every component finds
-        it operable (``Component.check_operable``), the economic component
-        last: its check is the plant's net power after parasitic loads. The plant is shut in
-        when an interval after the first solves but its net output is
-        negative (one of ``SHUT_IN_ERRORS`` from ``check_operable``) and
+        An interval is accepted once it has solved, every flow component
+        finds it operable (``Component.check_operable``), and the economic
+        component finds the plant's net power after parasitic loads
+        non-negative (``EconomicComponent.check_net_output``). The plant is
+        shut in when an interval after the first solves but its net output
+        is negative (one of ``SHUT_IN_ERRORS`` from those checks) and
         the produced fluid reaching the surface plant is cooler than in the
         first interval: every component goes back to its state at the end
         of the last accepted interval, ``shut_in`` records when and why,
@@ -350,8 +354,7 @@ class SystemDirect(Orchestrator):
                 for component in self._ordered:
                     component.check_operable()
                 if self._economic is not None:
-                    self._economic._components = self._components  # noqa: SLF001
-                    self._economic.check_operable()
+                    self._economic.check_net_output(self._components)
             except SHUT_IN_ERRORS as exc:
                 cooling = self._produced_cooling(interval)
                 if cooling is None:

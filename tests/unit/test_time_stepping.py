@@ -18,15 +18,16 @@ import yaml
 from pydantic import ValidationError
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
-from tango_core.components.well.base import WellRole, WellSection
+from tango_core.components.surface.graph import GraphSurface
+from tango_core.components.well.lumped import LumpedProductionWellWithPump
 from tango_core.components.well.numerical import NumericalWell
 from tango_core.core.constants import YEAR_TO_SECOND
+from tango_core.core.costs import CostContext, SizingAccumulators, SizingBasis
 from tango_core.core.errors import ConfigError
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import (
     FixedGrid,
     SyncRule,
-    TimeHistory,
     TimesGrid,
     TimeStep,
     TimeStepping,
@@ -253,22 +254,23 @@ def test_time_weighted_mean_rejects_misaligned_durations() -> None:
 
 
 def test_economic_net_power_is_time_weighted() -> None:
-    """Surface output and downhole pump draw are both averaged by step length, not step count."""
+    """Surface output and downhole pump draw are each averaged by step length over their own time grids."""
     economic = DoubletEconomicComponent.from_dict(
         {"component_idx": -1, "project_maturity": "green_field", "discount_rate": 0.095},
     )
     assert isinstance(economic, DoubletEconomicComponent)
-    durations = [1.0, 99.0]
-    surface = SimpleNamespace(
-        history=SimpleNamespace(net_power_W=[10.0, 1.0], net_thermal_W=[0.0, 2.0]),
-        time_history=TimeHistory(t_start=[0.0, 1.0], dt=durations),
-        power_plant={},
-        common=SimpleNamespace(surface_temperature=290.0),
-        approach_temperature=5.0,
-    )
-    pump = WellSection(WellRole.PRODUCTION, 1000.0, 0.2, (4.0, 0.0), tuple(durations))
-    power_w, thermal_w = economic._read_net_power(surface, {}, [pump])  # type: ignore[arg-type]  # noqa: SLF001
-    assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - 4.0 / 100.0)
+    surface_sizing = SizingAccumulators()
+    for net_power_w, net_thermal_w, dt in [(10.0, 0.0, 1.0), (1.0, 2.0, 99.0)]:
+        surface_sizing.add({"net_power_W": net_power_w, "net_thermal_W": net_thermal_w}, dt)
+    surface = GraphSurface.model_construct(sizing=surface_sizing)
+    pump_sizing = SizingAccumulators()
+    for pump_power_w, dt in [(4.0, 20.0), (0.0, 30.0), (1.0, 50.0)]:
+        pump_sizing.add({"pump_power_watts": pump_power_w}, dt)
+    well = LumpedProductionWellWithPump.model_construct(component_idx=3, sizing=pump_sizing)
+    [pump] = well.cost_items(SizingBasis.AVERAGE, CostContext())
+    assert pump.parasitic_power_W == pytest.approx((4.0 * 20.0 + 1.0 * 50.0) / 100.0)
+    power_w, thermal_w = economic._read_net_power(surface, pump.parasitic_power_W)
+    assert power_w == pytest.approx((10.0 + 99.0) / 100.0 - (4.0 * 20.0 + 1.0 * 50.0) / 100.0)
     assert thermal_w == pytest.approx(2.0 * 99.0 / 100.0)
 
 
@@ -327,7 +329,7 @@ def test_uneven_steps_advance_the_wells_by_their_own_lengths() -> None:
     """A numerical well's dimensionless time follows the real elapsed time, step by step."""
     times = [0.5 * YEAR_TO_SECOND, 2.0 * YEAR_TO_SECOND]
     wf = _run(_with_time_stepping(_load(_AGS), {"scheme": "times", "times": times}))
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     well = loop.injection_well  # type: ignore[attr-defined]
     assert isinstance(well, NumericalWell)
     assert well.history.t_d == pytest.approx([well.t_scaling_factor * t for t in times])
@@ -338,9 +340,17 @@ def test_project_lifetime_comes_from_end() -> None:
     """The economics discount over the time where the grid ends, not over a step count."""
     times = [0.5 * YEAR_TO_SECOND, 2.0 * YEAR_TO_SECOND]
     wf = _run(_with_time_stepping(_load(_AGS), {"scheme": "times", "times": times}))
-    economic = wf._economic  # noqa: SLF001
+    economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
-    assert economic._operating_years == pytest.approx(2.0)  # noqa: SLF001
+    s = economic.state
+    lcoe_over_two_years = economic._compute_lcoe(
+        s.CAPEX_total.get_fresh(),
+        s.OPEX.get_fresh(),
+        s.net_power_W.get_fresh(),
+        s.net_thermal_W.get_fresh(),
+        2.0,
+    )
+    assert s.LCOE.get_fresh() == pytest.approx(lcoe_over_two_years, rel=1e-12)
 
 
 # ---------------------------------------------------------------------------
@@ -434,7 +444,7 @@ bound; the measured gaps are about 0.6%, so the test holds them to 1%."""
 
 
 def _lcoe_and_net_power(wf: Workflow) -> tuple[float, float]:
-    economic = wf._economic  # noqa: SLF001
+    economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
     return economic.state.LCOE.get_fresh(), economic.state.net_power_W.get_fresh()
 
@@ -455,7 +465,7 @@ def test_two_subsystems_on_the_same_grid_match_one_subsystem_exactly(all_one_yea
 def test_wells_on_six_month_steps_stay_close_to_the_one_year_run(all_one_year: Workflow) -> None:
     """Run C: wells on 6-month steps, surface plant on 1-year steps, each with its own history."""
     mixed = _run(_wells_and_surface(_fixed(0.5, 50), _fixed(1.0, 25)))
-    components = mixed._orchestrator.components  # noqa: SLF001
+    components = mixed._orchestrator.components
     assert len(components["production_well"].time_history.t_end) == 50
     assert len(components["surface"].time_history.t_end) == 25
     for value, reference in zip(_lcoe_and_net_power(mixed), _lcoe_and_net_power(all_one_year), strict=True):
@@ -472,3 +482,30 @@ def test_everything_on_six_month_steps_stays_close_to_the_one_year_run(all_one_y
     )
     for value, reference in zip(_lcoe_and_net_power(fine), _lcoe_and_net_power(all_one_year), strict=True):
         assert value == pytest.approx(reference, rel=_SUBSYSTEM_TOLERANCE)
+
+
+def test_sub_steps_are_sized_once_each_however_often_the_loop_solves_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A surface on 6-month steps under 1-year wells: its sizing counts each of its 50 steps once (design D13).
+
+    The closed loop's enthalpy iteration solves each interval more than once,
+    and the surface's first step of every interval is held, not recorded
+    directly, so both paths into the accumulators are covered.
+    """
+    solves = 0
+    solve = GraphSurface.solve
+
+    def counting_solve(self: GraphSurface, inlet: Stream, step: TimeStep) -> Stream:
+        nonlocal solves
+        solves += 1
+        return solve(self, inlet, step)
+
+    monkeypatch.setattr(GraphSurface, "solve", counting_solve)
+    wf = _run(_wells_and_surface(_fixed(1.0, 25), _fixed(0.5, 50)))
+    surface = wf._orchestrator.components["surface"]
+    assert isinstance(surface, GraphSurface)
+    assert solves > 50
+    net_power = surface.sizing.quantities["net_power_W"]
+    assert net_power.count == 50
+    assert net_power.mean() == time_weighted_mean(surface.history.net_power_W, surface.time_history.dt)

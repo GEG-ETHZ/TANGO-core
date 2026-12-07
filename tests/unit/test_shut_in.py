@@ -14,6 +14,7 @@ failure is raised.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,7 @@ from tango_core.components.economic.doublet import DoubletEconomicComponent
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.base import WellComponent
 from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
+from tango_core.core.costs import CostItem, SizingBasis
 from tango_core.core.errors import (
     FrackingViolationError,
     InvalidPowerStateError,
@@ -71,10 +73,23 @@ def _negative_output_in_year(
     monkeypatch.setattr(GraphSurface, "check_operable", negative_from_year)
 
 
+def _pump_outgrows_the_plant_from_year(monkeypatch: pytest.MonkeyPatch, year: int) -> None:
+    """Make the downhole pump's draw, as checked each interval, larger than any plant's output from interval ``year`` on."""
+    original = WellComponent._downhole_pump_item
+
+    def pump_outgrows_the_plant(self: WellComponent, basis: SizingBasis) -> CostItem:
+        item = original(self, basis)
+        if basis is SizingBasis.LAST_STEP and len(self.time_history.dt) >= year:
+            return dataclasses.replace(item, parasitic_power_W=1.0e12)
+        return item
+
+    monkeypatch.setattr(WellComponent, "_downhole_pump_item", pump_outgrows_the_plant)
+
+
 def _failing_in_interval(monkeypatch: pytest.MonkeyPatch, failing: int, error: Exception) -> Workflow:
     """A workflow whose sync interval ``failing`` raises ``error`` once it has solved."""
     wf = _workflow()
-    orchestrator = type(wf._orchestrator)  # noqa: SLF001
+    orchestrator = type(wf._orchestrator)
     original = orchestrator.run_interval
 
     def run_interval(self: SystemDirect, i: int) -> None:
@@ -96,7 +111,7 @@ def test_a_cooled_plant_with_negative_output_is_shut_in(monkeypatch: pytest.Monk
     assert wf.shut_in.time == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
     assert wf.shut_in.reason.startswith("NegativeNetPowerError")
     assert wf.shut_in.T_produced < wf.shut_in.T_produced_initial
-    for component in wf._orchestrator.components.values():  # noqa: SLF001
+    for component in wf._orchestrator.components.values():
         assert len(component.time_history.dt) == _COOLED_YEAR
 
 
@@ -106,7 +121,7 @@ def test_a_shut_in_plant_keeps_its_last_accepted_state(monkeypatch: pytest.Monke
     wf = _workflow()
     wf.run()
 
-    reservoir = wf._orchestrator.components["reservoir"]  # noqa: SLF001
+    reservoir = wf._orchestrator.components["reservoir"]
     assert reservoir.state.T_outlet.get_fresh() == reservoir.history.T_outlet[-1]
     assert reservoir.outlet.h.get_fresh() == reservoir.history.h_outlet[-1]
 
@@ -121,12 +136,12 @@ def test_the_lcoe_of_a_shut_in_plant_is_an_annuity_over_the_years_it_operated(
     shut = _workflow()
     shut.run()
 
-    economic = shut._economic  # noqa: SLF001
+    economic = shut._economic
     assert isinstance(economic, DoubletEconomicComponent)
     econ = economic.state
     assert econ.operating_fraction.get_fresh() == pytest.approx(_COOLED_YEAR / _YEARS)
     assert econ.shut_in_time.get_fresh() == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
-    surface = shut._orchestrator.components["surface"]  # noqa: SLF001
+    surface = shut._orchestrator.components["surface"]
     # Parasitic loads take the rest; nothing is averaged in for the years after the shut-in.
     assert 0 < econ.net_power_W.get_fresh() < sum(surface.history.net_power_W) / _COOLED_YEAR
     assert econ.net_power_W.get_fresh() > 0.5 * sum(surface.history.net_power_W) / _COOLED_YEAR
@@ -140,7 +155,7 @@ def test_the_lcoe_of_a_shut_in_plant_is_an_annuity_over_the_years_it_operated(
         rel=1e-12,
     )
 
-    full_econ = full._economic.state  # type: ignore[union-attr]  # noqa: SLF001
+    full_econ = full._economic.state  # type: ignore[union-attr]
     assert full.shut_in is None
     assert full_econ.shut_in_time.get_fresh() == float("inf")
     assert full_econ.operating_fraction.get_fresh() == 1.0
@@ -188,22 +203,18 @@ def test_the_check_counts_the_same_net_power_as_the_economics() -> None:
     wf = Workflow(config)
     wf.run()
 
-    economic = wf._economic  # noqa: SLF001
+    economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
-    net_w, surface_w, parasitic_w, pumps_w = economic._net_power_now()  # noqa: SLF001
-    assert parasitic_w > 0
-    assert pumps_w > 0
-    assert net_w == pytest.approx(surface_w - parasitic_w - pumps_w)
+    net_w, surface_w, loads = economic._net_power_now(wf._orchestrator.components)
+    assert any(name.endswith(":downhole_pump") and w > 0 for name, w in loads.items())
+    assert any(":cooling_fans:" in name and w > 0 for name, w in loads.items())
+    assert net_w == pytest.approx(surface_w - sum(loads.values()))
     assert net_w == pytest.approx(economic.state.net_power_W.get_fresh(), rel=1e-12)
 
 
 def test_negative_net_power_after_parasitic_loads_shuts_the_plant_in(monkeypatch: pytest.MonkeyPatch) -> None:
     """A surface plant with positive net power whose downhole pump takes more than that is shut in, once cooled."""
-
-    def pump_outgrows_the_plant(self: WellComponent) -> float:
-        return 1.0e12 if len(self.time_history.dt) >= _COOLED_YEAR else 0.0
-
-    monkeypatch.setattr(WellComponent, "pump_power_now", pump_outgrows_the_plant)
+    _pump_outgrows_the_plant_from_year(monkeypatch, _COOLED_YEAR)
     wf = _workflow()
     wf.run()
 
@@ -211,7 +222,7 @@ def test_negative_net_power_after_parasitic_loads_shuts_the_plant_in(monkeypatch
     assert wf.shut_in.time == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
     assert wf.shut_in.reason.startswith("NegativeNetPowerError: plant net_power_W=")
     assert "after parasitic loads" in wf.shut_in.reason
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"]
     assert all(p > 0 for p in surface.history.net_power_W)
 
 
@@ -219,6 +230,6 @@ def test_negative_net_power_after_parasitic_loads_in_the_first_year_is_raised(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """In the first year the same shortfall means the design never delivered power, so it is raised."""
-    monkeypatch.setattr(WellComponent, "pump_power_now", lambda _self: 1.0e12)
+    _pump_outgrows_the_plant_from_year(monkeypatch, 0)
     with pytest.raises(NegativeNetPowerError, match="after parasitic loads"):
         _workflow().run()

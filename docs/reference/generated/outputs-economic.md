@@ -2,11 +2,11 @@
 
 | Column | Meaning |
 |---|---|
-| `CAPEX_well` | Capital cost of the injection, horizontal, and production wells, divided by the drilling success probability ($); only the production well is charged for `BROWN_FIELD`. |
+| `CAPEX_well` | Capital cost of the wells ($): the drilling, each asset group priced once and divided by the drilling success probability (only production is charged for `BROWN_FIELD`), plus the `DRILLING` cost items, such as a downhole pump (whose capital cost is not modeled). |
 | `CAPEX_permitting` | Capital cost of permitting ($). |
 | `CAPEX_exploration` | Capital cost of exploration ($). |
-| `CAPEX_surface_pipes` | Capital cost of the surface pipe between the two wellheads, one run of length `well_spacing` ($). |
-| `CAPEX_surface_plant` | Capital cost of the surface-plant equipment ($). |
+| `CAPEX_surface_pipes` | Capital cost of the `SURFACE_PIPE` cost items ($): for `GraphSurface`, one run of length `well_spacing` between the wellheads. |
+| `CAPEX_surface_plant` | Capital cost of the `SURFACE_PLANT` cost items ($): the surface plant's installed equipment. |
 | `CAPEX_total` | Sum of all CAPEX categories above ($). |
 | `net_power_W` | Net electric power after parasitic loads, averaged over the time the plant operated, up to a shut-in (W). |
 | `net_thermal_W` | Net thermal power, averaged over the time the plant operated, up to a shut-in (W). |
@@ -14,4 +14,4 @@
 | `operating_fraction` | Share of the lifetime the plant operated, 1 without a shut-in (dimensionless); up to one sync interval short, like `shut_in_time`. |
 | `LCOE` | Levelized cost of the main product, electricity or heat ($/kWh), over the years the plant operated; NaN when undefined. See `_compute_lcoe`. |
 | `specific_investment_cost` | CAPEX_total per unit of main-product power ($/kW) -- see `_compute_specific_investment_cost`. |
-| `OPEX` | Net annual O&M cost ($/yr) -- see `_compute_opex`. |
+| `OPEX` | Net annual O&M cost ($/yr): the O&M fraction of the CAPEX that takes it, plus the fixed O&M of the items that carry their own, less the by-product credit -- see `_compute_opex`. |
