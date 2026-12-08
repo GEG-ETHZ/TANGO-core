@@ -5,7 +5,7 @@
 See `proposal.md` for the motivation. The current state that shapes the approach:
 
 - `Workflow.__init__` (`workflows/workflow.py`) is the only build path: raw config, then `resolve_linked_quantities`, then pydantic blocks, then `_build_components` through `COMPONENT_REGISTRY`, then an orchestrator. Every sweep and optimizer goes through `Workflow(cfg)`.
-- Wiring lives on the components: `Component.component_idx` and `prev`/`next` on the four flow base classes (`well/base.py`, `reservoir/base.py`, `surface/base.py`, `grouped_subsurface.py`). The orchestrators sort by `component_idx`, route outlets by `next`, find the circuit entry at index 0 and the surface at `sim_config.bc_checkpoint_idx`. `prev` is never read. `WellComponent.well_sections()` treats the well at index 0 as the injection well. `phase_diagrams.py` follows `.next` from index 0.
+- Wiring lives on the components: `Component.component_idx` and `prev`/`next` on the four flow base classes (`well/base.py`, `reservoir/base.py`, `surface/base.py`, `grouped_subsurface.py`). The orchestrators sort by `component_idx`, route outlets by `next`, find the circuit entry at index 0 and the surface at `sim_config.bc_checkpoint_idx`. `prev` is never read. `WellComponent.drilling_quantities()` treats the well at index 0 as the injection well. `phase_diagrams.py` follows `.next` from index 0.
 - `type` and `variant` are routing keys: stripped before construction, written back by `Workflow.to_dict()` through `_REVERSE_REGISTRY`. This is the precedent for handling wiring keys without changing the YAML.
 - `GraphSurface` already describes its TESPy network as `nodes` and `edges` with `source`/`target` and `source_port`/`target_port`, defaulting to `out1`/`in1`.
 - Linked quantities are found by component name (`injection_well`, `production_well_lower`, ...), so component names are part of the config's meaning. In the doublet templates `production_well_lower.wellhead_depth` is derived and left out of the YAML.
@@ -302,7 +302,7 @@ Because `core` cannot import `workflows`, the names of the build-time fields mov
 
 ### D9. Well role from the class
 
-`WellComponent` subclasses declare their role as a class constant: injection wells `INJECTION`, production wells `PRODUCTION`, and `NumericalWell` keeps deciding between `HORIZONTAL` and `PRODUCTION` by `angle_from_vert_deg`. `well_sections()` no longer reads an index.
+`WellComponent` subclasses declare their role as a class constant: injection wells `INJECTION`, production wells `PRODUCTION`, and `NumericalWell` keeps deciding between `HORIZONTAL` and `PRODUCTION` by `angle_from_vert_deg`. `drilling_quantities()` no longer reads an index.
 
 ## Risks / Trade-offs
 

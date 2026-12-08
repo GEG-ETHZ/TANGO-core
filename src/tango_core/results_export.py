@@ -132,7 +132,7 @@ def keep_external_outputs(wf: Workflow, save_dir: Path, stem: str) -> list[Path]
     """
     rafts = [
         (name, component)
-        for name, component in wf._orchestrator.components.items()  # noqa: SLF001
+        for name, component in wf._orchestrator.components.items()
         if isinstance(component, RaftGroupedSubsurface)
     ]
     directories = []
@@ -167,7 +167,7 @@ def write_results(wf: Workflow, save_dir: Path, stem: str) -> list[Path]:
     _write_timestep_summary_csv(wf, smry_path)
     written.append(smry_path)
 
-    if wf._economic is not None:  # noqa: SLF001
+    if wf._economic is not None:
         econ_path = save_dir / f"{stem}.econ.csv"
         _write_economic_summary_csv(wf, econ_path)
         written.append(econ_path)
@@ -182,7 +182,7 @@ def _named_histories(wf: Workflow) -> list[tuple[str, Any, list[float]]]:
     component's step end times, since it records whenever the component does.
     """
     named: list[tuple[str, Any, list[float]]] = []
-    for name, component in wf._orchestrator.components.items():  # noqa: SLF001
+    for name, component in wf._orchestrator.components.items():
         t_end = component.time_history.t_end
         named.append((name, getattr(component, "history", None), t_end))
         if isinstance(component, NumericalGroupedSubsurface):
@@ -235,8 +235,8 @@ def _write_economic_summary_csv(wf: Workflow, path: Path) -> None:
     None`` -- this assert is for mypy's benefit only, documenting that
     invariant rather than adding a new runtime check.
     """
-    assert wf._economic is not None  # noqa: S101, SLF001
-    state = wf._economic.state  # noqa: SLF001
+    assert wf._economic is not None
+    state = wf._economic.state
     fields = [f.name for f in dataclasses.fields(state)]
     with path.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.writer(fh)

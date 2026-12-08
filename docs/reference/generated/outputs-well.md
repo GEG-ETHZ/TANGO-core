@@ -12,6 +12,7 @@
 | `<name>_h_outlet` | Per-timestep outlet specific enthalpy (J/kg). |
 | `<name>_T_outlet` | Per-timestep outlet temperature (K). |
 | `<name>_P_outlet` | Per-timestep outlet pressure (Pa). |
+| `<name>_delta_p_friction` | Per-timestep frictional pressure loss along the well (Pa). |
 | `<name>_pump_power_watts` | Pump shaft power per timestep (W). Zero for non-pump components. |
 
 ### `injection_well` · `lumped` → `LumpedInjectionWell`
@@ -45,6 +46,7 @@
 | `<name>_h_outlet` | Per-timestep outlet specific enthalpy (J/kg). |
 | `<name>_T_outlet` | Per-timestep outlet temperature (K). |
 | `<name>_P_outlet` | Per-timestep outlet pressure (Pa). |
+| `<name>_delta_p_friction` | Per-timestep frictional pressure loss along the well (Pa). |
 | `<name>_pump_power_watts` | Pump shaft power per timestep (W). Zero for non-pump components. |
 
 ### `production_well` · `lumped` → `LumpedProductionWell`
@@ -78,6 +80,7 @@
 | `<name>_h_outlet` | Per-timestep outlet specific enthalpy (J/kg). |
 | `<name>_T_outlet` | Per-timestep outlet temperature (K). |
 | `<name>_P_outlet` | Per-timestep outlet pressure (Pa). |
+| `<name>_delta_p_friction` | Per-timestep frictional pressure loss along the well (Pa). |
 | `<name>_pump_power_watts` | Pump shaft power per timestep (W). Zero for non-pump components. |
 
 ### `production_well_with_pump` · `lumped` → `LumpedProductionWellWithPump`
@@ -113,4 +116,5 @@
 | `<name>_h_outlet` | Per-timestep outlet specific enthalpy (J/kg). |
 | `<name>_T_outlet` | Per-timestep outlet temperature (K). |
 | `<name>_P_outlet` | Per-timestep outlet pressure (Pa). |
+| `<name>_delta_p_friction` | Per-timestep frictional pressure loss along the well (Pa). |
 | `<name>_pump_power_watts` | Pump shaft power per timestep (W). Zero for non-pump components. |
