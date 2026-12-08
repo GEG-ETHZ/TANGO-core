@@ -5,8 +5,8 @@ description = "RevORC (RevORCHP-SM) as a surface-plant module of TANGO's univers
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    # TANGO's module SDK (contracts and server), which needs no tango-core.
-    "tango-module-sdk",
+    # TANGO's module SDK with its server (create_app), which needs no tango-core.
+    "tango-module-sdk[server]",
     # serve.py builds the app and runs it.
     "fastapi>=0.115,<1.0",
     "uvicorn>=0.30,<1.0",

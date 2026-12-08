@@ -3,9 +3,11 @@
 An experimental package of TANGO-core, on the branch `exp/universal-connector-prototype`. A
 module's author uses it to serve a model to TANGO over the REST API of the model's kind: the
 SDK holds each kind's contract and the server, and TANGO reaches the server with its side of
-the connector, `packages/tango-universal-connector`. It needs only pydantic and FastAPI, never
-tango-core, so a module's server runs in the module's own environment with the module's own
-versions.
+the connector, `packages/tango-universal-connector`. It never needs tango-core, so a module's
+server runs in the module's own environment with the module's own versions.
+
+The contracts and sessions need only pydantic. The server needs FastAPI as well, so a module's
+server installs the SDK with its `server` extra: `tango-module-sdk[server]`.
 
 ## What a module's author writes
 
