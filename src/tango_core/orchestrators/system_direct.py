@@ -156,6 +156,9 @@ class SystemDirect(Orchestrator):
 
         self.shut_in: ShutIn | None = None
         """When and why the plant stopped before the end of the run; None if it ran to the end (see ``run``)."""
+        self._T_produced_initial: float | None = None
+        # Temperature of the fluid reaching the surface plant in the first interval (K), None without a
+        # surface plant; kept here rather than read from the surface's history, which save_interval may thin.
 
         self._pending_inlets: dict[int, Stream] = {}
         """Most-recently-computed inlet ``Stream`` for each ``component_idx``,
@@ -347,6 +350,7 @@ class SystemDirect(Orchestrator):
                 so cooling is not what stopped the plant.
         """
         self.shut_in = None
+        self._T_produced_initial = None
         for interval in self.intervals:
             accepted = self._snapshot_components()
             self.run_interval(interval.index)
@@ -361,6 +365,8 @@ class SystemDirect(Orchestrator):
                     raise
                 self._shut_in(interval, exc, accepted, cooling)
                 break
+            if interval.index == 0:
+                self._T_produced_initial = self._produced_temperature()
             for component in self._ordered:
                 component.accept_timestep()
             self._after_interval(interval.index)
@@ -379,16 +385,19 @@ class SystemDirect(Orchestrator):
         None in the first interval, without a surface plant, and when the
         fluid is no cooler than in the first interval.
         """
+        t_initial = self._T_produced_initial
+        t_now = self._produced_temperature()
+        if interval.index == 0 or t_initial is None or t_now is None or t_now >= t_initial:
+            return None
+        return t_now, t_initial
+
+    def _produced_temperature(self) -> float | None:
+        """Temperature of the fluid reaching the surface plant in the interval just solved (K); None without one."""
         surface = next((c for c in self._ordered if isinstance(c, SurfaceComponent)), None)
-        if interval.index == 0 or surface is None:
+        if surface is None:
             return None
-        recorded: list[float] = getattr(getattr(surface, "history", None), "T_inlet", [])
-        if not recorded:
-            return None
-        t_now: float = surface.state.T_inlet.get_fresh()
-        if t_now >= recorded[0]:
-            return None
-        return t_now, recorded[0]
+        t_inlet: float = surface.state.T_inlet.get_fresh()
+        return t_inlet
 
     def _shut_in(
         self,

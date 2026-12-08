@@ -162,6 +162,42 @@ def test_the_lcoe_of_a_shut_in_plant_is_an_annuity_over_the_years_it_operated(
     assert full_econ.LCOE.get_fresh() < econ.LCOE.get_fresh()
 
 
+@pytest.mark.parametrize("save_interval", [3, None])
+def test_a_shut_in_does_not_depend_on_what_is_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+    save_interval: int | None,
+) -> None:
+    """Recording fewer steps, or none, shuts the plant in at the same time: the cooling is not read from the record."""
+    text = (_TEMPLATES / "hydro_sf_electric.yml").read_text(encoding="utf-8")
+    config: dict[str, Any] = yaml.safe_load(text)
+    config["sim_config"]["num_tsteps"] = _YEARS
+    config["sim_config"]["dt_years"] = 1.0
+    for block in config["components"].values():
+        block["save_interval"] = save_interval
+    wf = Workflow(config)
+
+    orchestrator = type(wf._orchestrator)
+    original_run_interval = orchestrator.run_interval
+    original_check = GraphSurface.check_operable
+    solving: list[int] = []
+
+    def run_interval(self: SystemDirect, i: int) -> None:
+        solving.append(i)
+        original_run_interval(self, i)
+
+    def negative_from_year(self: GraphSurface) -> None:
+        if solving and solving[-1] >= _COOLED_YEAR:
+            raise NegativeNetPowerError("surface plant net_power_W=-1.0 W is negative (forced by test)")
+        original_check(self)
+
+    monkeypatch.setattr(orchestrator, "run_interval", run_interval)
+    monkeypatch.setattr(GraphSurface, "check_operable", negative_from_year)
+    wf.run()
+
+    assert wf.shut_in is not None
+    assert wf.shut_in.time == pytest.approx(_COOLED_YEAR * YEAR_TO_SECOND)
+
+
 def test_negative_output_without_cooling_is_raised(monkeypatch: pytest.MonkeyPatch) -> None:
     """If the produced fluid is as hot as in year 1, cooling did not stop the plant, so the failure is raised."""
     _negative_output_in_year(monkeypatch, _COOLED_YEAR, as_hot_as_year_one=True)
