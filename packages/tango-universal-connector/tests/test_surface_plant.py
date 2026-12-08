@@ -3,7 +3,7 @@
 """The surface-plant contract over real HTTP, with a stand-in plant module behind the SDK's server.
 
 The stand-in is a simple, deterministic plant: it shows that a stateless module of a second
-module type is served by the same kit and reached by the same client plumbing as RAFT, and
+module type is served by the same SDK and reached by the same client plumbing as RAFT, and
 that what TANGO reads back equals what the module computes in its own process.
 """
 

@@ -77,7 +77,7 @@ ERROR_ANSWERS: dict[int | str, dict[str, Any]] = {
 """The error answers every endpoint documents in the OpenAPI document."""
 
 ErrorClassifier = Callable[[Exception], ErrorKind | None]
-"""Names the kind of a model's exception the kit does not know, or ``None`` for an unexpected one."""
+"""Names the kind of a model's exception the SDK does not know, or ``None`` for an unexpected one."""
 
 
 def error_answer(status_code: HTTPStatus, kind: ErrorKind, message: str) -> JSONResponse:
@@ -164,7 +164,7 @@ def create_app(
             ``ModelBackend``) or a stateless one, as ``contract.trial_mode`` says.
         model_name: The model's name, reported at the ``INFO`` route.
         contract: The contract's name, version, trial mode and messages.
-        classify_error: Names the kind of exceptions the model raises that are not the kit's
+        classify_error: Names the kind of exceptions the model raises that are not the SDK's
             ``ModelError``; a server for TANGO's own backends passes
             ``tango_universal_connector.errors.tango_error_kind``.
     """
