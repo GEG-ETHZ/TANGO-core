@@ -20,7 +20,8 @@ from tango_core.core.locked_state import LockedState
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_settings_mismatches
-from tango_core.external.model_wrapper import ExternalModelWrapper, TrialMode
+from tango_core.external.model_wrapper import ExternalModelWrapper
+from tango_module_sdk.contract.envelope import TrialMode
 from tango_module_sdk.contract.subsurface_loop import (
     LoopGeometry,
     LoopSettings,

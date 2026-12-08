@@ -40,7 +40,6 @@ import shutil
 import tempfile
 import time
 from abc import ABC, abstractmethod
-from enum import StrEnum
 from pathlib import Path
 from typing import ClassVar, Generic, Protocol, TypeVar, runtime_checkable
 
@@ -49,6 +48,7 @@ from pydantic import BaseModel, ConfigDict, PrivateAttr
 from tango_core.core.locked_state import LockedState
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
+from tango_module_sdk.contract.envelope import TrialMode
 
 SetupT = TypeVar("SetupT")
 """What TANGO tells the model when the workflow is built (RAFT: the loop's geometry)."""
@@ -63,13 +63,6 @@ SetupT_contra = TypeVar("SetupT_contra", contravariant=True)
 SettingsT_co = TypeVar("SettingsT_co", covariant=True)
 InputsT_contra = TypeVar("InputsT_contra", contravariant=True)
 ResultT_co = TypeVar("ResultT_co", covariant=True)
-
-
-class TrialMode(StrEnum):
-    """How a model's trials relate to its accepted state."""
-
-    REPEATABLE = "repeatable"
-    """Each trial restarts from the accepted state; ``accept`` commits it."""
 
 
 class ModelBackend(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, ResultT_co]):

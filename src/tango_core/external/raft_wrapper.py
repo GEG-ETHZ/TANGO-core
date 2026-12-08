@@ -109,8 +109,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_site_mismatches
-from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend, TrialMode
+from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend
 from tango_core.external.raft_messages import RaftTrialDiagnostics, RaftTrialStats, RaftWellProfile
+from tango_module_sdk.contract.envelope import TrialMode
 from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
     LoopGeometry,
