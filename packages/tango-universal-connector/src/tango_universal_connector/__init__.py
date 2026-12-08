@@ -9,8 +9,9 @@ Two sides, so a model can run in its own environment:
   which serves any in-process model of one contract.
 - TANGO's side, with tango-core: ``client.HttpBackend`` implements TANGO's ``ModelBackend``
   over HTTP, so a wrapper reaches a model in another process exactly as it reaches one in
-  TANGO's own process; ``wire`` is the subsurface-loop contract built on TANGO's messages;
-  ``errors`` maps errors to TANGO's; ``serve_raft`` serves RAFT.
+  TANGO's own process; ``plant_client.HttpSurfacePlantBackend`` reaches a surface-plant
+  module; ``wire`` is the subsurface-loop contract built on TANGO's messages; ``errors`` maps
+  errors to TANGO's; ``serve_raft`` serves RAFT.
 
 Install it with the ``tango`` extra on TANGO's side; a model server installs it without.
 """

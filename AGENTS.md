@@ -14,6 +14,7 @@ Read before any change:
 |---|---|
 | Package | `tango_core` (distribution `tango-core`), Python 3.11 to 3.13 (developed on 3.11), in `src/tango_core/` |
 | Other packages | In `packages/<name>/`, members of the uv workspace with their own dependencies: `tango_universal_connector` (experimental, on this branch), see its README |
+| Model servers | In `servers/<name>/`, uv projects outside the workspace, each with its model's own pinned environment and lock: `servers/revorc/` (experimental, on this branch) serves RevORC through the connector, see its README |
 | Entry points | `tango_core` (`run`, `validate`, `init`), `tango_core.workflows.workflow.Workflow` |
 | Environment | `uv sync`; tasks in `justfile` |
 | Checks | `just check` = ruff format, ruff lint, mypy strict, ty, pytest, then the universal connector's mypy, ty and tests |
@@ -64,7 +65,7 @@ Read before any change:
 5. Links in `src/tango_core/**/README.md` are absolute GitHub URLs, because the site includes those files from a different path.
 6. A new or renamed config field, or a changed field docstring, changes the generated docs: run `just docs-gen` and commit the result, or the CI check `tools/gen_reference.py --check` fails.
 7. Two type checkers gate `src/`: mypy strict and ty (`[tool.ty]` in `pyproject.toml`). A suppressed line needs both `# type: ignore[code]` and `# ty: ignore[rule]`, because each checker reports its own unused ignores. Both stay until ty has caught real errors and the team decides whether to drop mypy.
-8. A plain `uv sync` installs `tango-core` alone and removes what it does not list. `uv sync --all-packages` adds the packages in `packages/` and their dependencies (add `--group raft` for RAFT); `uv run` inside a package's folder installs that package. The packages share `uv.lock`, so a dependency of one changes the lock for all.
+8. A plain `uv sync` installs `tango-core` alone and removes what it does not list. `uv sync --all-packages` adds the packages in `packages/` and their dependencies (add `--group raft` for RAFT); `uv run` inside a package's folder installs that package. The packages share `uv.lock`, so a dependency of one changes the lock for all. The servers in `servers/` are excluded from the workspace and keep their own `uv.lock`; `uv run` inside a server's folder builds that server's environment, never TANGO's (`just test-revorc`, `just typecheck-revorc`).
 
 ### Definition of done
 

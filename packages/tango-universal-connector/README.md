@@ -7,11 +7,20 @@ process. It is a proposal to look at, not a decision.
 
 It lives in `packages/tango-universal-connector/` as a member of TANGO-core's uv workspace,
 with its own dependencies (FastAPI, uvicorn, httpx), which a plain `uv sync` of TANGO-core does
-not install. It uses TANGO-core only through `tango_core.external`: `ExternalModelWrapper`,
-`ModelBackend` and the loop messages, onto which the same branch moves `RaftWrapper` with
-unchanged results, and the prototype-only `raft.server_url` setting described below.
-`docs/architecture/index.md` keeps HTTP code out of this repository, so where the connector
-goes on `main` is still open.
+not install. It has two sides, so a model can run in its own environment:
+
+- **The model's side** needs no TANGO-core: the contracts (`contract/`, pydantic only) and the
+  server kit (`sessions.py`, `server.py`), which serves any in-process model of one contract.
+  A model server installs the package without its `tango` extra.
+- **TANGO's side** uses TANGO-core only through `tango_core.external`: `ExternalModelWrapper`,
+  `ModelBackend` and the loop messages, onto which the same branch moves `RaftWrapper` with
+  unchanged results, and the prototype-only `raft.server_url` setting described below.
+
+Each module type has its own contract, and the same kit serves every module of that type:
+`subsurface-loop` for a reservoir loop such as RAFT (trials and commits from a committed state),
+and `surface-plant` for a plant at the surface such as RevORC (batches of operating points,
+nothing kept between calls). `docs/architecture/index.md` keeps HTTP code out of this
+repository, so where the connector goes on `main` is still open.
 
 ## What the prototype shows
 
@@ -28,6 +37,10 @@ goes on `main` is still open.
    `LoopSettings`, `LoopTrialInputs` and `LoopTrialResult` inside a small envelope, so the
    OpenAPI document (`/openapi.json`, `/docs`) is generated from them, field docstrings
    included, and both sides validate with the same rules.
+
+5. **A second module type uses the same kit.** RevORC, served from its own environment
+   (`servers/revorc/`, with the versions it was tested with), gives exactly the same results
+   over HTTP as in its own process (table below).
 
 A commit that never reaches the server, injected for a check, fails three of TANGO's own
 tests and four of the HTTP tests here, so those tests do exercise the wire.
@@ -70,6 +83,28 @@ Where the time went, from the same two runs:
   writing the results. In process, it also holds RAFT's start-up, diagnostics and commits,
   which TANGO's `solve_seconds` does not time; over HTTP those are part of the server's time.
 - The totals differ by 1.4 %, within the spread of earlier runs of the same example.
+
+## RevORC in its process and over HTTP
+
+`just demo-revorc` evaluates a representative year of 288 ORC hours (12 months of 24 hours,
+105 °C brine at 18 bar and 6 kg/s, ambient temperature following the seasons and the day around
+9.7 °C) with RevORCHP-SM 1.0.2 in its own environment, five times each way: in RevORC's process,
+and from TANGO's process through `HttpSurfacePlantBackend` to `tango-revorc-serve`. Measured on
+2026-12-08:
+
+| Measure | In RevORC's process | Over HTTP from TANGO's process |
+|---|---:|---:|
+| First evaluation of the 288 points (s) | 5.035 | 5.098 |
+| Mean of the five evaluations (s) | 5.060 | 5.100 |
+| Server's own time per evaluation (s) | | 5.098 |
+| Between the processes per evaluation (s) | | 0.002 |
+
+- The 288 results and the session's settings agree exactly, and repeated evaluations give
+  identical results both ways.
+- Between the processes (the network, HTTP, and JSON both ways) costs about 2 ms per batch,
+  0.04 % of a call. RevORC's own evaluation dominates: about 17 ms per point, because its
+  `predict_batch` runs scikit-learn once per point and output (18 outputs, 5,184 calls for the
+  batch). That is RevORC's code, and the same with or without the connector.
 
 ## Running RAFT over HTTP
 
@@ -120,22 +155,31 @@ On the same branch, in `src/tango_core/`:
 
 | File | What it holds |
 |---|---|
-| `src/tango_universal_connector/wire.py` | The envelope: contract and version, session, trial id, status, error body |
-| `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)` |
-| `src/tango_universal_connector/sessions.py` | The server's sessions and the lifecycle rules it enforces; no HTTP |
-| `src/tango_universal_connector/server.py` | `create_app(model_factory, model_name)`: serves any in-process `ModelBackend` of the loop |
+| `src/tango_universal_connector/contract/envelope.py` | The envelope every contract shares: session, trial, evaluation, error body, trial modes; no TANGO-core |
+| `src/tango_universal_connector/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; no TANGO-core |
+| `src/tango_universal_connector/wire.py` | The `subsurface-loop` contract: TANGO's loop messages in the envelope |
+| `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)`; the plumbing every client shares |
+| `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url)` |
+| `src/tango_universal_connector/sessions.py` | The server's sessions and the lifecycle rules it enforces, for repeatable and stateless models; no HTTP |
+| `src/tango_universal_connector/server.py` | `create_app(model_factory, model_name, contract)`: serves any in-process model of one contract |
 | `src/tango_universal_connector/serve_raft.py` | `tango-universal-connector-serve-raft`: serves RAFT |
 | `src/tango_universal_connector/errors.py` | Errors across the boundary, in both directions |
 | `src/tango_universal_connector/timing.py` | The `Server-Timing` header, and each backend's call timings by route |
 | `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
 | `demo/compare_results.py` | Compares two result sets value by value, wall time skipped |
 | `demo/time_breakdown.py` | Splits each run's time into TANGO, between the processes, and RAFT |
+| `demo/run_revorc_demo.py` | Evaluates a representative year with RevORC in its process and over HTTP, and compares |
+| `demo/processes.py` | The processes the demos start: a model server, and commands run to their end |
 | `tests/test_http_raft.py` | RAFT's wrapper over real HTTP: TANGO's lifecycle tests and a whole workflow |
 | `tests/test_http_conformance.py` | TANGO's conformance tests, run over HTTP |
 | `tests/test_http_lifecycle.py` | TANGO's lifecycle tests with the stand-in, run over HTTP |
 | `tests/test_http_protocol.py` | What only a process boundary needs: sessions, trial ids, errors, lost answers |
 | `tests/test_timing.py` | The `Server-Timing` header and the backend's call timings |
-| `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The demo: its processes, its time breakdown, its comparison |
+| `tests/test_model_side.py` | The model's side imports without TANGO-core; TANGO's side needs it |
+| `tests/test_surface_plant.py` | The surface-plant contract over real HTTP, with a stand-in plant |
+| `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The RAFT demo: its processes, its time breakdown, its comparison |
+| `tests/test_run_revorc_demo.py` | The RevORC demo: its year, its comparison, its timings |
+| `../../servers/revorc/` | The RevORC server, a uv project of its own: RevORC behind the surface-plant contract |
 
 ## The REST API
 
@@ -148,6 +192,10 @@ On the same branch, in `src/tango_core/`:
 | (boundary only) `status()` | `GET /v1/sessions/{session_id}/status`: resolves a commit whose answer was lost |
 | (boundary only) `close()` | `DELETE /v1/sessions/{session_id}`: releases the model and its run directory; also runs when the backend goes away or the process exits; an unknown session changes nothing |
 | (model-specific) `diagnostics()` | `GET /v1/sessions/{session_id}/diagnostics`: the model's own report on the pending trial (RAFT: `RaftTrialDiagnostics`) |
+
+A stateless contract (`surface-plant`) has no trials: after `GET /v1/info` and `POST /v1/sessions`
+with the module's setup, each `POST /v1/sessions/{session_id}/evaluate` sends a batch of inputs
+and answers one result per input, and sending it again gives the same answer.
 
 The server enforces the lifecycle a wrapper follows in process: a trial must start at the
 committed time, trial ids must increase, and only the pending trial can be committed.
@@ -172,10 +220,15 @@ uv sync --all-packages --group raft   # TANGO-core, this package and RAFT (from 
 just typecheck-connector              # mypy strict on sources, tests and demo; ty on sources
 just test-connector                   # the tests; RAFT runs as FakeRaftModel
 just demo-connector                   # real RAFT, about 9 minutes: the two runs go one after the other
+just test-revorc                      # the RevORC server's tests, against RevORC, in RevORC's environment
+just typecheck-revorc                 # mypy strict on the RevORC server, in RevORC's environment
+just demo-revorc                      # RevORC in its process and over HTTP, about a minute
 ```
 
 `just check` runs TANGO-core's checks and then the first two; CI has a job for this package, and
 ruff covers it with the rest of the repository.
+The RevORC recipes are in neither `just check` nor CI: they build RevORC's environment, with
+RevORCHP-SM from its GitHub repository.
 
 ## Questions for review
 

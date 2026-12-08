@@ -40,6 +40,13 @@ A batch of points goes to RevORC's `predict_batch` in one call. A point lacking 
 needs is a configuration error; a point RevORC refuses (brine that cannot run the ORC, for example)
 is a physics error naming the row.
 
+## Compared with TANGO's side
+
+`just demo-revorc`, from the repository root, evaluates a representative year of 288 hours with
+RevORC in this process and over HTTP from TANGO's environment: the results agree exactly, and
+HTTP adds about 2 ms to a batch that RevORC takes about 5 s to evaluate. The numbers are in the
+connector's README (`packages/tango-universal-connector/README.md`).
+
 ## Pins
 
 RevORCHP-SM is pinned to commit `9f85ca6` until NTUA tags `v1.0.2`. Its tested environment
