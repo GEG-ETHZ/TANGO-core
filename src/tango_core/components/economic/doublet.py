@@ -3,91 +3,79 @@
 
 r"""Doublet CAPEX/LCOE economic component for tango.
 
-Computes total CAPEX (wells, permitting, exploration, surface pipes,
-surface plant) and levelized cost (LCOE or LCOH, via ``MainProduct``) for
-a hydrothermal DOUBLET topology — one injection well, one production well
-(itself possibly split across several physics sub-components, or paired
-with a separate horizontal loop segment — see ``_compute_well_capex``),
-and a TESPy-node-based surface plant. Well costs use a single fixed
-formula (the ``gengeo`` model — see ``_well_section_cost``); its three
-coefficients are overridable ``Field``s, but the formula's SHAPE is not
-configurable, and no alternative well-cost model is supported. Only H2O
-is supported (no CO2-specific cost terms). This is not a general-purpose
-economic engine — it covers exactly the well/surface-plant shapes tango's
-own templates use today, nothing broader.
+Combines the costs the components report with the project-level costs into
+total CAPEX (wells, permitting, exploration, surface pipes, surface plant)
+and a levelized cost (LCOE or LCOH, via ``MainProduct``) for a hydrothermal
+DOUBLET: one injection well and one production well (itself possibly split
+across several sections, or paired with a horizontal loop segment; see
+``_compute_well_capex``), and a surface plant.
 
-Runs exactly once, after every physical timestep completes — see
+What each component costs comes from the component: the plant's equipment
+and pipe from the surface's ``cost_items`` (for ``GraphSurface``, the
+formulas in ``components/surface/plant_costs.py``), the downhole pumps' power
+from the wells' ``cost_items``, and the drilled sections from
+``drilling_quantities``. This component prices the drilling (a single fixed
+formula, the ``gengeo`` model, see ``_well_section_cost``; its three
+coefficients are overridable ``Field``s, its shape is not), and computes
+permitting, exploration, the capital recovery factor, O&M, and the
+levelized cost.
+
+The drilling, permitting and exploration formulas are genGEO's (see
+docs/SOURCES.md#adams2020gengeo), whose code cites no primary source for
+them (``.agent/FINDINGS.md`` F29).
+
+Runs exactly once, after every physical timestep completes; see
 ``EconomicComponent``'s (``base.py``) and ``SystemDirect.finalize()``'s
-docstrings for why. Surface-plant CAPEX sizing and the LCOE denominator use
-the RUN-AVERAGED power/heat-duty of each turbine/pump/condenser node — the
-time-weighted mean over every recorded timestep, each weighted by the length
-of its step (``time_weighted_mean``), not any single timestep's
-snapshot — since a single timestep's value isn't representative of the
-plant's actual annual output/cost basis the way a full-run average is.
+docstrings for why. Equipment sizing and the LCOE denominator use run means,
+each component's time-weighted mean over its own steps, not any single
+timestep's value, which would not represent the plant's annual output or
+cost basis.
 
-Sign convention: ``GraphSurface``'s own TESPy wiring gives pumps POSITIVE
-node power (consumes energy) and turbines NEGATIVE (generates energy). Every
-cost formula that takes a fractional-exponent power of a raw node value
-(e.g. a pump/turbine equipment-cost curve) applies ``abs()`` to that value
-first, so it stays correct regardless of a given plant topology's exact
-port wiring — a bare negative number raised to a fractional power would
-otherwise silently NaN.
-
-Known scope limits (real gaps, not oversights — flagged so a caller can
-tell a config is hitting one rather than assume a wrong-looking number is
-a bug):
-- **Direct-heat district-heating exchanger equipment cost is not costed at
-  all.** A plain district-heating ``SimpleHeatExchanger`` node isn't
-  recognized by any surface-plant cost formula here (those only recognize
-  cooler/condenser/turbine/pump-style equipment), so ``CAPEX_surface_plant``
-  comes back exactly ``0.0`` for a pure direct-heat topology (e.g. AGS/EGS
-  direct-heat configs). ``CAPEX_total``/LCOH for such a config is therefore
-  real but understates true cost until a district-heat-exchanger cost
-  formula is added.
-- **No production-well-pump "lineshaft" cost add-on.** Would only ever
-  apply when a production pump's average power is negative;
-  ``LumpedProductionWellWithPump.pump_power_watts`` (``well/lumped.py``) is
-  non-negative by construction, so that condition can never arise here.
-- **No cost-year/PPI-table interpolation.** Uses a single fixed-year
-  cost-index snapshot (``core/economic_constants.py``) rather than
-  interpolating by calendar year, since tango has no calendar concept
-  (no ``start_date``) yet.
+Known scope limits:
+- **No production-well-pump "lineshaft" cost add-on.** It would only apply
+  when a production pump's average power is negative, which
+  ``pump_power_watts`` never is.
+- **No well-cost terms for CO2.** The drilling formula is the H2O one
+  whatever the fluid.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
 from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.surface.base import SurfaceComponent
-from tango_core.components.well.base import HasWellSections, WellRole, WellSection
+from tango_core.components.well.base import WellRole
 from tango_core.core.constants import W_TO_KW, YEAR_TO_HOUR, YEAR_TO_SECOND
+from tango_core.core.costs import (
+    CostCategory,
+    CostContext,
+    CostItem,
+    DrillingQuantity,
+    OmBasis,
+    SizingBasis,
+    StartupPumpSizing,
+)
 from tango_core.core.economic_constants import (
-    BEC_MARKUP,
     EXPLORATION_BASE_COST_USD,
     PERMITTING_BASE_COST_USD,
     PPI_O_AND_G,
     PPI_O_AND_G_S,
-    PPI_PE,
     PPI_PERMIT,
-    PPI_PIPE,
-    PPI_PUMP,
-    PPI_T_G,
-    TEC_MULTIPLIER,
-    X_IC_SURFACE,
     X_IC_WELLS,
-    X_PC_SURFACE,
     X_PC_WELLS,
 )
 from tango_core.core.locked_state import LockedState
 from tango_core.core.policies import MainProduct, ProjectMaturity
 from tango_core.core.state_methods import StateMethods
-from tango_core.core.time_stepping import time_weighted_mean
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from tango_core.core.component import FlowComponent
 
 # Default probability of success; not exposed as a tango config field
@@ -95,80 +83,9 @@ if TYPE_CHECKING:
 _DEFAULT_PROBABILITY_OF_SUCCESS: float = 0.95
 
 
-# Default temperature range, unset by every example this component is
-# scoped to — see the BAC regression note below.
-_DEFAULT_TEMPERATURE_RANGE_K: float = 0.0
-
-_BAC_COEFFS_WET: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (5.58e3, 0.0, -1.77e1, 1.96e2),
-    "condensing": (4.08e3, -1.54e-2, -1.24e1, 0.0),
-}
-_BAC_COEFFS_DRY: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (7.31e3, 0.0, 0.0, 1.23e3),
-    "condensing": (1.91e3, 0.0, 0.0, 0.0),
-}
-# Separate coefficient sets for PARASITIC POWER (cooling-tower fan/pump
-# electricity, a fraction of heat duty) — surface.py's
-# _get_parasitic_power_fraction_cooling/_condensing, NOT the cost
-# coefficients above (same BAC-regression formula shape, different fitted
-# constants). Needed for the LCOE denominator's net power, not for CAPEX.
-_BAC_POWER_COEFFS_WET: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (1.2, 0.0, -3.79e-3, 1.95e-2),
-    "condensing": (1.65, -6.24e-6, -5.03e-3, 0.0),
-}
-_BAC_POWER_COEFFS_DRY: dict[str, tuple[float, float, float, float]] = {
-    "cooling": (7.65e-1, 0.0, 0.0, 1.28e-1),
-    "condensing": (0.619, 0.0, 0.0, 0.0),
-}
-_TOWER_DESIGN_COEFFICIENT: dict[tuple[str, str], float] = {
-    ("H2O", "CLOSED"): 1.0,
-    ("H2O", "OPEN"): 0.252,
-    ("CO2", "CLOSED"): 1.2,
-    # ("CO2", "OPEN") unsupported.
-}
-
-
-def _bac_regression(
-    coeffs: tuple[float, float, float, float],
-    dt_approach: float,
-    t_ambient: float,
-    dt_range: float,
-) -> float:
-    """Baltimore Aircoil regression model shape.
-
-    Shared by the cooler/condenser COST formula (``_BAC_COEFFS_WET``/``_DRY``)
-    and the cooler/condenser PARASITIC POWER formula
-    (``_BAC_POWER_COEFFS_WET``/``_DRY``) — same shape, different fitted
-    coefficients depending on which quantity is being estimated.
-
-    All temperature arguments are in Kelvin, matching every other
-    temperature in tango — there is no unit conversion at this function's
-    call sites, and none should be added without re-verifying the fitted
-    coefficients against real reference output, since no original source
-    for those coefficients is available to check the intended unit
-    against directly.
-
-    Args:
-        coeffs: ``(a, b, c, d)`` fitted regression coefficients — one of
-            ``_BAC_COEFFS_WET``/``_DRY`` (cost) or
-            ``_BAC_POWER_COEFFS_WET``/``_DRY`` (parasitic power fraction).
-        dt_approach: Approach temperature difference (K) — ``surface``'s
-            own ``approach_temperature``.
-        t_ambient: Ambient temperature (K) — ``common.surface_temperature``.
-        dt_range: Condensation temperature range (K) — always
-            ``_DEFAULT_TEMPERATURE_RANGE_K`` (0.0) at every call site in
-            this module today; kept as its own parameter (rather than a
-            hardcoded 0 inside this function) since it's a genuine,
-            independent term in the BAC regression's own formula, not an
-            artifact of how tango happens to call it.
-
-    Returns:
-        The regression's dimensionless output — either a cost multiplier
-        or a parasitic-power fraction, depending on which ``coeffs`` set
-        was passed in.
-    """
-    a, b, c, d = coeffs
-    return a / dt_approach + b * t_ambient + c * t_ambient / dt_approach + d / (dt_approach + dt_range)
+def _category_capex(items: list[CostItem], category: CostCategory) -> float:
+    """Summed ``capex_usd`` of the items of one category ($)."""
+    return sum((i.capex_usd for i in items if i.category is category), start=0.0)
 
 
 def _ls(value: float = 0.0) -> LockedState[float]:
@@ -190,18 +107,20 @@ class EconomicState(StateMethods):
     once, via ``finalize()``, never through ``record()``.
     """
 
-    CAPEX_well: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Capital cost of the injection, horizontal, and production wells, divided by the drilling
-    success probability ($); only the production well is charged for ``BROWN_FIELD``."""
-    CAPEX_permitting: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_well: LockedState[float] = field(default_factory=_ls)
+    """Capital cost of the wells ($): the drilling, each asset group priced once and divided by the
+    drilling success probability (only production is charged for ``BROWN_FIELD``), plus the
+    ``DRILLING`` cost items, such as a downhole pump (whose capital cost is not modeled)."""
+    CAPEX_permitting: LockedState[float] = field(default_factory=_ls)
     """Capital cost of permitting ($)."""
-    CAPEX_exploration: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_exploration: LockedState[float] = field(default_factory=_ls)
     """Capital cost of exploration ($)."""
-    CAPEX_surface_pipes: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Capital cost of the surface pipe between the two wellheads, one run of length ``well_spacing`` ($)."""
-    CAPEX_surface_plant: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Capital cost of the surface-plant equipment ($)."""
-    CAPEX_total: LockedState[float] = field(default_factory=_ls)  # noqa: N815
+    CAPEX_surface_pipes: LockedState[float] = field(default_factory=_ls)
+    """Capital cost of the ``SURFACE_PIPE`` cost items ($): for ``GraphSurface``, one run of length
+    ``well_spacing`` between the wellheads."""
+    CAPEX_surface_plant: LockedState[float] = field(default_factory=_ls)
+    """Capital cost of the ``SURFACE_PLANT`` cost items ($): the surface plant's installed equipment."""
+    CAPEX_total: LockedState[float] = field(default_factory=_ls)
     """Sum of all CAPEX categories above ($)."""
     net_power_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
     """Run-averaged net electric power after parasitic loads (W)."""
@@ -211,8 +130,9 @@ class EconomicState(StateMethods):
     """Levelized cost of the main product, electricity or heat ($/kWh); NaN when undefined."""
     specific_investment_cost: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """CAPEX_total per unit of main-product power ($/kW) -- see ``_compute_specific_investment_cost``."""
-    OPEX: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))  # noqa: N815
-    """Net annual O&M cost ($/yr) -- see ``_compute_opex``."""
+    OPEX: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
+    """Net annual O&M cost ($/yr): the O&M fraction of the CAPEX that takes it, plus the fixed O&M of
+    the items that carry their own, less the by-product credit -- see ``_compute_opex``."""
 
 
 class DoubletEconomicComponent(EconomicComponent):
@@ -239,45 +159,81 @@ class DoubletEconomicComponent(EconomicComponent):
     well SECTION (see ``_compute_well_capex``'s docstring for what counts as
     one section). GenGEO's default cost basis."""
 
+    hx_area_cost_usd_per_m2: float = Field(default=0.0, ge=0.0, frozen=True)
+    """Heat-exchanger cost per m² of area, before the cost index, for exchangers with
+    ``cost_basis: area`` (``a`` in ``PPI_HX*(a*A + b)``). Defaults to 0: not costed."""
+    hx_fixed_cost_usd: float = Field(default=0.0, ge=0.0, frozen=True)
+    """Heat-exchanger cost per exchanger with ``cost_basis: area``, before the cost index (``b``).
+    Defaults to 0."""
+    hx_duty_cost_usd_per_W: float = Field(default=0.0, ge=0.0, frozen=True)  # noqa: N815
+    """Heat-exchanger cost per W of heat duty, before the cost index, for exchangers with
+    ``cost_basis: duty``, the default (``c`` in ``PPI_HX*c*|Q|``). Defaults to 0: not costed."""
+    startup_pump_sizing: StartupPumpSizing = Field(default=StartupPumpSizing.FIRST_STEP_FRICTION, frozen=True)
+    """How the pump that starts a thermosiphon's flow is sized (see ``StartupPumpSizing``). Ignored when a
+    production-well pump starts the flow."""
+    startup_pump_power_fraction: float = Field(default=1.0, gt=0.0, allow_inf_nan=False, frozen=True)
+    """Share of the startup power to size the startup pump on (dimensionless). The default, 1.0, sizes it to push
+    the design flow against the loop's full friction, which is conservative on purpose: a slower flow often
+    carries itself on far less power. 0.1 sizes the pump at a tenth of that power; a value above 1 adds a margin.
+    Used only with ``startup_pump_sizing: first_step_friction``; for no startup pump, use ``none``."""
+
     state: EconomicState = Field(default_factory=EconomicState)
     """Final economic results, computed once after the last timestep."""
 
-    def solve(self) -> None:
-        """Compute CAPEX + LCOE from ``self._components`` (set by the orchestrator).
+    def solve(self, components: Mapping[str, FlowComponent], lifetime: float) -> None:
+        """Compute CAPEX and LCOE from the other components' results.
+
+        Args:
+            components: Every flow component in the run, keyed by YAML name.
+            lifetime: Project lifetime (s), where the run's time grid ends;
+                the discounting runs over it.
 
         Raises:
-            RuntimeError: If called without ``self._components`` having been
-                set first (i.e. called directly rather than via
-                ``SystemDirect.finalize()``).
+            ValueError: ``lifetime`` is not a positive finite number.
 
         """
-        components: dict[str, FlowComponent] | None = getattr(self, "_components", None)
-        if components is None:
-            raise RuntimeError(
-                "DoubletEconomicComponent.solve() requires self._components to be set "
-                "first — call via SystemDirect.finalize(), not directly.",
+        if not (math.isfinite(lifetime) and lifetime > 0.0):
+            raise ValueError(
+                f"The project lifetime must be a positive finite number of seconds, got {lifetime!r}.",
             )
+        project_years = lifetime / YEAR_TO_SECOND
         s = self.state
 
-        wells = [
-            section
-            for c in components.values()
-            if isinstance(c, HasWellSections)
-            for section in c.well_sections()
-        ]
+        drilling = [quantity for c in components.values() for quantity in c.drilling_quantities()]
+        context = CostContext(
+            hx_area_cost_usd_per_m2=self.hx_area_cost_usd_per_m2,
+            hx_fixed_cost_usd=self.hx_fixed_cost_usd,
+            hx_duty_cost_usd_per_W=self.hx_duty_cost_usd_per_W,
+            loop_friction_loss_Pa=self._loop_friction_loss(components),
+            startup_pump_power_fraction=self.startup_pump_power_fraction,
+        )
+        items = [item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, context)]
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
         surface = surfaces[0] if surfaces else None
 
-        node_detail = self._averaged_node_detail(surface)
-
-        capex_well = self._compute_well_capex(wells)
+        fraction_items = [i for i in items if i.om_basis is OmBasis.CAPEX_FRACTION]
+        drilling_capex = self._compute_well_capex(drilling)
         capex_permitting = self._compute_permitting_capex()
         capex_exploration = self._compute_exploration_capex()
-        capex_pipes = self._compute_surface_pipe_capex(surface)
-        capex_plant = self._compute_surface_plant_capex(surface, node_detail)
+        capex_well = drilling_capex + _category_capex(items, CostCategory.DRILLING)
+        capex_pipes = _category_capex(items, CostCategory.SURFACE_PIPE)
+        capex_plant = _category_capex(items, CostCategory.SURFACE_PLANT)
         capex_total = capex_well + capex_permitting + capex_exploration + capex_pipes + capex_plant
+        # The O&M fraction applies to the project-level CAPEX and to the items that take it (D10);
+        # summed in the same order as capex_total, so it equals capex_total when every item does.
+        om_capex = (
+            drilling_capex
+            + _category_capex(fraction_items, CostCategory.DRILLING)
+            + capex_permitting
+            + capex_exploration
+            + _category_capex(fraction_items, CostCategory.SURFACE_PIPE)
+            + _category_capex(fraction_items, CostCategory.SURFACE_PLANT)
+        )
+        fixed_om = sum((i.fixed_om_usd_per_year for i in items if i.om_basis is OmBasis.FIXED), start=0.0)
+        parasitic_w = sum((i.parasitic_power_W for i in items), start=0.0)
 
-        net_power_w, net_thermal_w = self._read_net_power(surface, node_detail, wells)
+        net_power_w, net_thermal_w = self._read_net_power(surface, parasitic_w)
+        annual_om = self._compute_opex(capex_total, om_capex, fixed_om, net_power_w, net_thermal_w)
 
         s.CAPEX_well.update(capex_well)
         s.CAPEX_permitting.update(capex_permitting)
@@ -287,11 +243,26 @@ class DoubletEconomicComponent(EconomicComponent):
         s.CAPEX_total.update(capex_total)
         s.net_power_W.update(net_power_w)
         s.net_thermal_W.update(net_thermal_w)
-        s.LCOE.update(self._compute_lcoe(capex_total, net_power_w, net_thermal_w))
+        s.LCOE.update(self._compute_lcoe(capex_total, annual_om, net_power_w, net_thermal_w, project_years))
         s.specific_investment_cost.update(
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),
         )
-        s.OPEX.update(self._compute_opex(capex_total, net_power_w, net_thermal_w))
+        s.OPEX.update(annual_om)
+
+    def _loop_friction_loss(self, components: Mapping[str, FlowComponent]) -> float:
+        """The pressure (Pa) a pump must supply to start the circuit's flow, per ``startup_pump_sizing``.
+
+        0 under ``StartupPumpSizing.NONE``, and when any component
+        ``starts_flow``: a production-well pump starts the flow itself.
+        Otherwise the sum of every component's ``startup_friction_loss_Pa``.
+        """
+        match self.startup_pump_sizing:
+            case StartupPumpSizing.NONE:
+                return 0.0
+            case StartupPumpSizing.FIRST_STEP_FRICTION:
+                if any(c.starts_flow() for c in components.values()):
+                    return 0.0
+                return sum((c.startup_friction_loss_Pa() for c in components.values()), start=0.0)
 
     # ------------------------------------------------------------------
     # Wells (gengeo model only — see module docstring's scope-limit list)
@@ -304,6 +275,8 @@ class DoubletEconomicComponent(EconomicComponent):
         ``a``/``b``/``c`` are ``gengeo_quadratic_length_coeff``/
         ``gengeo_diameter_length_coeff``/``gengeo_mobilization_cost_usd``
         (H2O — the CO2-specific ``dC_CO2_well`` add-on is 0 for this fluid).
+        genGEO's well-cost model and default coefficients
+        (docs/SOURCES.md#adams2020gengeo).
         """
         return (
             X_IC_WELLS
@@ -316,366 +289,124 @@ class DoubletEconomicComponent(EconomicComponent):
             )
         )
 
-    def _compute_well_capex(self, wells: list[WellSection]) -> float:
-        """Injection + horizontal-loop + production well CAPEX, DOUBLET pattern.
+    def _compute_well_capex(self, drilling: list[DrillingQuantity]) -> float:
+        """Drilling CAPEX, each asset group priced once on the summed length of its sections.
 
-        Each section's ``role`` (see ``WellComponent.well_sections`` for how
-        a well gets one) decides how it is costed. A HORIZONTAL section (e.g.
-        AGS's ``horizontal_well``) is costed as its
-        own, independent well section — it's a physically separate drilling
-        operation from the vertical production well, so its own mobilization
-        charge is correct, not double-counting. Everything remaining
-        (VERTICAL production segments) is combined into one total depth
-        before costing: a single physical production wellbore is sometimes
-        represented by several sections for physics/
-        solve-order reasons (e.g. a lower section plus a separate upper
-        section carrying a pump), and costing each sub-component as an
-        independent well would double- (or triple-) count the gengeo
-        formula's fixed mobilization term once per sub-component — not
-        physically meaningful for what is structurally one wellbore. A
-        horizontal segment does NOT have this double-counting risk with the
-        vertical production well, since it's a genuinely separate wellbore,
-        not a segment of the same one.
+        Summing within a group means that a production wellbore represented
+        by several sections (e.g. a lower section plus an upper one carrying
+        a pump, split for physics or solve-order reasons) pays the formula's
+        fixed mobilization term once, not once per section. With the default
+        groups (``default_asset_group``), every production section is in one
+        group, and each injection and horizontal section (e.g. AGS's
+        ``horizontal_well``) is priced on its own: those are separate
+        drilling operations, so their own mobilization is correct, not double
+        counting.
+
+        Each role's total is divided by the drilling success probability. On
+        a ``BROWN_FIELD`` only production is charged: the injection and
+        horizontal wells already exist. A circuit with no production section
+        pays no production drilling, since there is nothing to drill.
         """
-        injection = [w for w in wells if w.role is WellRole.INJECTION]
-        horizontal = [w for w in wells if w.role is WellRole.HORIZONTAL]
-        production = [w for w in wells if w.role is WellRole.PRODUCTION]
+        cost_by_role = dict.fromkeys(WellRole, 0.0)
+        for role, length_m, diameter_m in self._drilling_groups(drilling).values():
+            if role is not WellRole.PRODUCTION and self.project_maturity == ProjectMaturity.BROWN_FIELD:
+                continue
+            cost_by_role[role] += self._well_section_cost(length_m, diameter_m)
 
-        cost_inj = 0.0
-        cost_horizontal = 0.0
-        if self.project_maturity != ProjectMaturity.BROWN_FIELD:
-            cost_inj = sum(self._well_section_cost(w.well_length, w.diameter) for w in injection)
-            cost_inj /= _DEFAULT_PROBABILITY_OF_SUCCESS
-            cost_horizontal = sum(self._well_section_cost(w.well_length, w.diameter) for w in horizontal)
-            cost_horizontal /= _DEFAULT_PROBABILITY_OF_SUCCESS
-
-        prod_length, prod_diameter = self._combined_production_length_and_diameter(production)
-        cost_prod = self._well_section_cost(prod_length, prod_diameter)
-        cost_prod /= _DEFAULT_PROBABILITY_OF_SUCCESS
-
+        cost_inj = cost_by_role[WellRole.INJECTION] / _DEFAULT_PROBABILITY_OF_SUCCESS
+        cost_horizontal = cost_by_role[WellRole.HORIZONTAL] / _DEFAULT_PROBABILITY_OF_SUCCESS
+        cost_prod = cost_by_role[WellRole.PRODUCTION] / _DEFAULT_PROBABILITY_OF_SUCCESS
         return cost_inj + cost_horizontal + cost_prod
 
-    def _combined_production_length_and_diameter(
-        self,
-        production: list[WellSection],
-    ) -> tuple[float, float]:
-        """Combine every VERTICAL production section into one well's total depth.
+    @staticmethod
+    def _drilling_groups(drilling: list[DrillingQuantity]) -> dict[str, tuple[WellRole, float, float]]:
+        """Combine the drilled sections of each asset group into one well: its role, total length and diameter.
 
-        ``production`` excludes any horizontal segment (see
-        ``_compute_well_capex``, which costs those separately) — this
-        assumes only the remaining vertical segments of one production
-        wellbore (e.g. a lower section + an upper section with a pump).
+        Groups keep the order in which their first section is reported.
 
-        Diameter: takes the (assumed uniform) diameter shared by every
-        vertical production-side component — true in every example checked
-        so far. Raises rather than silently picking one if that's ever not
-        true: real multi-segment costing (varying outer/casing diameter by
-        depth) is a planned tango feature, not built yet (see
-        ``docs/tango_tasks.md``'s open items) — silently ignoring a
-        real diameter difference here would misrepresent cost rather than
-        just being an approximation.
+        Raises:
+            ValueError: A group mixes roles, or its sections differ in
+                diameter. The cost formula prices a group as one well of one
+                diameter, and varying diameter by depth is not modeled yet
+                (see ``docs/tango_tasks.md``'s open items), so a difference
+                is an error rather than a silently chosen value.
         """
-        if not production:
-            return 0.0, 0.0
-        total_length = sum(w.well_length for w in production)
-        diameters = {w.diameter for w in production}
-        if len(diameters) > 1:
-            raise ValueError(
-                f"Production-side wells have differing diameters {sorted(diameters)!r} — "
-                "DoubletEconomicComponent's well-cost model assumes one uniform diameter "
-                "for the combined well until real multi-segment costing is built "
-                "(see docs/tango_tasks.md's open items).",
-            )
-        return total_length, next(iter(diameters))
+        members: dict[str, list[DrillingQuantity]] = {}
+        for quantity in drilling:
+            members.setdefault(quantity.asset_group, []).append(quantity)
+        groups: dict[str, tuple[WellRole, float, float]] = {}
+        for name, sections in members.items():
+            roles = {section.role for section in sections}
+            if len(roles) > 1:
+                raise ValueError(
+                    f"Asset group {name!r} mixes the roles {sorted(roles)!r}; a group is one drilling operation of "
+                    "one role.",
+                )
+            diameters = {section.diameter_m for section in sections}
+            if len(diameters) > 1:
+                raise ValueError(
+                    f"Asset group {name!r} has differing diameters {sorted(diameters)!r}; the drilling-cost model "
+                    "prices a group as one well of one diameter until multi-segment costing is built (see "
+                    "docs/tango_tasks.md's open items).",
+                )
+            groups[name] = (roles.pop(), sum(section.length_m for section in sections), diameters.pop())
+        return groups
 
     # ------------------------------------------------------------------
     # Permitting / exploration (permitting.py, exploration.py — H2O only)
     # ------------------------------------------------------------------
 
     def _compute_permitting_capex(self) -> float:
-        """``C = X_IC*X_PC*PPI_Permit*665700`` (H2O; 0 for BROWN_FIELD)."""
+        """``C = X_IC*X_PC*PPI_Permit*665700`` (H2O; 0 for BROWN_FIELD), genGEO's (docs/SOURCES.md#adams2020gengeo)."""
         if self.project_maturity == ProjectMaturity.BROWN_FIELD:
             return 0.0
         return X_IC_WELLS * X_PC_WELLS * PPI_PERMIT * PERMITTING_BASE_COST_USD
 
     def _compute_exploration_capex(self) -> float:
-        """``C = X_IC*X_PC*PPI_O&G-s*508000`` (H2O; 0 for BROWN_FIELD)."""
+        """``C = X_IC*X_PC*PPI_O&G-s*508000`` (H2O; 0 for BROWN_FIELD), genGEO's (docs/SOURCES.md#adams2020gengeo)."""
         if self.project_maturity == ProjectMaturity.BROWN_FIELD:
             return 0.0
         return X_IC_WELLS * X_PC_WELLS * PPI_O_AND_G_S * EXPLORATION_BASE_COST_USD
 
     # ------------------------------------------------------------------
-    # Surface gathering pipes (surface.py:59-96)
-    # ------------------------------------------------------------------
-
-    def _compute_surface_pipe_capex(self, surface: SurfaceComponent | None) -> float:
-        """``C = X_PC*X_IC*PPI_Pipe*(2205*D^2+134)*L``, DOUBLET: L = well_spacing."""
-        if surface is None:
-            return 0.0
-        length_m: float = getattr(surface, "well_spacing", 0.0)
-        diameter_m = surface.pipe_diameter
-        return X_PC_SURFACE * X_IC_SURFACE * PPI_PIPE * (2205.0 * diameter_m**2 + 134.0) * length_m
-
-    # ------------------------------------------------------------------
-    # Surface plant (surface.py's PowerPlantCost — flexible_pp path)
-    # ------------------------------------------------------------------
-
-    def _averaged_node_detail(self, surface: SurfaceComponent | None) -> dict[str, dict[str, float]]:
-        """Time-weighted mean of each node's P/Q (and any other recorded quantity) over the whole run.
-
-        CAPEX sizing for a ``flexible_pp``-style surface plant uses the
-        time-weighted mean of each component's power/heat-duty history,
-        not any single timestep's value.
-        """
-        if surface is None:
-            return {}
-        history = getattr(surface, "history", None)
-        node_history: dict[str, dict[str, list[float]]] = getattr(history, "node_history", {})
-        durations = surface.time_history.dt
-        return {
-            node_name: {
-                quantity: time_weighted_mean(values, durations) for quantity, values in quantities.items()
-            }
-            for node_name, quantities in node_history.items()
-        }
-
-    def _compute_surface_plant_capex(
-        self,
-        surface: SurfaceComponent | None,
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """Turbine-generator + injection-pump + cooler/condenser cost, markup-adjusted.
-
-        Dispatches on ``power_plant.nodes.<name>.type`` (the same strings
-        GraphSurface itself uses to build the TESPy network) rather than
-        ``isinstance`` against TESPy classes directly — this component
-        reads ``history.node_history``'s already-collected per-timestep P/Q
-        values (averaged via ``_averaged_node_detail``, computed once in
-        ``solve()`` and threaded through), not live TESPy objects, so it
-        never needs to import ``tespy`` itself.
-        """
-        power_plant: dict[str, Any] = getattr(surface, "power_plant", {})
-        node_cfgs: dict[str, dict[str, Any]] = power_plant.get("nodes", {})
-        if not node_cfgs or not node_detail:
-            return 0.0
-
-        primary_equipment_cost = 0.0
-        primary_equipment_cost += self._turbine_generator_cost(node_cfgs, node_detail)
-        primary_equipment_cost += self._injection_pump_cost(node_cfgs, node_detail)
-        primary_equipment_cost += self._cooler_condenser_cost(surface, node_cfgs, node_detail)
-
-        total_equipment_cost = TEC_MULTIPLIER * primary_equipment_cost
-        bare_erected_cost = total_equipment_cost * BEC_MARKUP
-        return X_PC_SURFACE * X_IC_SURFACE * bare_erected_cost
-
-    def _turbine_generator_cost(
-        self,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """``Σ 0.67*PPI_T-G*(2830*(|W|/1e3)^0.745 + 3680*(|W|/1e3)^0.617)`` over Turbine nodes.
-
-        ``S_T_fluid`` (turbine cost multiplier) is 1.0 for H2O — omitted
-        (this component is H2O-only, see module docstring).
-        """
-        total = 0.0
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "Turbine":
-                continue
-            w_turbine = abs(node_detail.get(name, {}).get("P", 0.0))
-            total += (
-                0.67
-                * PPI_T_G
-                * (2830.0 * (w_turbine / 1.0e3) ** 0.745 + 3680.0 * (w_turbine / 1.0e3) ** 0.617)
-            )
-        return total
-
-    def _injection_pump_cost(
-        self,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """``Σ PPI_Pump*1750*(1.34*|W|/1e3)^0.7`` over Compressor nodes.
-
-        ``S_pump`` (pump material cost multiplier) is 1.0 for H2O — omitted.
-        """
-        total = 0.0
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "Compressor":
-                continue
-            w_pump = abs(node_detail.get(name, {}).get("P", 0.0))
-            total += PPI_PUMP * 1750.0 * (1.34 * w_pump / 1.0e3) ** 0.7
-        return total
-
-    def _cooler_condenser_cost(
-        self,
-        surface: SurfaceComponent | None,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """BAC regression cost, grouped by ``set_number`` (surface.py's cooler/condenser path).
-
-        Every ``SimpleHeatExchanger`` node with ``Subtype: cooler`` or
-        ``Subtype: condenser`` joins its ``set_number``'s group; a
-        singleton set (condenser only, no paired cooler — the case for
-        ``hydro_df_electric.yml``'s high_pressure_condenser/low_pressure_condenser) works
-        correctly: ``F_cooling -> 0``, cost reduces to the condensing term
-        alone.
-        """
-        if surface is None:
-            return 0.0
-        t_ambient = surface.common.surface_temperature
-        dt_approach = surface.approach_temperature
-        dt_range = _DEFAULT_TEMPERATURE_RANGE_K
-
-        sets: dict[Any, dict[str, Any]] = {}
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "SimpleHeatExchanger":
-                continue
-            subtype = str(cfg.get("Subtype", "")).lower()
-            if subtype not in ("cooler", "condenser"):
-                continue
-            set_number = cfg.get("set_number")
-            if set_number is None:
-                continue
-            design = str(cfg.get("design", "closed")).upper()
-            mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
-            entry = sets.setdefault(
-                set_number,
-                {"Q_cooler": 0.0, "Q_condenser": 0.0, "mode": mode, "design": design},
-            )
-            q = abs(node_detail.get(name, {}).get("Q", 0.0))
-            entry["Q_cooler" if subtype == "cooler" else "Q_condenser"] = q
-
-        total = 0.0
-        q_ref_bac = 1.0e6
-        for entry in sets.values():
-            coeffs = _BAC_COEFFS_WET if entry["mode"] == "WET" else _BAC_COEFFS_DRY
-            tdc = _TOWER_DESIGN_COEFFICIENT[(surface.common.fluid_name, entry["design"])]
-
-            q_cooler = entry["Q_cooler"]
-            q_condenser = entry["Q_condenser"]
-            f_cooling = q_cooler / (q_cooler + q_condenser + 1e-10)
-            bac_cooling = _bac_regression(coeffs["cooling"], dt_approach, t_ambient, dt_range)
-            bac_condensing = _bac_regression(coeffs["condensing"], dt_approach, t_ambient, dt_range)
-            c_ref_bac = (
-                PPI_PE
-                * q_ref_bac
-                * tdc
-                * (f_cooling * (bac_cooling / 1e3) + (1 - f_cooling) * (bac_condensing / 1e3))
-            )
-            total += c_ref_bac * ((q_cooler + q_condenser) / q_ref_bac) ** 0.8
-        return total
-
-    def _cooling_condenser_parasitic_power(
-        self,
-        surface: SurfaceComponent | None,
-        node_cfgs: dict[str, dict[str, Any]],
-        node_detail: dict[str, dict[str, float]],
-    ) -> float:
-        """Cooling-tower/condenser parasitic electric power (W) — surface.py's ``compute_cooler_condenser_power``.
-
-        Unlike the COST formula (which groups cooler+condenser by
-        ``set_number`` into one combined per-set calculation), this is a
-        plain per-node sum: each cooler/condenser's own averaged heat duty
-        times its own parasitic-power fraction (same BAC-regression
-        formula shape as the cost path, POWER coefficients instead of cost
-        coefficients — ``_BAC_POWER_COEFFS_WET``/``_DRY``). Subtracted from
-        gross electric output in ``_read_net_power`` — this is real
-        cooling-tower fan/pump electricity consumption, not thermal duty.
-        """
-        if surface is None:
-            return 0.0
-        t_ambient = surface.common.surface_temperature
-        dt_approach = surface.approach_temperature
-        dt_range = _DEFAULT_TEMPERATURE_RANGE_K
-
-        total = 0.0
-        for name, cfg in node_cfgs.items():
-            if cfg.get("type") != "SimpleHeatExchanger":
-                continue
-            subtype = str(cfg.get("Subtype", "")).lower()
-            if subtype not in ("cooler", "condenser"):
-                continue
-            mode = str(cfg.get("cooling_tower_mode", "WET")).upper()
-            coeffs = _BAC_POWER_COEFFS_WET if mode == "WET" else _BAC_POWER_COEFFS_DRY
-            coeffs_key = "cooling" if subtype == "cooler" else "condensing"
-            q = abs(node_detail.get(name, {}).get("Q", 0.0))
-            fraction = _bac_regression(coeffs[coeffs_key], dt_approach, t_ambient, dt_range)
-            total += q * fraction
-        return total
-
-    def _production_pump_parasitic_power(self, wells: list[WellSection]) -> float:
-        """Time-weighted mean downhole production-pump power draw (W) over the whole run.
-
-        Subtracted (given tango's non-negative sign convention — see this
-        module's own "Sign convention" note above) into
-        ``compute_net_power()`` separately from the surface TESPy network
-        — the production well's downhole pump isn't a ``power_plant`` node
-        at all, so this can't come from ``node_detail``/``node_history``.
-        """
-        total = 0.0
-        for w in wells:
-            if w.role is WellRole.INJECTION:
-                continue
-            total += time_weighted_mean(w.pump_power_watts_history, w.pump_power_durations)
-        return total
-
-    # ------------------------------------------------------------------
     # LCOE (economic.py:588-634)
     # ------------------------------------------------------------------
 
-    def _read_net_power(
-        self,
-        surface: SurfaceComponent | None,
-        node_detail: dict[str, dict[str, float]],
-        wells: list[WellSection],
-    ) -> tuple[float, float]:
-        """Run-averaged net electric/thermal power (W) — see module docstring.
+    def _read_net_power(self, surface: SurfaceComponent | None, parasitic_w: float) -> tuple[float, float]:
+        """Run-averaged net electric and thermal power (W).
 
-        Net electric power is ``turbine + surface_pump -
-        (cooling_parasitic + condensing_parasitic) -
-        production_downhole_pump``. The first term is already correctly
-        netted in ``GraphSurface.history.net_power_W`` (a per-timestep sum
-        of signed node contributions — turbines positive, surface pumps
-        negative — see that class's docstring); mean-of-sum equals
-        sum-of-means since the mean is linear, so averaging that series is
-        exactly equivalent to separately averaging then summing the
-        turbine/pump terms, not merely an approximation. The remaining two
-        terms (cooling-tower/condenser parasitic power, production
-        downhole pump) are NOT part of that surface-node sum at all —
-        this component adds them at the economic layer specifically (see
-        ``_cooling_condenser_parasitic_power``/
-        ``_production_pump_parasitic_power``).
+        Net electric power is the surface's own net output less the
+        parasitic power of every component's cost items: the cooling
+        towers' fans and the downhole pumps, which no surface node carries.
+        The surface's output (for ``GraphSurface``, the mean of
+        ``history.net_power_W``, a per-step sum of signed node
+        contributions: turbines positive, surface pumps negative) is already
+        net of its own pumps; since the mean is linear, averaging that sum
+        equals summing the averaged terms. Each parasitic load is averaged
+        over its own component's steps.
+
+        Args:
+            surface: The plant, or ``None`` for a run without one (net output 0).
+            parasitic_w: Summed ``parasitic_power_W`` of every component's cost items.
         """
         if surface is None:
             return 0.0, 0.0
-        history = getattr(surface, "history", None)
-        net_power_history: list[float] = getattr(history, "net_power_W", [])
-        net_thermal_history: list[float] = getattr(history, "net_thermal_W", [])
-        durations = surface.time_history.dt
-        surface_power_w = time_weighted_mean(net_power_history, durations) if net_power_history else 0.0
-        thermal_w = time_weighted_mean(net_thermal_history, durations) if net_thermal_history else 0.0
+        output = surface.net_output(SizingBasis.AVERAGE)
+        return output.electric_W - parasitic_w, output.thermal_W
 
-        power_plant: dict[str, Any] = getattr(surface, "power_plant", {})
-        node_cfgs: dict[str, dict[str, Any]] = power_plant.get("nodes", {})
-        cooling_condensing_parasitic = self._cooling_condenser_parasitic_power(
-            surface,
-            node_cfgs,
-            node_detail,
-        )
-        production_pump_parasitic = self._production_pump_parasitic_power(wells)
+    def _compute_lcoe(
+        self,
+        capex_total: float,
+        annual_om: float,
+        net_power_w: float,
+        net_thermal_w: float,
+        project_years: float,
+    ) -> float:
+        r"""``(CAPEX*CRF + O&M) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``.
 
-        power_w = surface_power_w - cooling_condensing_parasitic - production_pump_parasitic
-        return power_w, thermal_w
-
-    def _compute_lcoe(self, capex_total: float, net_power_w: float, net_thermal_w: float) -> float:
-        r"""``CAPEX*(CRF+F_OM) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``.
-
-        ``t`` (project lifetime, years) comes from the end of the run's time
-        grid, set on this component by ``Workflow.__init__``
-        (``_total_project_years``) since it has no ``sim_config`` access of
-        its own.
+        ``annual_om`` is the net annual O&M from ``_compute_opex``.
+        ``project_years`` is ``t`` in the capital recovery factor: the
+        project lifetime, where the run's time grid ends.
 
         Guards ``CAPEX <= 0`` and also ``main_power_w <= 0`` → NaN, since a
         negative net power (a real, observed case, ~53/500 designs in the
@@ -687,15 +418,16 @@ class DoubletEconomicComponent(EconomicComponent):
         if capex_total <= 0:
             return float("nan")
 
-        main_power_w, bi_power_w, bi_price = self._main_and_byproduct_power(net_power_w, net_thermal_w)
+        main_power_w, _bi_power_w, _bi_price = self._main_and_byproduct_power(net_power_w, net_thermal_w)
         if main_power_w <= 0:
             return float("nan")
 
         d = self.discount_rate
-        t = self._total_project_years
+        t = project_years
         crf = d * (1.0 + d) ** t / ((1.0 + d) ** t - 1.0)
-        f_om = self.opex_cost_fraction - (bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price) / capex_total
-        return capex_total * (crf + f_om) / (main_power_w * W_TO_KW * self.capacity_factor * YEAR_TO_HOUR)
+        return (capex_total * crf + annual_om) / (
+            main_power_w * W_TO_KW * self.capacity_factor * YEAR_TO_HOUR
+        )
 
     def _main_and_byproduct_power(
         self,
@@ -742,31 +474,33 @@ class DoubletEconomicComponent(EconomicComponent):
             return float("nan")
         return capex_total / (main_power_w * W_TO_KW)
 
-    def _compute_opex(self, capex_total: float, net_power_w: float, net_thermal_w: float) -> float:
-        """Net annual O&M cost ($/yr) -- ``f_om * CAPEX_total``, exposed as its own dollar value.
+    def _compute_opex(
+        self,
+        capex_total: float,
+        om_capex: float,
+        fixed_om: float,
+        net_power_w: float,
+        net_thermal_w: float,
+    ) -> float:
+        """Net annual O&M cost ($/yr): each item's O&M from its own basis, less the by-product credit (D10).
 
-        ``f_om`` (``opex_cost_fraction`` minus the by-product revenue
-        credit) is exactly ``_compute_lcoe``'s own intermediate term --
-        this is literally the SAME annual operating cost figure LCOE's
-        formula already charges internally, just reported directly rather
-        than folded into one levelized ratio. Can come out NEGATIVE for a
-        strong by-product revenue stream (the credit exceeds the base O&M
-        fraction) -- that's the same behavior ``f_om`` already has inside
-        ``_compute_lcoe``, not a new edge case introduced here.
+        ``opex_cost_fraction * om_capex + fixed_om - credit``, where
+        ``om_capex`` is the CAPEX the fraction applies to (the project-level
+        costs and every ``OmBasis.CAPEX_FRACTION`` item), ``fixed_om`` the
+        summed ``fixed_om_usd_per_year`` of the ``OmBasis.FIXED`` items, and
+        the credit the by-product's annual revenue. The same figure is the
+        O&M term of ``_compute_lcoe``. It can be negative when the by-product
+        revenue exceeds the O&M.
+
+        Args:
+            capex_total: Total CAPEX ($); with none, the O&M is undefined (NaN).
+            om_capex: CAPEX the O&M fraction applies to ($).
+            fixed_om: Summed fixed O&M of the ``FIXED`` items ($/yr).
+            net_power_w: Run-averaged net electric power (W).
+            net_thermal_w: Run-averaged net thermal power (W).
         """
         if capex_total <= 0:
             return float("nan")
         _main_power_w, bi_power_w, bi_price = self._main_and_byproduct_power(net_power_w, net_thermal_w)
-        f_om = self.opex_cost_fraction - (bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price) / capex_total
-        return f_om * capex_total
-
-    @property
-    def _total_project_years(self) -> float:
-        """Total simulated project lifetime (years), for the discounting formulas.
-
-        Converted from ``_lifetime`` (s), which ``Workflow.__init__`` sets
-        from the end of the run's time grid, since this component itself
-        has no ``sim_config`` access.
-        """
-        lifetime: float = getattr(self, "_lifetime", float("nan"))
-        return lifetime / YEAR_TO_SECOND
+        credit = bi_power_w * W_TO_KW * YEAR_TO_HOUR * bi_price
+        return self.opex_cost_fraction * om_capex + fixed_om - credit

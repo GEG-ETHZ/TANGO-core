@@ -183,7 +183,7 @@ def _raw_value(value: Any) -> Any:
     about — only whether the restored value matches the snapshotted one.
     """
     if isinstance(value, LockedState):
-        return value._LockedState__value  # noqa: SLF001
+        return value._LockedState__value
     return value
 
 

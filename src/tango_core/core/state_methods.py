@@ -138,11 +138,9 @@ class StateMethods:
         disables recording entirely; otherwise records every Nth
         timestep).
         """
-        if hasattr(self, "save_interval"):
-            save_interval = self.save_interval
-            if save_interval is None or timestep % save_interval != 0:
-                return False
-        return True
+        # Without the attribute, an interval of 1 records every timestep.
+        save_interval: int | None = getattr(self, "save_interval", 1)
+        return save_interval is not None and timestep % save_interval == 0
 
     def record(self, timestep: int) -> None:
         """Push every ``(state, history)`` pair due this timestep (see ``is_recorded``)."""

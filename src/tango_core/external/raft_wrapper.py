@@ -123,7 +123,7 @@ def _raft_model_class() -> Any:
         ConfigError: RAFT is not installed.
     """
     try:
-        from geg_raft.api import RaftModel  # noqa: PLC0415 -- optional dependency
+        from geg_raft.api import RaftModel  # optional dependency
     except ImportError as exc:
         raise ConfigError(
             "grouped_subsurface variant 'raft' needs the optional RAFT dependency: "
@@ -134,7 +134,7 @@ def _raft_model_class() -> Any:
 
 def _raft_timestep_error() -> type[Exception]:
     """Return ``geg_raft.subsurface.TimestepError`` (RAFT failed to converge at its minimum timestep)."""
-    from geg_raft.subsurface import TimestepError  # noqa: PLC0415 -- optional dependency
+    from geg_raft.subsurface import TimestepError  # optional dependency
 
     return TimestepError
 
@@ -393,7 +393,7 @@ class RaftWrapper(BaseModel, StateMethods):
             ConfigError: The template's mesh file is missing (a mesh stored
                 with DVC needs ``dvc pull``).
         """
-        assert self._raft_config is not None and self._mesh_path is not None  # noqa: S101 -- prepare() ran
+        assert self._raft_config is not None and self._mesh_path is not None  # prepare() ran
         if not self._mesh_path.is_file():
             raise ConfigError(
                 f"RAFT mesh {self._mesh_path} (from raft.template {self.template!r}) not found. If it's "
@@ -439,7 +439,7 @@ class RaftWrapper(BaseModel, StateMethods):
         """
         if self._model is None:
             self._start()
-        assert self._common is not None  # noqa: S101 -- prepare() ran
+        assert self._common is not None  # prepare() ran
         fluid, backend = self._common.fluid_name, self._common.coolprop_backend
         mass_rate = inlet.mass_rate.get_fresh()
         T_inlet = FluidState.with_HP(fluid, inlet.h.get_fresh(), inlet.P.get_fresh(), backend).T
@@ -514,7 +514,7 @@ class RaftWrapper(BaseModel, StateMethods):
         Recorded only, not checked: the profile is RAFT's interior. tango
         checks what crosses the interface (the inlet and outlet, in ``solve``).
         """
-        assert self._common is not None  # noqa: S101 -- prepare() ran
+        assert self._common is not None  # prepare() ran
         fluid, backend = self._common.fluid_name, self._common.coolprop_backend
         (profile,) = self._model.well_profiles()  # prepare() checked the template has one well
         s_nodes = [float(x) for x in profile.s]

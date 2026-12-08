@@ -354,7 +354,7 @@ class SystemBCIteration(SystemDirect):
         )
         # The configured cold-start condition is a temperature; convert it to
         # the stream's enthalpy once, here, with the circuit fluid's own backend.
-        common = surface.common if surface is not None else inj_well.common  # type: ignore[attr-defined]
+        common = surface.common if surface is not None else inj_well.common  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
         h = FluidState.with_PT(common.fluid_name, P, T, common.coolprop_backend).H
         self._pending_inlets[0] = Stream.fresh(h=h, P=P, mass_rate=self.mass_rate)
 
@@ -405,7 +405,7 @@ class SystemBCIteration(SystemDirect):
                 (``MANUAL_FRACKING_CHECK`` only).
 
         """
-        from tango_core.components.well.base import WellComponent  # noqa: PLC0415
+        from tango_core.components.well.base import WellComponent
 
         self._seed_circuit_inlet()
         surface: SurfaceComponent | None = self._find_surface()
@@ -604,7 +604,7 @@ Time: {interval.t_start:.6g} s to {interval.t_end:.6g} s
         circuit entry's subsystem; otherwise its one outlet enthalpy.
         """
         sent = self._sent.get(circuit_entry.component_idx, [])
-        if len(sent) < 2:  # noqa: PLR2004 -- one sent stream is the outlet itself
+        if len(sent) < 2:  # one sent stream is the outlet itself
             return surface.outlet.h.get_fresh()
         return time_weighted_mean([stream.h.get_fresh() for _, stream in sent], [step.dt for step, _ in sent])
 

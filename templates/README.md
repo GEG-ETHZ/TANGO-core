@@ -27,6 +27,8 @@ uv run tango_core run templates/hydro_sf_electric.yml --save-dir results/
 | `CPG_direct_heat.yml` | CO₂ plume (CPG), doublet | Heat exchanger, heat | CO₂ | `manual-fracking-check` | `opt_CPG_direct_heat` |
 | `AGS_direct_heat.yml` | Advanced closed loop (AGS), Triemli site | Heat exchanger, heat | H₂O | `manual` | `opt_AGS_direct_heat` |
 | `AGS_ORC_electric.yml` | Advanced closed loop (AGS) | Binary (ORC), electricity | H₂O | `manual` | `opt_AGS_ORC_electric` |
+| `AGS_ORC_electric_grouped_subsurface.yml` | Advanced closed loop (AGS), subsurface as one component | Binary (ORC), electricity | H₂O | `manual` | LCOE regression |
+| `AGS_ORC_electric_raft.yml` | Advanced closed loop (AGS), subsurface simulated by RAFT | Binary (ORC), electricity | H₂O | `manual` | LCOE regression, with the optional RAFT install |
 | `CO2_AGS_electric.yml` | Advanced closed loop (AGS) | Direct CO₂ turbine, electricity | CO₂ | `manual` | `opt_CO2_AGS_electric` |
 | `CO2_AGS_ORC_electric.yml` | Advanced closed loop (AGS) | Binary (ORC), electricity | CO₂ | `manual` | `opt_CO2_AGS_ORC_electric` |
 | `CO2_AGS_direct_heat.yml` | Advanced closed loop (AGS) | Heat exchanger, heat | CO₂ | `manual` | `opt_CO2_AGS_direct_heat` |

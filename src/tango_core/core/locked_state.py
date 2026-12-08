@@ -249,7 +249,7 @@ class LockedState(Generic[T]):
         """
         if self.__status is _Status.FRESH:
             raise DoubleWriteError("LockedState is already fresh — call mark_stale() before updating again.")
-        self.__value = self.__value + delta  # type: ignore[operator]
+        self.__value = self.__value + delta  # type: ignore[operator]  # ty: ignore[unsupported-operator]
         self.__status = _Status.FRESH
 
     # ------------------------------------------------------------------
@@ -326,7 +326,7 @@ class LockedState(Generic[T]):
         field appears as a bare float with no ``value``/``status`` keys — the
         ``LockedState`` wrapper is invisible to the serialized format.
         """
-        import pydantic_core  # noqa: PLC0415
+        import pydantic_core
 
         args = get_args(source_type)
         inner_type: Any = args[0] if args else Any

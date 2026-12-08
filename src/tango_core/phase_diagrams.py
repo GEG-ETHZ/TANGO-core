@@ -275,7 +275,7 @@ def write_phase_diagrams(
     save_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
 
-    for component in wf._orchestrator.components.values():  # noqa: SLF001
+    for component in wf._orchestrator.components.values():
         if not isinstance(component, GraphSurface):
             continue
         for fluid_name, node_names in _fluid_groups(component).items():
@@ -314,8 +314,8 @@ def _fluid_groups(component: GraphSurface) -> dict[str, list[str]]:
     secondary loop, not on every node carrying it).
     """
     groups: dict[str, list[str]] = {}
-    for name, node in component._nodes.items():  # noqa: SLF001
-        outgoing = [c for c in component._conns if c.source is node]  # noqa: SLF001
+    for name, node in component._nodes.items():
+        outgoing = [c for c in component._conns if c.source is node]
         for conn in outgoing:
             key = name if len(outgoing) == 1 else f"{name}:{conn.source_id}"
             (fluid_name,) = conn.fluid.val.keys()
@@ -336,8 +336,8 @@ def _node_history_key(component: GraphSurface, node_name: str, port: str | None)
     this matrix with more than one INCOMING port also has exactly that
     many outgoing ports, matched 1:1 by index).
     """
-    node = component._nodes[node_name]  # noqa: SLF001
-    outgoing = [c for c in component._conns if c.source is node]  # noqa: SLF001
+    node = component._nodes[node_name]
+    outgoing = [c for c in component._conns if c.source is node]
     if len(outgoing) <= 1:
         return node_name
     out_port = port.replace("in", "out") if port else outgoing[0].source_id
@@ -363,8 +363,8 @@ def _target_history_keys(component: GraphSurface, node_name: str, port: str | No
     vapor branch feeding the turbine) with no visible incoming connection
     at all -- it rendered as a disconnected terminal node.
     """
-    node = component._nodes[node_name]  # noqa: SLF001
-    outgoing = [c for c in component._conns if c.source is node]  # noqa: SLF001
+    node = component._nodes[node_name]
+    outgoing = [c for c in component._conns if c.source is node]
     if len(outgoing) <= 1:
         return [node_name]
     if port is not None:
@@ -372,8 +372,8 @@ def _target_history_keys(component: GraphSurface, node_name: str, port: str | No
     return [f"{node_name}:{conn.source_id}" for conn in outgoing]
 
 
-def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent]]:
-    """Every component in ``wf``, in physical loop order (following ``.next`` from idx 0).
+def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent, list[float]]]:
+    """Every component in ``wf``, in physical loop order (following ``.next`` from idx 0), with its step end times.
 
     Mirrors the outer-circuit convention used throughout ``tango_core``
     (``component_idx``/``prev``/``next``, a single cycle across every
@@ -385,25 +385,30 @@ def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent]]:
     state of their own, each entry is the component itself;
     ``_raft_segment_profiles`` splits RAFT's profile along the loop into
     the three.
+
+    The step end times are the component's own ``time_history.t_end``. A
+    segment records whenever its ``grouped_subsurface`` does but keeps no
+    ``time_history`` of its own, so it gets that component's.
     """
-    components = wf._orchestrator.components  # noqa: SLF001
+    components = wf._orchestrator.components
     by_idx = {c.component_idx: (name, c) for name, c in components.items()}
-    order: list[tuple[str, FlowComponent]] = []
+    order: list[tuple[str, FlowComponent, list[float]]] = []
     idx = 0
     seen: set[int] = set()
     while idx not in seen:
         seen.add(idx)
         name, comp = by_idx[idx]
+        t_end = comp.time_history.t_end
         if isinstance(comp, NumericalGroupedSubsurface):
             order += [
-                (segment_name, segment)
+                (segment_name, segment, t_end)
                 for segment_name, segment in zip(SEGMENT_NAMES, comp.segments(), strict=True)
             ]
         elif isinstance(comp, RaftGroupedSubsurface):
-            order += [(segment_name, comp) for segment_name in SEGMENT_NAMES]
+            order += [(segment_name, comp, t_end) for segment_name in SEGMENT_NAMES]
         else:
-            order.append((name, comp))
-        idx = comp.next  # type: ignore[attr-defined]  # every outer-circuit component has this field, just not declared on the shared base
+            order.append((name, comp, t_end))
+        idx = comp.next  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # every outer-circuit component has this field, just not declared on the shared base
     return order
 
 
@@ -496,16 +501,16 @@ def _add_subsurface_points(
     surface_times = component.time_history.t_end[:n_tsteps]
     covering: dict[str, list[int]] = {}
     outer_order = _outer_circuit_order(wf)
-    for name, comp in outer_order:
-        if comp is component or not comp.time_history.t_end:
+    for name, comp, t_end in outer_order:
+        if comp is component or not t_end:
             continue
-        indices = covering[name] = _covering_indices(comp.time_history.t_end, surface_times)
+        indices = covering[name] = _covering_indices(t_end, surface_times)
         if isinstance(comp, RaftGroupedSubsurface):
             profiles[name] = [_raft_segment_profiles(comp, i)[SEGMENT_NAMES.index(name)] for i in indices]
             h_kj[name] = [profile_h[-1] for profile_h, _ in profiles[name]]
             p_bar[name] = [profile_p[-1] for _, profile_p in profiles[name]]
             continue
-        history = comp.history  # type: ignore[attr-defined]  # every outer-circuit component has this field, just not declared on the shared base
+        history = comp.history  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # every outer-circuit component has this field, just not declared on the shared base
         h_cells = getattr(history, "h_cells", None)
         p_cells = getattr(history, "P_cells", None)
         if h_cells and p_cells:
@@ -533,11 +538,11 @@ def _add_subsurface_points(
 
     # Second pass: every component's outlet is known now, including the
     # upstream neighbor of the loop's first component.
-    for i, (name, comp) in enumerate(outer_order):
-        pump_power = getattr(comp.history, "pump_power_watts", None)  # type: ignore[attr-defined]  # see above
+    for i, (name, comp, _) in enumerate(outer_order):
+        pump_power = getattr(comp.history, "pump_power_watts", None)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # see above
         if name not in profiles or not pump_power:
             continue
-        upstream_name, upstream = outer_order[i - 1]
+        upstream_name, upstream, _ = outer_order[i - 1]
         upstream_key = "outlet" if upstream is component else upstream_name
         pumped[name] = [pump_power[i] > 0 for i in covering[name]]
         for t in range(n_tsteps):
@@ -552,7 +557,9 @@ def _add_subsurface_points(
     # surface plant via its own "inlet"/"outlet" keys instead of its bare
     # component name (which has no state of its own -- it's a whole
     # sub-network, not a single point).
-    keyed_order = [("inlet", "outlet") if comp is component else (name, name) for name, comp in outer_order]
+    keyed_order = [
+        ("inlet", "outlet") if comp is component else (name, name) for name, comp, _ in outer_order
+    ]
     return [(keyed_order[i][1], keyed_order[(i + 1) % len(keyed_order)][0]) for i in range(len(keyed_order))]
 
 

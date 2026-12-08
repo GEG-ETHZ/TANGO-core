@@ -18,13 +18,24 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
-  # Fast checks (run on both commit and push just to be safe)
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+  # Fast checks (run on both commit and push just to be safe).
+  # Ruff runs from the project venv, so these hooks, CI and `just lint` use the
+  # one version uv.lock pins; a hook repo `rev` would be a second pin that
+  # drifts from it.
+  - repo: local
     hooks:
       - id: ruff
-        args: [ --fix ]
+        name: ruff check
+        entry: uv run ruff check --force-exclude --fix
+        language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
       - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
 
   # Local, fast checks
   - repo: local
@@ -98,6 +109,13 @@ repos:
       - id: mypy
         name: mypy
         entry: uv run mypy src/
+        language: system
+        types: [python]
+        pass_filenames: false
+        stages: [pre-push]
+      - id: ty
+        name: ty
+        entry: uv run ty check src/
         language: system
         types: [python]
         pass_filenames: false
