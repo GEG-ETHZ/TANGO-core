@@ -43,7 +43,7 @@ _REPO_ROOT = Path(__file__).parents[2]
 if str(_REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT / "src"))
 
-from tango_core.workflows.workflow import Workflow  # noqa: E402
+from tango_core.workflows.workflow import Workflow
 
 CONFIG = _REPO_ROOT / "templates" / "hydro_sf_electric.yml"
 WELL_COMPONENTS = ("injection_well", "production_well_lower", "production_well_upper")
@@ -68,7 +68,7 @@ def run_with_num_cells(num_cells: int) -> list[float]:
     wf = Workflow.from_str(yaml.safe_dump(config))
     wf.run()
 
-    surface = wf._orchestrator._find_surface()  # noqa: SLF001
+    surface = wf._orchestrator._find_surface()
     return list(surface.history.T_inlet)
 
 
@@ -79,7 +79,7 @@ def max_rel_err(candidate: list[float], baseline: list[float]) -> float:
 
 def main() -> None:
     """Run the baseline and chosen num_cells, and fail if error exceeds the target."""
-    import logging  # noqa: PLC0415
+    import logging
 
     logging.disable(logging.WARNING)
 

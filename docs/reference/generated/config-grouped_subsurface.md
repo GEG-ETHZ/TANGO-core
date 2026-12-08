@@ -27,6 +27,7 @@ Nested blocks:
 | `save_interval` | `int \| None` | `1` | Timestep interval at which `record()` appends state to history. `None` disables history recording entirely. Default `1` records every timestep (matches the original `record_history=True` behavior). |
 | `prev` | `int` | required | Circuit index of the upstream component (the surface). |
 | `next` | `int` | required | Circuit index of the downstream component (the surface). |
+| `friction_model` | `FrictionModel` | `<FrictionModel.HAALAND: 'haaland'>` | Friction factor correlation tango uses to work out the loop's wall friction from the profile RAFT reports (see `accept_timestep`). RAFT reports no friction of its own; tango's default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses. |
 
 Filled in automatically, not set in this block: `common` from the `common:` block, `target_extraction_pressure` from `sim_config.target_extraction_pressure`.
 
