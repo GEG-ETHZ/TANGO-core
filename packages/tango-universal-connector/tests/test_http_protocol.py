@@ -11,6 +11,7 @@ from __future__ import annotations
 import gc
 import logging
 from collections.abc import Callable
+from http import HTTPStatus
 from pathlib import Path
 
 import httpx
@@ -21,6 +22,7 @@ from served import STAND_IN_NAME, ServedStandIn
 
 from tango_core.core.errors import ComponentSolveError, ConfigError, TangoError
 from tango_core.external.loop_messages import InjectionWellheadInputs
+from tango_module_sdk.contract.routes import COMMIT, DELETE_SESSION, INFO, STATUS, TRIAL
 from tango_universal_connector.client import HttpBackend
 from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError
 from tango_universal_connector.wire import CONTRACT, CONTRACT_VERSION, ErrorKind
@@ -65,7 +67,7 @@ def test_the_api_description_is_built_from_tangos_message_models(served_stand_in
 
 def test_the_server_reports_the_contract_and_the_model(served_stand_in: ServedStandIn) -> None:
     """``GET /v1/info`` names the contract, its version and the model behind it."""
-    info = served_stand_in.client().get("/v1/info").json()
+    info = served_stand_in.client().get(INFO.path).json()
 
     assert info == {
         "contract": CONTRACT,
@@ -80,7 +82,7 @@ def test_a_server_for_another_contract_is_refused_with_a_config_error() -> None:
     sessions_opened: list[httpx.Request] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/v1/info":
+        if request.url.path == INFO.path:
             other = {
                 "contract": "surface-plant",
                 "contract_version": "1",
@@ -107,9 +109,9 @@ def test_a_repeated_commit_of_the_committed_trial_changes_nothing(
     backend.commit()
     rock_temperature = served_stand_in.models[0].rock_temperature
 
-    again = served_stand_in.client().post(f"/v1/sessions/{backend.session_id}/commit", json={"trial_id": 1})
+    again = served_stand_in.client().post(COMMIT.path_for(backend.session_id), json={"trial_id": 1})
 
-    assert again.status_code == 200
+    assert again.status_code == HTTPStatus.OK
     assert again.json()["committed_time"] == pytest.approx(ONE_YEAR)
     assert served_stand_in.models[0].committed_time == pytest.approx(ONE_YEAR)
     assert served_stand_in.models[0].rock_temperature == rock_temperature
@@ -123,9 +125,9 @@ def test_a_commit_of_a_trial_that_is_not_pending_is_a_protocol_error(
     backend = started_backend(served_stand_in, tmp_path)
     backend.trial(0.0, ONE_YEAR, example_trial_inputs())
 
-    refused = served_stand_in.client().post(f"/v1/sessions/{backend.session_id}/commit", json={"trial_id": 7})
+    refused = served_stand_in.client().post(COMMIT.path_for(backend.session_id), json={"trial_id": 7})
 
-    assert refused.status_code == 409
+    assert refused.status_code == HTTPStatus.CONFLICT
     assert refused.json()["error"]["kind"] == ErrorKind.PROTOCOL
     assert served_stand_in.models[0].committed_time == 0.0
 
@@ -145,9 +147,9 @@ def test_a_trial_that_does_not_start_at_the_committed_time_never_reaches_the_mod
 
 def test_an_unknown_session_is_a_protocol_error(served_stand_in: ServedStandIn) -> None:
     """A request for a session the server does not hold is answered with 404 and a protocol error."""
-    answer = served_stand_in.client().get("/v1/sessions/no-such-session/status")
+    answer = served_stand_in.client().get(STATUS.path_for("no-such-session"))
 
-    assert answer.status_code == 404
+    assert answer.status_code == HTTPStatus.NOT_FOUND
     assert answer.json()["error"]["kind"] == ErrorKind.PROTOCOL
 
 
@@ -161,9 +163,9 @@ def test_a_request_that_breaks_the_message_rules_is_a_protocol_error(
     inputs["injection_wellhead"]["temperature"] = -1.0
     request = {"trial_id": 1, "t_start": 0.0, "t_end": ONE_YEAR, "inputs": inputs}
 
-    answer = served_stand_in.client().post(f"/v1/sessions/{backend.session_id}/trial", json=request)
+    answer = served_stand_in.client().post(TRIAL.path_for(backend.session_id), json=request)
 
-    assert answer.status_code == 400
+    assert answer.status_code == HTTPStatus.BAD_REQUEST
     assert answer.json()["error"]["kind"] == ErrorKind.PROTOCOL
     assert "temperature" in answer.json()["error"]["message"]
     assert served_stand_in.models[0].trial_starts == []
@@ -281,7 +283,7 @@ def test_close_releases_the_session(served_stand_in: ServedStandIn, tmp_path: Pa
     backend.close()
 
     assert backend.session_id is None
-    assert served_stand_in.client().get(f"/v1/sessions/{session_id}/status").status_code == 404
+    assert served_stand_in.client().get(STATUS.path_for(session_id)).status_code == HTTPStatus.NOT_FOUND
 
 
 def test_describe_opens_a_new_session_after_the_server_forgot_the_old_one(
@@ -291,7 +293,7 @@ def test_describe_opens_a_new_session_after_the_server_forgot_the_old_one(
     """A server that lost the session, after a restart for example, does not block the next describe."""
     backend = started_backend(served_stand_in, tmp_path)
     forgotten = backend.session_id
-    served_stand_in.client().delete(f"/v1/sessions/{forgotten}")
+    served_stand_in.client().delete(DELETE_SESSION.path_for(forgotten))
 
     backend.describe(example_geometry())
 
@@ -331,9 +333,9 @@ def test_a_trial_id_that_was_already_used_is_a_protocol_error(
     inputs = example_trial_inputs().model_dump(mode="json")
     request = {"trial_id": 1, "t_start": 0.0, "t_end": ONE_YEAR, "inputs": inputs}
 
-    answer = served_stand_in.client().post(f"/v1/sessions/{backend.session_id}/trial", json=request)
+    answer = served_stand_in.client().post(TRIAL.path_for(backend.session_id), json=request)
 
-    assert answer.status_code == 409
+    assert answer.status_code == HTTPStatus.CONFLICT
     assert answer.json()["error"]["kind"] == ErrorKind.PROTOCOL
     assert served_stand_in.models[0].trial_starts == [0.0]
 
@@ -390,7 +392,7 @@ def test_a_backend_that_goes_away_releases_its_session(
     del backend
     gc.collect()
 
-    assert served_stand_in.client().get(f"/v1/sessions/{session_id}/status").status_code == 404
+    assert served_stand_in.client().get(STATUS.path_for(session_id)).status_code == HTTPStatus.NOT_FOUND
 
 
 def test_close_is_safe_without_a_session_and_twice(served_stand_in: ServedStandIn) -> None:
@@ -418,7 +420,7 @@ def test_a_release_the_server_cannot_answer_is_logged_not_raised(caplog: pytest.
     def answer(request: httpx.Request) -> httpx.Response:
         if request.method == "DELETE":
             raise httpx.ConnectError("Connection refused", request=request)
-        if request.url.path == "/v1/info":
+        if request.url.path == INFO.path:
             return httpx.Response(200, json=info)
         return httpx.Response(201, json=created)
 

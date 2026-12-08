@@ -12,8 +12,7 @@ import pytest
 from processes import run_timed
 from time_breakdown import breakdown_in_process, breakdown_over_http, markdown
 
-TRIAL = "POST /v1/sessions/{session_id}/trial"
-COMMIT = "POST /v1/sessions/{session_id}/commit"
+from tango_module_sdk.contract.routes import COMMIT, TRIAL
 
 
 def timings_line(routes: dict[str, tuple[int, float, float]]) -> str:
@@ -35,7 +34,7 @@ def timings_line(routes: dict[str, tuple[int, float, float]]) -> str:
 
 def test_a_run_over_http_splits_into_tango_between_and_the_server() -> None:
     """TANGO's share is the time not spent waiting; the round trips split into server and in between."""
-    lines = [timings_line({TRIAL: (11, 250.0, 248.5), COMMIT: (3, 0.6, 0.3)})]
+    lines = [timings_line({TRIAL.label: (11, 250.0, 248.5), COMMIT.label: (3, 0.6, 0.3)})]
 
     split = breakdown_over_http(wall_seconds=300.0, timings_lines=lines)
 
@@ -49,7 +48,7 @@ def test_a_run_over_http_splits_into_tango_between_and_the_server() -> None:
 
 def test_timings_of_several_backends_add_up() -> None:
     """One line per released backend; a run that opened two adds both."""
-    lines = [timings_line({TRIAL: (2, 10.0, 9.0)}), timings_line({TRIAL: (1, 5.0, 4.5)})]
+    lines = [timings_line({TRIAL.label: (2, 10.0, 9.0)}), timings_line({TRIAL.label: (1, 5.0, 4.5)})]
 
     split = breakdown_over_http(wall_seconds=20.0, timings_lines=lines)
 
@@ -71,7 +70,7 @@ def test_the_markdown_names_each_run_and_each_share() -> None:
     table = markdown(
         {
             "in_process": breakdown_in_process(290.0, [250.5]),
-            "over_http": breakdown_over_http(300.0, [timings_line({TRIAL: (11, 250.0, 248.5)})]),
+            "over_http": breakdown_over_http(300.0, [timings_line({TRIAL.label: (11, 250.0, 248.5)})]),
         },
     )
 

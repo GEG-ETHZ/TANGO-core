@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 from points import CONFIG, CONFIG_DIR, HEAT_POINT, OFF_POINT, POWER_POINT
 
+from tango_module_sdk.contract.routes import CREATE_SESSION, EVALUATE, INFO
 from tango_module_sdk.contract.surface_plant import OperatingPoints, PlantResults, PlantSetup
 from tango_revorc_server.plant import RevOrcPlant
 from tango_revorc_server.serve import main, revorc_app
@@ -28,12 +30,15 @@ def client() -> Generator[TestClient, None, None]:
 
 def open_session(client: TestClient, config: str = CONFIG, fluid: str = "H2O") -> Any:
     """Open a session and return the answer."""
-    return client.post("/v1/sessions", json=PlantSetup(config=config, fluid=fluid).model_dump(mode="json"))
+    return client.post(
+        CREATE_SESSION.path,
+        json=PlantSetup(config=config, fluid=fluid).model_dump(mode="json"),
+    )
 
 
 def test_server_speaks_the_surface_plant_contract(client: TestClient) -> None:
     """The server announces the surface-plant contract, RevORC and stateless trials."""
-    info = client.get("/v1/info").json()
+    info = client.get(INFO.path).json()
 
     assert info == {
         "contract": "surface-plant",
@@ -50,11 +55,11 @@ def test_evaluation_over_the_routes_equals_the_module_in_process(client: TestCli
     module.describe(PlantSetup(config=CONFIG, fluid="H2O"))
 
     answer = client.post(
-        f"/v1/sessions/{session_id}/evaluate",
+        EVALUATE.path_for(session_id),
         json={"inputs": BATCH.model_dump(mode="json")},
     )
 
-    assert answer.status_code == 200
+    assert answer.status_code == HTTPStatus.OK
     assert "app;dur=" in answer.headers["Server-Timing"]
     assert PlantResults.model_validate(answer.json()["result"]) == module.evaluate(BATCH)
 
@@ -72,7 +77,7 @@ def test_point_revorc_cannot_run_is_a_physics_error(client: TestClient) -> None:
     point = POWER_POINT.model_copy(update={"brine_min_outlet_temperature": 383.15})
     batch = OperatingPoints(points=[point]).model_dump(mode="json")
 
-    answer = client.post(f"/v1/sessions/{session_id}/evaluate", json={"inputs": batch})
+    answer = client.post(EVALUATE.path_for(session_id), json={"inputs": batch})
 
     assert answer.json()["error"]["kind"] == "physics"
 

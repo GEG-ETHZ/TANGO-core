@@ -7,17 +7,16 @@ from __future__ import annotations
 import gc
 import json
 import re
+from http import HTTPStatus
 from pathlib import Path
 
 import pytest
 from external_model_examples import ONE_YEAR, example_geometry, example_trial_inputs
 from served import ServedStandIn
 
+from tango_module_sdk.contract.routes import COMMIT, CREATE_SESSION, INFO, STATUS, TRIAL
 from tango_universal_connector.client import HttpBackend
 from tango_universal_connector.timing import TIMINGS_FILE_ENV, CallTimings
-
-TRIAL_ROUTE = "POST /v1/sessions/{session_id}/trial"
-COMMIT_ROUTE = "POST /v1/sessions/{session_id}/commit"
 
 
 def started_backend(served: ServedStandIn, tmp_path: Path) -> HttpBackend:
@@ -30,16 +29,16 @@ def started_backend(served: ServedStandIn, tmp_path: Path) -> HttpBackend:
 
 def test_every_answer_says_how_long_the_server_took(served_stand_in: ServedStandIn) -> None:
     """The server answers with the standard Server-Timing header, in milliseconds."""
-    answer = served_stand_in.client().get("/v1/info")
+    answer = served_stand_in.client().get(INFO.path)
 
     assert re.fullmatch(r"app;dur=\d+\.\d{3}", answer.headers["Server-Timing"])
 
 
 def test_an_error_answer_says_how_long_the_server_took(served_stand_in: ServedStandIn) -> None:
     """Refused requests are timed too, so every round trip has its server part."""
-    answer = served_stand_in.client().get("/v1/sessions/unknown/status")
+    answer = served_stand_in.client().get(STATUS.path_for("unknown"))
 
-    assert answer.status_code == 404
+    assert answer.status_code == HTTPStatus.NOT_FOUND
     assert "app;dur=" in answer.headers["Server-Timing"]
 
 
@@ -55,8 +54,8 @@ def test_the_backend_times_every_call_and_the_server_part_of_it(
 
     timings = backend.timings
 
-    assert {"GET /v1/info", "POST /v1/sessions", TRIAL_ROUTE, COMMIT_ROUTE} <= set(timings)
-    trials = timings[TRIAL_ROUTE]
+    assert {INFO.label, CREATE_SESSION.label, TRIAL.label, COMMIT.label} <= set(timings)
+    trials = timings[TRIAL.label]
     assert trials.calls == 2
     assert trials.calls_without_server_time == 0
     assert 0.0 < trials.server_seconds <= trials.round_trip_seconds
@@ -93,5 +92,5 @@ def test_a_released_backend_appends_its_timings_to_the_file_named_in_the_environ
 
     (line,) = timings_file.read_text(encoding="utf-8").splitlines()
     routes = json.loads(line)["routes"]
-    assert routes[TRIAL_ROUTE]["calls"] == 1
-    assert routes[TRIAL_ROUTE]["server_seconds"] <= routes[TRIAL_ROUTE]["round_trip_seconds"]
+    assert routes[TRIAL.label]["calls"] == 1
+    assert routes[TRIAL.label]["server_seconds"] <= routes[TRIAL.label]["round_trip_seconds"]

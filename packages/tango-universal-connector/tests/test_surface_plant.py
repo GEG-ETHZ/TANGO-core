@@ -10,12 +10,14 @@ that what TANGO reads back equals what the module computes in its own process.
 from __future__ import annotations
 
 from collections.abc import Generator
+from http import HTTPStatus
 
 import pytest
 from live_server import serving
 
 from tango_core.core.errors import ConfigError
 from tango_module_sdk.contract.envelope import ModelConfigurationError
+from tango_module_sdk.contract.routes import TRIAL
 from tango_module_sdk.contract.surface_plant import (
     SURFACE_PLANT,
     InputRange,
@@ -204,11 +206,11 @@ def test_a_stateless_server_answers_no_trials(plant: HttpSurfacePlantBackend) ->
     """A stateless module's server has evaluations, not trials or commits."""
     session = plant.session_id
     answer = plant._client.post(
-        f"/v1/sessions/{session}/trial",
+        TRIAL.path_for(session),
         json={"trial_id": 1, "t_start": 0, "t_end": 1, "inputs": {"points": []}},
     )
 
-    assert answer.status_code in (404, 405)
+    assert answer.status_code in (HTTPStatus.NOT_FOUND, HTTPStatus.METHOD_NOT_ALLOWED)
 
 
 def test_a_server_of_another_module_type_is_refused() -> None:

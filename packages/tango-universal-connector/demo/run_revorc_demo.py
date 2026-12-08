@@ -35,6 +35,7 @@ from compare_results import differences
 from processes import run_timed, serving
 
 import tango_core
+from tango_module_sdk.contract.routes import EVALUATE
 from tango_module_sdk.contract.surface_plant import (
     OperatingPoint,
     OperatingPoints,
@@ -55,7 +56,6 @@ REVORC_BIN = REVORC_PROJECT / ".venv" / ("Scripts" if os.name == "nt" else "bin"
 """Where RevORC's environment keeps its commands: ``python`` and ``tango-revorc-serve``."""
 SETUP = PlantSetup(config="revorc_module.yaml", fluid="H2O")
 """The module config and the brine, the same for both ways."""
-EVALUATE_ROUTE = "POST /v1/sessions/{session_id}/evaluate"
 """The route the backend times each evaluation under."""
 
 MONTHS = 12
@@ -165,7 +165,7 @@ def over_http(points: OperatingPoints, out_dir: Path, port: int, repeats: int) -
         try:
             settings = backend.describe(SETUP)
             timed = [timed_evaluation(backend, points) for _ in range(repeats)]
-            route = backend.timings[EVALUATE_ROUTE]
+            route = backend.timings[EVALUATE.label]
         finally:
             backend.close()
     first = timed[0][0]

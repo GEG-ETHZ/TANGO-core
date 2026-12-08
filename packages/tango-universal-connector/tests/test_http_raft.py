@@ -26,6 +26,7 @@ from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
 from tango_core.external.raft_wrapper import RaftWrapper, RaftWrapperHistory
 from tango_core.results_export import keep_external_outputs
 from tango_core.workflows.workflow import Workflow
+from tango_module_sdk.contract.routes import INFO
 from tango_universal_connector.client import connect
 from tango_universal_connector.errors import ExternalProtocolError
 
@@ -130,7 +131,7 @@ def test_diagnostics_before_any_trial_are_a_protocol_error(raft_server: str) -> 
 def test_connect_reaches_the_server_with_a_timeout_long_enough_for_a_trial(raft_server: str) -> None:
     """``connect`` gives the client the server's URL and a read timeout of at least an hour."""
     backend = connect(raft_server)
-    info = httpx.get(f"{raft_server}/v1/info").json()
+    info = httpx.get(f"{raft_server}{INFO.path}").json()
 
     assert info["model"] == "RAFT"
     assert backend.read_timeout_seconds is not None

@@ -16,6 +16,7 @@ import inspect
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from http import HTTPStatus
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -38,21 +39,40 @@ from tango_module_sdk.contract.envelope import (
     TrialRequest,
     TrialResponse,
 )
+from tango_module_sdk.contract.routes import (
+    COMMIT,
+    CREATE_SESSION,
+    DELETE_SESSION,
+    DIAGNOSTICS,
+    EVALUATE,
+    INFO,
+    STATUS,
+    TRIAL,
+    Route,
+)
 from tango_module_sdk.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
 from tango_module_sdk.timing import SERVER_TIMING_HEADER, server_timing_value
 
 logger = logging.getLogger(__name__)
 
-HTTP_BAD_REQUEST = 400
-HTTP_UNPROCESSABLE = 422
-HTTP_INTERNAL_ERROR = 500
-
 ERROR_ANSWERS: dict[int | str, dict[str, Any]] = {
-    400: {"model": ErrorResponse, "description": "The request does not match the API (protocol)."},
-    404: {"model": ErrorResponse, "description": "There is no such session (protocol)."},
-    409: {"model": ErrorResponse, "description": "The request is out of order for the session (protocol)."},
-    422: {"model": ErrorResponse, "description": "The model failed: configuration, convergence or physics."},
-    500: {"model": ErrorResponse, "description": "The server or the model failed outside its physics."},
+    HTTPStatus.BAD_REQUEST: {
+        "model": ErrorResponse,
+        "description": "The request does not match the API (protocol).",
+    },
+    HTTPStatus.NOT_FOUND: {"model": ErrorResponse, "description": "There is no such session (protocol)."},
+    HTTPStatus.CONFLICT: {
+        "model": ErrorResponse,
+        "description": "The request is out of order for the session (protocol).",
+    },
+    HTTPStatus.UNPROCESSABLE_ENTITY: {
+        "model": ErrorResponse,
+        "description": "The model failed: configuration, convergence or physics.",
+    },
+    HTTPStatus.INTERNAL_SERVER_ERROR: {
+        "model": ErrorResponse,
+        "description": "The server or the model failed outside its physics.",
+    },
 }
 """The error answers every endpoint documents in the OpenAPI document."""
 
@@ -60,7 +80,7 @@ ErrorClassifier = Callable[[Exception], ErrorKind | None]
 """Names the kind of a model's exception the kit does not know, or ``None`` for an unexpected one."""
 
 
-def error_answer(status_code: int, kind: ErrorKind, message: str) -> JSONResponse:
+def error_answer(status_code: HTTPStatus, kind: ErrorKind, message: str) -> JSONResponse:
     """Return an error answer the client maps back to a TANGO error or a boundary error."""
     body = ErrorResponse(error=ErrorBody(kind=kind, message=message))
     return JSONResponse(status_code=status_code, content=body.model_dump(mode="json"))
@@ -87,7 +107,7 @@ def add_error_answers(app: FastAPI, classify_error: ErrorClassifier | None) -> N
     def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
         """Answer a body that fails the contract's message validation with 400, naming each field."""
         del request
-        return error_answer(HTTP_BAD_REQUEST, ErrorKind.PROTOCOL, validation_message(error))
+        return error_answer(HTTPStatus.BAD_REQUEST, ErrorKind.PROTOCOL, validation_message(error))
 
     @app.exception_handler(Exception)
     def model_or_unexpected_failure(request: Request, error: Exception) -> JSONResponse:
@@ -96,14 +116,24 @@ def add_error_answers(app: FastAPI, classify_error: ErrorClassifier | None) -> N
         if kind is None and classify_error is not None:
             kind = classify_error(error)
         if kind is not None:
-            return error_answer(HTTP_UNPROCESSABLE, kind, str(error))
+            return error_answer(HTTPStatus.UNPROCESSABLE_ENTITY, kind, str(error))
         logger.error("%s %s failed unexpectedly.", request.method, request.url.path, exc_info=error)
         return error_answer(
-            HTTP_INTERNAL_ERROR,
+            HTTPStatus.INTERNAL_SERVER_ERROR,
             ErrorKind.INFRASTRUCTURE,
             f"The model failed outside its physics ({type(error).__name__}); "
             "the server's log has the details.",
         )
+
+
+def add_route(
+    app: FastAPI,
+    route: Route,
+    endpoint: Callable[..., Any],
+    status_code: HTTPStatus = HTTPStatus.OK,
+) -> None:
+    """Serve ``route`` with ``endpoint``, which answers with ``status_code`` when it succeeds."""
+    app.add_api_route(route.path, endpoint, methods=[route.method], status_code=status_code)
 
 
 def typed(function: Callable[..., Any], returns: object, **parameters: object) -> Callable[..., Any]:
@@ -132,7 +162,7 @@ def create_app(
     Args:
         model_factory: Builds one in-process model per session: a repeatable one (TANGO's
             ``ModelBackend``) or a stateless one, as ``contract.trial_mode`` says.
-        model_name: The model's name, reported by ``GET /v1/info``.
+        model_name: The model's name, reported at the ``INFO`` route.
         contract: The contract's name, version, trial mode and messages.
         classify_error: Names the kind of exceptions the model raises that are not the kit's
             ``ModelError``; a server for TANGO's own backends passes
@@ -164,17 +194,21 @@ def create_app(
         response.headers[SERVER_TIMING_HEADER] = server_timing_value(time.perf_counter() - begun)
         return response
 
-    @app.get("/v1/info")
     def service_info() -> ServiceInfo:
         """Name the contract, its version, and the model behind this server."""
         return info
+
+    add_route(app, INFO, service_info)
 
     def create_session(setup: Any) -> Any:
         """Open a session and report the model's effective settings; nothing is started."""
         return sessions.create(setup)
 
-    app.post("/v1/sessions", status_code=201)(
+    add_route(
+        app,
+        CREATE_SESSION,
         typed(create_session, SessionCreated[contract.settings], setup=contract.setup),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
+        HTTPStatus.CREATED,
     )
 
     if contract.trial_mode is TrialMode.REPEATABLE:
@@ -185,18 +219,20 @@ def create_app(
             """Evaluate the inputs with the session's model; the same request always gets the same answer."""
             return sessions.evaluate(session_id, request)
 
-        app.post("/v1/sessions/{session_id}/evaluate")(
+        add_route(
+            app,
+            EVALUATE,
             typed(evaluate, EvaluateResponse[contract.result], request=EvaluateRequest[contract.inputs]),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
         )
     else:
         raise ValueError(f"The module SDK does not serve {contract.trial_mode} models yet.")
 
-    @app.delete("/v1/sessions/{session_id}", status_code=204)
     def delete_session(session_id: str) -> Response:
         """Release the session, with its model and run directory; an unknown session changes nothing."""
         sessions.delete(session_id)
-        return Response(status_code=204)
+        return Response(status_code=HTTPStatus.NO_CONTENT)
 
+    add_route(app, DELETE_SESSION, delete_session, HTTPStatus.NO_CONTENT)
     return app
 
 
@@ -207,21 +243,24 @@ def add_trial_routes(app: FastAPI, sessions: SessionRegistry, contract: Contract
         """Run one trial from the committed state; the model starts on the session's first trial."""
         return sessions.trial(session_id, request)
 
-    app.post("/v1/sessions/{session_id}/trial")(
+    add_route(
+        app,
+        TRIAL,
         typed(run_trial, TrialResponse[contract.result], request=TrialRequest[contract.inputs]),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
     )
 
-    @app.post("/v1/sessions/{session_id}/commit")
     def commit_trial(session_id: str, request: CommitRequest) -> SessionStatus:
         """Commit the pending trial; the commit of the last committed trial again changes nothing."""
         return sessions.commit(session_id, request.trial_id)
 
-    @app.get("/v1/sessions/{session_id}/diagnostics")
     def trial_diagnostics(session_id: str) -> dict[str, Any]:
         """Report the model's own diagnostics of the pending trial; their content is the model's."""
         return sessions.diagnostics(session_id)
 
-    @app.get("/v1/sessions/{session_id}/status")
     def session_status(session_id: str) -> SessionStatus:
         """Report where the session stands, for example after a commit whose answer was lost."""
         return sessions.status(session_id)
+
+    add_route(app, COMMIT, commit_trial)
+    add_route(app, DIAGNOSTICS, trial_diagnostics)
+    add_route(app, STATUS, session_status)

@@ -16,6 +16,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from http import HTTPStatus
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Protocol, TypeVar, runtime_checkable
@@ -93,7 +94,7 @@ class ReportsDiagnostics(Protocol):
 class ProtocolViolationError(Exception):
     """A request breaks the API: for an unknown session, or out of order."""
 
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, status_code: HTTPStatus, message: str) -> None:
         """Hold the HTTP status the server answers with and what was wrong."""
         super().__init__(message)
         self.status_code = status_code
@@ -209,7 +210,10 @@ class SessionRegistry:
             pending_text = (
                 "no trial is pending" if pending is None else f"trial {pending.trial_id} is pending"
             )
-            raise ProtocolViolationError(409, f"Trial {trial_id} cannot be committed: {pending_text}.")
+            raise ProtocolViolationError(
+                HTTPStatus.CONFLICT,
+                f"Trial {trial_id} cannot be committed: {pending_text}.",
+            )
 
     def evaluate(self, session_id: str, request: EvaluateRequest[Any]) -> EvaluateResponse[Any]:
         """Evaluate ``request.inputs`` with the session's stateless model.
@@ -221,7 +225,10 @@ class SessionRegistry:
             session = self._get(session_id)
             model = session.model
             if not isinstance(model, StatelessModelCheck):
-                raise ProtocolViolationError(409, "This server's model is not stateless; send trials.")
+                raise ProtocolViolationError(
+                    HTTPStatus.CONFLICT,
+                    "This server's model is not stateless; send trials.",
+                )
             result = model.evaluate(request.inputs)
             return EvaluateResponse[Any](result=result)
 
@@ -235,9 +242,15 @@ class SessionRegistry:
         with self._lock:
             session = self._get(session_id)
             if not isinstance(session.model, ReportsDiagnostics):
-                raise ProtocolViolationError(404, "This server's model reports no diagnostics.")
+                raise ProtocolViolationError(
+                    HTTPStatus.NOT_FOUND,
+                    "This server's model reports no diagnostics.",
+                )
             if session.pending is None:
-                raise ProtocolViolationError(409, "There are no diagnostics to report: no trial is pending.")
+                raise ProtocolViolationError(
+                    HTTPStatus.CONFLICT,
+                    "There are no diagnostics to report: no trial is pending.",
+                )
             return session.model.diagnostics().model_dump(mode="json")
 
     def status(self, session_id: str) -> SessionStatus:
@@ -264,7 +277,10 @@ class SessionRegistry:
         """Return the session, or raise ``ProtocolViolationError`` (404) if there is none with this id."""
         session = self._sessions.get(session_id)
         if session is None:
-            raise ProtocolViolationError(404, f"There is no session {session_id!r} on this server.")
+            raise ProtocolViolationError(
+                HTTPStatus.NOT_FOUND,
+                f"There is no session {session_id!r} on this server.",
+            )
         return session
 
     def _repeatable(self, session: Session) -> RepeatableModel[Any, Any, Any, Any]:
@@ -274,7 +290,10 @@ class SessionRegistry:
             model,
             RepeatableModelCheck,
         ):
-            raise ProtocolViolationError(409, "This server's model is stateless; send evaluations.")
+            raise ProtocolViolationError(
+                HTTPStatus.CONFLICT,
+                "This server's model is stateless; send evaluations.",
+            )
         return model
 
     def _started(self, session: Session) -> Session:
@@ -329,13 +348,13 @@ def check_trial(session: Session, request: TrialRequest[Any]) -> None:
     """Raise ``ProtocolViolationError`` (409) if ``request`` reuses a trial id or starts at another time."""
     if request.trial_id <= session.last_trial_id:
         raise ProtocolViolationError(
-            409,
+            HTTPStatus.CONFLICT,
             f"Trial id {request.trial_id} was already used in this session; the next must be larger "
             f"than {session.last_trial_id}.",
         )
     if not math.isclose(request.t_start, session.committed_time, rel_tol=TIME_REL_TOL):
         raise ProtocolViolationError(
-            409,
+            HTTPStatus.CONFLICT,
             f"Trial {request.trial_id} starts at t = {request.t_start!r} s, but the session's "
             f"committed time is {session.committed_time!r} s.",
         )

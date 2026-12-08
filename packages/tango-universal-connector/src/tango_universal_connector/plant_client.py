@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import httpx
 
+from tango_module_sdk.contract.routes import EVALUATE
 from tango_module_sdk.contract.surface_plant import (
     SURFACE_PLANT,
     InputRange,
@@ -74,11 +75,11 @@ class HttpSurfacePlantBackend(SessionClient):
             ExternalProtocolError: The answer does not hold one result per point.
         """
         session_id = self._require_session("evaluate")
-        path = f"/v1/sessions/{session_id}/evaluate"
-        answer = self._call("POST", path, PlantEvaluateRequest(inputs=points), PlantEvaluateResponse)
+        request = PlantEvaluateRequest(inputs=points)
+        answer = self._call(EVALUATE, PlantEvaluateResponse, body=request, session_id=session_id)
         if len(answer.result.points) != len(points.points):
             raise ExternalProtocolError(
-                f"The answer to POST {path} holds {len(answer.result.points)} results for "
+                f"The answer to {EVALUATE.label} holds {len(answer.result.points)} results for "
                 f"{len(points.points)} operating points.",
             )
         return answer.result

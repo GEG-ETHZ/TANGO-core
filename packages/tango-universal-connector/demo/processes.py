@@ -18,6 +18,8 @@ from pathlib import Path
 
 import httpx
 
+from tango_module_sdk.contract.routes import INFO
+
 LOCALHOST = "127.0.0.1"
 """Where the demos' servers listen."""
 SERVER_START_SECONDS = 60.0
@@ -101,7 +103,7 @@ def wait_until_listening(server: subprocess.Popen[bytes], url: str, log_path: Pa
         if server.poll() is not None:
             raise RuntimeError(f"The {model} server stopped with code {server.returncode}; see {log_path}.")
         try:
-            httpx.get(f"{url}/v1/info", timeout=POLL_SECONDS)
+            httpx.get(f"{url}{INFO.path}", timeout=POLL_SECONDS)
         except httpx.TransportError:
             time.sleep(POLL_SECONDS)
             continue

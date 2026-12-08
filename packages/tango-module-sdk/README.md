@@ -46,12 +46,14 @@ instead (`sessions.RepeatableModel`). `servers/revorc` is a complete example.
 
 | File | What it holds |
 |---|---|
+| `src/tango_module_sdk/contract/routes.py` | Each route's HTTP method and path, named once (`INFO`, `CREATE_SESSION`, `TRIAL`, `EVALUATE`, ...); the server serves them and TANGO's clients request them |
 | `src/tango_module_sdk/contract/envelope.py` | The envelope every contract shares: sessions, trials, evaluations, errors, trial modes, `ContractSpec` |
 | `src/tango_module_sdk/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; `SURFACE_PLANT` |
 | `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
 | `src/tango_module_sdk/server.py` | `create_app(model_factory, model_name, contract)`: the FastAPI app for any model of one contract |
 | `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
 | `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither |
+| `tests/test_routes.py` | The published method and path of every route |
 | `tests/test_timing.py` | The `Server-Timing` header |
 
 The `subsurface-loop` contract's messages are still TANGO-core's (`tango_core.external.loop_messages`),

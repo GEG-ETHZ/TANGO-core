@@ -16,6 +16,7 @@ from pydantic import ValidationError
 
 from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
 from tango_module_sdk.contract.envelope import ErrorKind, ErrorResponse
+from tango_module_sdk.contract.routes import Route
 
 MAX_ECHOED_BODY_CHARS = 500
 """How much of an answer that is not the API's error body an error message repeats."""
@@ -53,16 +54,15 @@ def tango_error_kind(error: Exception) -> ErrorKind | None:
     return None
 
 
-def error_from_answer(method: str, path: str, answer: httpx.Response) -> Exception:
-    """Return the exception the client raises for an error answer to ``method path``."""
+def error_from_answer(route: Route, answer: httpx.Response) -> Exception:
+    """Return the exception the client raises for an error answer to a request to ``route``."""
     try:
         body = ErrorResponse.model_validate_json(answer.content)
     except ValidationError:
         text = answer.text[:MAX_ECHOED_BODY_CHARS]
         if answer.is_server_error:
-            return ExternalExecutionError(f"{method} {path} failed with HTTP {answer.status_code}: {text}")
+            return ExternalExecutionError(f"{route.label} failed with HTTP {answer.status_code}: {text}")
         return ExternalProtocolError(
-            f"{method} {path} was refused with HTTP {answer.status_code}, "
-            f"without the API's error body: {text}",
+            f"{route.label} was refused with HTTP {answer.status_code}, without the API's error body: {text}",
         )
     return ERROR_TYPES[body.error.kind](body.error.message)
