@@ -56,7 +56,7 @@ def _run(cfg: dict[str, Any], num_tsteps: int) -> RaftGroupedSubsurface:
     cfg["sim_config"]["num_tsteps"] = num_tsteps
     wf = Workflow(cfg)
     wf.run()
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, RaftGroupedSubsurface)
     return loop
 
@@ -112,8 +112,8 @@ def test_production_pressure_is_set_and_raft_solves_the_injection_pressure(confi
     """Outlet at target_extraction_pressure; RAFT's inlet pressure is the loop's and the surface plant's injection pressure."""
     wf = Workflow(config)
     wf.run()
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(loop, RaftGroupedSubsurface)
     target = config["sim_config"]["target_extraction_pressure"]
     model = FakeRaftModel.instances[0]
@@ -215,9 +215,9 @@ def test_segments_must_share_diameter(config: dict[str, Any]) -> None:
 def test_unsupported_fluid_is_rejected(config: dict[str, Any]) -> None:
     """Only fluids with a RAFT fluid_type mapping are accepted."""
     template = yaml.safe_load(RAFT_TEMPLATE.read_text(encoding="utf-8"))
-    common = Workflow(config)._common.model_copy(update={"fluid_name": "CO2"})  # noqa: SLF001
+    common = Workflow(config)._common.model_copy(update={"fluid_name": "CO2"})
     with pytest.raises(ConfigError, match="fluid_name"):
-        raft_wrapper._check_site(template, common, str(RAFT_TEMPLATE))  # noqa: SLF001
+        raft_wrapper._check_site(template, common, str(RAFT_TEMPLATE))
 
 
 def test_flow_lost_in_the_well_is_an_error(config: dict[str, Any]) -> None:
@@ -254,7 +254,7 @@ def test_missing_raft_gives_the_install_hint(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.undo()
     monkeypatch.setitem(sys.modules, "geg_raft.api", None)
     with pytest.raises(ConfigError, match="setup-raft"):
-        raft_wrapper._raft_model_class()  # noqa: SLF001
+        raft_wrapper._raft_model_class()
 
 
 @pytest.mark.parametrize(
@@ -269,10 +269,10 @@ def test_missing_raft_gives_the_install_hint(monkeypatch: pytest.MonkeyPatch) ->
 def test_liquid_check_handles_pressures_above_critical(P: float, T: float, is_liquid: bool) -> None:
     """Deep well nodes sit above water's critical pressure, where there is no saturation temperature."""
     if is_liquid:
-        raft_wrapper._check_liquid("H2O", P, T, "HEOS")  # noqa: SLF001
+        raft_wrapper._check_liquid("H2O", P, T, "HEOS")
     else:
         with pytest.raises(SaturationError):
-            raft_wrapper._check_liquid("H2O", P, T, "HEOS")  # noqa: SLF001
+            raft_wrapper._check_liquid("H2O", P, T, "HEOS")
 
 
 def test_raft_writes_no_vtks_and_keeps_nothing_by_default(config: dict[str, Any]) -> None:
@@ -289,7 +289,7 @@ def test_output_dir_keeps_raft_output_at_the_template_settings(
 ) -> None:
     """set_output_dir points RAFT's output at that directory and keeps the template's output_vtk."""
     wf = Workflow(config)
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, RaftGroupedSubsurface)
     target = tmp_path / "run.raft"
     loop.raft.set_output_dir(target)
