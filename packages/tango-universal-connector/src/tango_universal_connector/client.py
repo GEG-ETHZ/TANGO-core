@@ -35,8 +35,14 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from tango_core.core.errors import ConfigError
-from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
-from tango_module_sdk.contract.envelope import ContractSpec, SessionCreated
+from tango_module_sdk.contract.envelope import (
+    TIME_REL_TOL,
+    CommitRequest,
+    ContractSpec,
+    ServiceInfo,
+    SessionCreated,
+    SessionStatus,
+)
 from tango_module_sdk.contract.routes import (
     COMMIT,
     CREATE_SESSION,
@@ -47,19 +53,19 @@ from tango_module_sdk.contract.routes import (
     TRIAL,
     Route,
 )
+from tango_module_sdk.contract.subsurface_loop import (
+    SUBSURFACE_LOOP,
+    LoopGeometry,
+    LoopSessionCreated,
+    LoopSettings,
+    LoopTrialInputs,
+    LoopTrialRequest,
+    LoopTrialResponse,
+    LoopTrialResult,
+)
 from tango_module_sdk.timing import SERVER_TIMING_HEADER, server_seconds
 from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError, error_from_answer
 from tango_universal_connector.timing import CallTimings, TimingLog
-from tango_universal_connector.wire import (
-    SUBSURFACE_LOOP,
-    TIME_REL_TOL,
-    CommitRequest,
-    LoopSessionCreated,
-    LoopTrialRequest,
-    LoopTrialResponse,
-    ServiceInfo,
-    SessionStatus,
-)
 
 AnswerT = TypeVar("AnswerT", bound=BaseModel)
 SessionCreatedT = TypeVar("SessionCreatedT", bound=SessionCreated[Any])

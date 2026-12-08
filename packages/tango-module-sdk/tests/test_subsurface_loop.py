@@ -9,7 +9,7 @@ import math
 import pytest
 from pydantic import ValidationError
 
-from tango_core.external.loop_messages import (
+from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
     LoopTrialInputs,
     LoopTrialResult,

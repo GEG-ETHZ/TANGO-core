@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tango_core.core.errors import ConvergenceError
-from tango_core.external.loop_messages import (
+from tango_module_sdk.contract.subsurface_loop import (
     LoopGeometry,
     LoopSettings,
     LoopTrialInputs,

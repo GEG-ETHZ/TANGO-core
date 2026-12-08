@@ -19,15 +19,14 @@ from tango_core.core.errors import ConfigError
 from tango_core.core.locked_state import LockedState
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
-from tango_core.external.loop_messages import (
+from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_settings_mismatches
+from tango_core.external.model_wrapper import ExternalModelWrapper, TrialMode
+from tango_module_sdk.contract.subsurface_loop import (
     LoopGeometry,
     LoopSettings,
     LoopTrialInputs,
     LoopTrialResult,
-    loop_mass_rate_mismatches,
-    loop_settings_mismatches,
 )
-from tango_core.external.model_wrapper import ExternalModelWrapper, TrialMode
 
 MASS_RATE_REL_TOL = 1e-9
 """Relative tolerance for the stand-in's mass rates: it conserves mass exactly, so only float noise."""

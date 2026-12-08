@@ -19,7 +19,7 @@ from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.specs import Common
 
 if TYPE_CHECKING:
-    from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs
+    from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSettings, LoopTrialInputs
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_CONFIG = ROOT / "templates" / "AGS_ORC_electric_raft.yml"
@@ -63,14 +63,14 @@ def example_geometry_kwargs() -> dict[str, float]:
 
 def example_geometry() -> LoopGeometry:
     """Return the example loop's geometry as the loop's setup message."""
-    from tango_core.external.loop_messages import LoopGeometry  # noqa: PLC0415
+    from tango_module_sdk.contract.subsurface_loop import LoopGeometry  # noqa: PLC0415
 
     return LoopGeometry(**example_geometry_kwargs())
 
 
 def example_settings() -> LoopSettings:
     """Return the settings a model of the example site reports: the example's site and loop, and the loop's conditions."""
-    from tango_core.external.loop_messages import LoopSettings, WellheadCondition  # noqa: PLC0415
+    from tango_module_sdk.contract.subsurface_loop import LoopSettings, WellheadCondition  # noqa: PLC0415
 
     common = example_common()
     geometry = example_geometry_kwargs()
@@ -93,7 +93,7 @@ def example_settings() -> LoopSettings:
 
 def example_trial_inputs(temperature: float = INJECTION_TEMPERATURE) -> LoopTrialInputs:
     """Return one trial's inputs: the example's mass rate, ``temperature`` (K) and production pressure."""
-    from tango_core.external.loop_messages import (  # noqa: PLC0415
+    from tango_module_sdk.contract.subsurface_loop import (  # noqa: PLC0415
         InjectionWellheadInputs,
         LoopTrialInputs,
         ProductionWellheadInputs,

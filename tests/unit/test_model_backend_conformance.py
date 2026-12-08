@@ -30,13 +30,13 @@ from fake_raft_model import FakeRaftModel
 from tango_core.core.errors import TangoError
 
 if TYPE_CHECKING:
-    from tango_core.external.loop_messages import (
+    from tango_core.external.model_wrapper import ModelBackend
+    from tango_module_sdk.contract.subsurface_loop import (
         LoopGeometry,
         LoopSettings,
         LoopTrialInputs,
         LoopTrialResult,
     )
-    from tango_core.external.model_wrapper import ModelBackend
 
     LoopBackend = ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]
 

@@ -19,9 +19,9 @@ import uvicorn
 from fastapi import FastAPI
 
 from tango_core.external.raft_wrapper import RaftBackend
+from tango_module_sdk.contract.subsurface_loop import SUBSURFACE_LOOP
 from tango_module_sdk.server import create_app
 from tango_universal_connector.errors import tango_error_kind
-from tango_universal_connector.wire import SUBSURFACE_LOOP
 
 RaftVerbosity = Literal["quiet", "lite", "full"]
 """RAFT's own console output."""

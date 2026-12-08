@@ -18,6 +18,7 @@ from live_server import serving
 from tango_core.core.errors import ConfigError
 from tango_module_sdk.contract.envelope import ModelConfigurationError
 from tango_module_sdk.contract.routes import TRIAL
+from tango_module_sdk.contract.subsurface_loop import SUBSURFACE_LOOP
 from tango_module_sdk.contract.surface_plant import (
     SURFACE_PLANT,
     InputRange,
@@ -215,8 +216,6 @@ def test_a_stateless_server_answers_no_trials(plant: HttpSurfacePlantBackend) ->
 
 def test_a_server_of_another_module_type_is_refused() -> None:
     """A surface-plant client refuses a server of the subsurface-loop contract before opening a session."""
-    from tango_universal_connector.wire import SUBSURFACE_LOOP  # noqa: PLC0415 -- TANGO's side, only here
-
     loop_app = create_app(StandInPlant, model_name="not a plant", contract=SUBSURFACE_LOOP)
     with serving(loop_app) as url:
         backend = connect_surface_plant(url)

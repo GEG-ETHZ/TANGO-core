@@ -21,11 +21,11 @@ from fastapi.testclient import TestClient
 from served import STAND_IN_NAME, ServedStandIn
 
 from tango_core.core.errors import ComponentSolveError, ConfigError, TangoError
-from tango_core.external.loop_messages import InjectionWellheadInputs
+from tango_module_sdk.contract.envelope import ErrorKind
 from tango_module_sdk.contract.routes import COMMIT, DELETE_SESSION, INFO, STATUS, TRIAL
+from tango_module_sdk.contract.subsurface_loop import SUBSURFACE_LOOP, InjectionWellheadInputs
 from tango_universal_connector.client import HttpBackend
 from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError
-from tango_universal_connector.wire import CONTRACT, CONTRACT_VERSION, ErrorKind
 
 SERVER_URL = "http://testserver"
 """The base URL TestClient answers on."""
@@ -70,8 +70,8 @@ def test_the_server_reports_the_contract_and_the_model(served_stand_in: ServedSt
     info = served_stand_in.client().get(INFO.path).json()
 
     assert info == {
-        "contract": CONTRACT,
-        "contract_version": CONTRACT_VERSION,
+        "contract": SUBSURFACE_LOOP.name,
+        "contract_version": SUBSURFACE_LOOP.version,
         "model": STAND_IN_NAME,
         "trial_mode": "repeatable",
     }
@@ -410,8 +410,8 @@ def test_close_is_safe_without_a_session_and_twice(served_stand_in: ServedStandI
 def test_a_release_the_server_cannot_answer_is_logged_not_raised(caplog: pytest.LogCaptureFixture) -> None:
     """Releasing is best effort: it also runs when the process exits, where an exception has nowhere to go."""
     info = {
-        "contract": CONTRACT,
-        "contract_version": CONTRACT_VERSION,
+        "contract": SUBSURFACE_LOOP.name,
+        "contract_version": SUBSURFACE_LOOP.version,
         "model": "RAFT",
         "trial_mode": "repeatable",
     }

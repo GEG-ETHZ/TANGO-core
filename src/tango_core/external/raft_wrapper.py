@@ -14,7 +14,7 @@ The coupling has two parts, built on the external-model base class
 (``tango_core.external.model_wrapper``):
 
 - ``RaftBackend`` reaches RAFT in process and exchanges the subsurface
-  loop's messages (``tango_core.external.loop_messages``). It reads RAFT's
+  loop's messages (``tango_module_sdk.contract.subsurface_loop``). It reads RAFT's
   template and reports its settings (``describe``), starts ``RaftModel`` on
   the first trial (``start``), runs a trial from RAFT's accepted state
   (``trial``) and keeps it (``commit``). Only it calls RAFT, and this module
@@ -108,7 +108,10 @@ from tango_core.core.locked_state import LockedState
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
-from tango_core.external.loop_messages import (
+from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_site_mismatches
+from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend, TrialMode
+from tango_core.external.raft_messages import RaftTrialDiagnostics, RaftTrialStats, RaftWellProfile
+from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
     LoopGeometry,
     LoopSettings,
@@ -117,11 +120,7 @@ from tango_core.external.loop_messages import (
     ProductionWellheadInputs,
     WellheadCondition,
     WellheadValues,
-    loop_mass_rate_mismatches,
-    loop_site_mismatches,
 )
-from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend, TrialMode
-from tango_core.external.raft_messages import RaftTrialDiagnostics, RaftTrialStats, RaftWellProfile
 
 RAFT_FLUID_TYPES: dict[str, str] = {"H2O": "Water"}
 """tango ``common.fluid_name`` -> RAFT ``material.fluid.fluid_type``, for the fluids the wrapper supports."""

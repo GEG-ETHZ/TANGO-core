@@ -38,6 +38,9 @@ dependencies = [
     "pymoo==0.6.1.3",
     "plotly>=5.24,<6.0", # interactive parallel-coordinates plots for parameter sweeps;
                           # interactive P-h phase diagrams from `tango_core run --save-dir`
+    # The modules' contracts (packages/tango-module-sdk, a workspace member; pydantic only, without
+    # its server extra). Not on PyPI yet: it has to be published before tango-core's next release.
+    "tango-module-sdk",
 ]
 
 [project.urls]
@@ -301,11 +304,12 @@ style = { depends-on = ["fmt", "lint"] }
 # can't be a dependency of the published package. `uv sync --locked` without
 # the `raft` group never fetches it.
 geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
+tango-module-sdk = { workspace = true }
 
 [tool.uv.workspace]
 # Packages that live in this repository besides tango_core, each in packages/<name>/ with its own
-# dependencies; they share uv.lock. A plain `uv sync` installs tango-core alone, so none of their
-# dependencies reach it; `uv sync --all-packages` installs them too.
+# dependencies; they share uv.lock. A plain `uv sync` installs tango-core with the one member it
+# depends on, tango-module-sdk (pydantic only); `uv sync --all-packages` installs the others too.
 members = ["packages/*"]
 # Model servers keep their own environment and lock: their pins (RevORC's scikit-learn, pandas) must
 # not reach TANGO's lock, which every workspace member shares.

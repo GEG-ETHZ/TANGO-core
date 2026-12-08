@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from tango_core.external.loop_messages import MESSAGE_CONFIG
+from tango_module_sdk.contract.envelope import MESSAGE_CONFIG
 
 
 class RaftTrialStats(BaseModel):

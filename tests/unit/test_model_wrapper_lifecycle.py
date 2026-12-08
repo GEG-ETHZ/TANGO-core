@@ -33,8 +33,8 @@ from tango_core.core.errors import ConfigError, TangoError
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.specs import Common
 from tango_core.core.stream import Stream
-from tango_core.external.loop_messages import LoopGeometry
 from tango_core.external.raft_wrapper import RaftWrapper
+from tango_module_sdk.contract.subsurface_loop import LoopGeometry
 
 
 class WrapperDriver(Protocol):

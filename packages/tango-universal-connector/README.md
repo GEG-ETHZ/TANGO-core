@@ -10,11 +10,12 @@ environment:
 
 - **The model's side** is TANGO's module SDK, `packages/tango-module-sdk/`: the contracts
   (pydantic only) and the server, which serves any in-process model of one contract. It needs no
-  TANGO-core; a module's server installs only the SDK. See its README.
+  TANGO-core; a module's server installs only the SDK, and TANGO-core depends on its contracts.
+  See its README.
 - **TANGO's side** is this package, `packages/tango-universal-connector/`, with its own
   dependencies (httpx, and FastAPI and uvicorn for the RAFT server), which a plain `uv sync` of
   TANGO-core does not install. It uses TANGO-core only through `tango_core.external`:
-  `ExternalModelWrapper`, `ModelBackend` and the loop messages, onto which the same branch moves
+  `ExternalModelWrapper` and `ModelBackend`, onto which the same branch moves
   `RaftWrapper` with unchanged results, and the prototype-only `raft.server_url` setting
   described below.
 
@@ -157,8 +158,7 @@ On the same branch, in `src/tango_core/`:
 
 | File | What it holds |
 |---|---|
-| `../tango-module-sdk/` | The model's side: the envelope, the `surface-plant` contract, the sessions and the server; no TANGO-core |
-| `src/tango_universal_connector/wire.py` | The `subsurface-loop` contract: TANGO's loop messages in the envelope |
+| `../tango-module-sdk/` | The model's side: the envelope, the `subsurface-loop` and `surface-plant` contracts, the sessions and the server; no TANGO-core |
 | `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)`; the plumbing every client shares |
 | `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url)` |
 | `src/tango_universal_connector/serve_raft.py` | `tango-universal-connector-serve-raft`: serves RAFT |

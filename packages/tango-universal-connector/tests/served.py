@@ -16,10 +16,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from stand_in_loop import StandInBackend
 
+from tango_module_sdk.contract.subsurface_loop import SUBSURFACE_LOOP
 from tango_module_sdk.server import create_app
 from tango_universal_connector.client import HttpBackend
 from tango_universal_connector.errors import tango_error_kind
-from tango_universal_connector.wire import SUBSURFACE_LOOP
 
 STAND_IN_NAME = "stand-in loop"
 """The name the reference server reports for the stand-in loop."""

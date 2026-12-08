@@ -3871,6 +3871,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "scikit-learn" },
     { name = "scipy" },
+    { name = "tango-module-sdk" },
     { name = "tespy" },
 ]
 
@@ -3916,6 +3917,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0,<7.0" },
     { name = "scikit-learn", specifier = ">=1.6,<2.0" },
     { name = "scipy", specifier = ">=1.15,<2.0" },
+    { name = "tango-module-sdk", editable = "packages/tango-module-sdk" },
     { name = "tespy", specifier = "==0.11.2" },
 ]
 
