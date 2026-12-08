@@ -1,0 +1,83 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
+"""The RevORC server's routes, through the connector's server kit, and its command line."""
+
+from __future__ import annotations
+
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from points import CONFIG, CONFIG_DIR, HEAT_POINT, OFF_POINT, POWER_POINT
+
+from tango_revorc_server.plant import RevOrcPlant
+from tango_revorc_server.serve import main, revorc_app
+from tango_universal_connector.contract.surface_plant import OperatingPoints, PlantResults, PlantSetup
+
+BATCH = OperatingPoints(points=[POWER_POINT, HEAT_POINT, OFF_POINT])
+
+
+@pytest.fixture
+def client() -> Generator[TestClient, None, None]:
+    """A client of the RevORC server, reading the shipped configs, that sees error answers as a client does."""
+    with TestClient(revorc_app(CONFIG_DIR), raise_server_exceptions=False) as test_client:
+        yield test_client
+
+
+def open_session(client: TestClient, config: str = CONFIG, fluid: str = "H2O") -> Any:
+    """Open a session and return the answer."""
+    return client.post("/v1/sessions", json=PlantSetup(config=config, fluid=fluid).model_dump(mode="json"))
+
+
+def test_server_speaks_the_surface_plant_contract(client: TestClient) -> None:
+    """The server announces the surface-plant contract, RevORC and stateless trials."""
+    info = client.get("/v1/info").json()
+
+    assert info == {
+        "contract": "surface-plant",
+        "contract_version": "1",
+        "model": "RevORCHP-SM",
+        "trial_mode": "stateless",
+    }
+
+
+def test_evaluation_over_the_routes_equals_the_module_in_process(client: TestClient) -> None:
+    """A batch evaluated through the routes equals the module's own results, with the server's time in the header."""
+    session_id = open_session(client).json()["session_id"]
+    module = RevOrcPlant(CONFIG_DIR)
+    module.describe(PlantSetup(config=CONFIG, fluid="H2O"))
+
+    answer = client.post(
+        f"/v1/sessions/{session_id}/evaluate",
+        json={"inputs": BATCH.model_dump(mode="json")},
+    )
+
+    assert answer.status_code == 200
+    assert "app;dur=" in answer.headers["Server-Timing"]
+    assert PlantResults.model_validate(answer.json()["result"]) == module.evaluate(BATCH)
+
+
+def test_missing_config_is_a_configuration_error(client: TestClient) -> None:
+    """Opening a session with a config the server lacks answers with a configuration error."""
+    answer = open_session(client, config="absent.yaml")
+
+    assert answer.json()["error"]["kind"] == "configuration"
+
+
+def test_point_revorc_cannot_run_is_a_physics_error(client: TestClient) -> None:
+    """A point RevORC refuses answers with a physics error."""
+    session_id = open_session(client).json()["session_id"]
+    point = POWER_POINT.model_copy(update={"brine_min_outlet_temperature": 383.15})
+    batch = OperatingPoints(points=[point]).model_dump(mode="json")
+
+    answer = client.post(f"/v1/sessions/{session_id}/evaluate", json={"inputs": batch})
+
+    assert answer.json()["error"]["kind"] == "physics"
+
+
+def test_command_refuses_a_missing_config_folder(tmp_path: Path) -> None:
+    """The command stops before serving when its config folder does not exist."""
+    with pytest.raises(SystemExit):
+        main(["--config-dir", str(tmp_path / "absent")])

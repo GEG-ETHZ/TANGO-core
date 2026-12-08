@@ -307,6 +307,9 @@ geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
 # dependencies; they share uv.lock. A plain `uv sync` installs tango-core alone, so none of their
 # dependencies reach it; `uv sync --all-packages` installs them too.
 members = ["packages/*"]
+# Model servers keep their own environment and lock: their pins (RevORC's scikit-learn, pandas) must
+# not reach TANGO's lock, which every workspace member shares.
+exclude = ["servers/*"]
 
 [tool.uv]
 # Common uv commands:
@@ -328,8 +331,8 @@ exclude = [
 ]
 
 [tool.ruff.lint.isort]
-# The packages of this repository: tango_core in src/, and those in packages/.
-known-first-party = ["tango_core", "tango_universal_connector"]
+# The packages of this repository: tango_core in src/, those in packages/, and the servers in servers/.
+known-first-party = ["tango_core", "tango_universal_connector", "tango_revorc_server"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.format]

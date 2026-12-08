@@ -164,6 +164,17 @@ test-connector:
 demo-connector years="3":
     cd packages/tango-universal-connector && uv run --group raft python demo/run_raft_demo.py --years {{years}}
 
+# The RevORC server, servers/revorc/ (experimental): its own uv project with RevORC's pinned versions, outside
+# the workspace, so `uv run` there builds RevORC's environment, not TANGO's. fmt and lint above cover it.
+
+# Type-check the RevORC server (mypy strict on its sources and tests) in RevORC's environment
+typecheck-revorc:
+    cd servers/revorc && uv run mypy
+
+# Run the RevORC server's tests against RevORC itself, in RevORC's environment
+test-revorc:
+    cd servers/revorc && uv run python -X warn_default_encoding -m pytest
+
 # Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the universal connector's
 check: fmt lint typecheck typecheck-ty test typecheck-connector test-connector
 
