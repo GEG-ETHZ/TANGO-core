@@ -99,9 +99,10 @@ class _WellDiameterApply:
 
 
 DEFAULT_BOUNDS: dict[str, tuple[float, float]] = {
-    # Up to 200 kg/s: with the old 100 kg/s cap the whole front sat on it, and
-    # the optimum lies near 150 kg/s (LCOE ~11% lower than at 100 kg/s for the
-    # front's ideal-corner design); by 200 kg/s LCOE is rising steeply again.
+    # Up to 200 kg/s: with the old 100 kg/s cap the whole front sat on it. With
+    # the gringarten reservoir the front spans 139-200 kg/s, its ideal-corner
+    # design at 168 kg/s, and every design on it is shut in after 4-6 years
+    # (.agent/FINDINGS.md F37).
     "mass_rate_kg_per_s": (10.0, 200.0),
     "injection_pressure_Pa": (500000.0, 8000000.0),
     # (0.7, 1.5)x the config's own value.

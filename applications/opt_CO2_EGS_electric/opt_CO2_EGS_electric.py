@@ -100,6 +100,8 @@ class _WellDiameterApply:
 
 
 DEFAULT_BOUNDS: dict[str, tuple[float, float]] = {
+    # The whole front sits on the 200 kg/s cap, every design on it shut in
+    # after 11 of 25 years (.agent/FINDINGS.md F37).
     "mass_rate_kg_per_s": (20.0, 200.0),
     "injection_pressure_Pa": (5000000.0, 12000000.0),
     # 6-24 inch wellbores.

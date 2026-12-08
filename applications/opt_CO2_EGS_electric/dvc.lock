@@ -5,16 +5,16 @@ stages:
     deps:
     - path: ../../src/tango_core.hash
       hash: md5
-      md5: d6d42a57ede4f0c1f35b030e00bb6e77
+      md5: 49c7e4e6848c154df666a7b7d53987ff
       size: 41
     - path: ../../templates/CO2_EGS_electric.yml
       hash: md5
-      md5: 610c27a64f3b5f4ccf96cd9b3bfb6c45
-      size: 8154
+      md5: 6b3d725264f95ebb0e1fee4c1fdd77c7
+      size: 9401
     - path: opt_CO2_EGS_electric.py
       hash: md5
-      md5: f3555e58f99f794860870dcf92f9234b
-      size: 9991
+      md5: 2ae6df577457dc441eb5e8d9e35b3b7d
+      size: 9896
     params:
       params.yaml:
         crossover_prob: 0.9
@@ -27,50 +27,50 @@ stages:
     outs:
     - path: outputs/pareto_configs
       hash: md5
-      md5: 0c536e913abc6c173cf5f0d04ec97e7b.dir
-      size: 113677
+      md5: 208b96fd171c84aab712c4cba0fb7d65.dir
+      size: 115904
       nfiles: 45
     - path: outputs/pareto_results.csv
       hash: md5
-      md5: bf46cdd2a3629d60e3a72aed70c70c95
-      size: 10447
+      md5: 5f59e35f1e416afca03b31b93a040bf0
+      size: 10429
   plot:
     cmd: python opt_CO2_EGS_electric.py --plot-only
     deps:
     - path: ../../src/tango_core.hash
       hash: md5
-      md5: d6d42a57ede4f0c1f35b030e00bb6e77
+      md5: 49c7e4e6848c154df666a7b7d53987ff
       size: 41
     - path: opt_CO2_EGS_electric.py
       hash: md5
-      md5: f3555e58f99f794860870dcf92f9234b
-      size: 9991
+      md5: 2ae6df577457dc441eb5e8d9e35b3b7d
+      size: 9896
     - path: outputs/pareto_results.csv
       hash: md5
-      md5: bf46cdd2a3629d60e3a72aed70c70c95
-      size: 10447
+      md5: 5f59e35f1e416afca03b31b93a040bf0
+      size: 10429
     outs:
     - path: outputs/pareto_parallel_coordinates.html
       hash: md5
-      md5: 701ccb5fd34b92adacf76ecbda2186d5
-      size: 4578955
+      md5: 81aeadd083b495fd4f49eb162fcf28d5
+      size: 4578928
     - path: outputs/pareto_parallel_coordinates.png
       hash: md5
-      md5: 886683e8dd39c2541edb4c88e47e6cd7
-      size: 1012035
+      md5: 8a04950030fcfd6d6b09f9a59d1b5751
+      size: 933995
     - path: outputs/pareto_scatter.png
       hash: md5
-      md5: fa347051aa141bb01327fb788dc0630b
-      size: 94051
+      md5: a3ee7ee7a9670560ca5198a0434e1099
+      size: 93914
     - path: outputs/pareto_scatter_by_param.png
       hash: md5
-      md5: 20d0805513fdcc67209f2557f0ef0b3b
-      size: 212232
+      md5: aec9be273d40f44cb3aee3710caca49e
+      size: 220468
     - path: outputs/pareto_scatter_normalized.png
       hash: md5
-      md5: 308e47d8ebcacbe69cbbbed617803bc5
-      size: 116518
+      md5: b1fd447488767f6895c08934298bf769
+      size: 114427
     - path: outputs/pareto_scatter_param_pairs.png
       hash: md5
-      md5: 3a0007f046c7c6eeec8d49dde1d22317
-      size: 1144710
+      md5: 9ceacc3965b5701167e68d5004ab7b64
+      size: 1172238
