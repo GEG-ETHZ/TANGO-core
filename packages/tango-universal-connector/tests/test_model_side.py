@@ -11,6 +11,7 @@ MODEL_SIDE = [
     "tango_universal_connector",
     "tango_universal_connector.contract",
     "tango_universal_connector.contract.envelope",
+    "tango_universal_connector.contract.surface_plant",
     "tango_universal_connector.sessions",
     "tango_universal_connector.server",
     "tango_universal_connector.timing",
