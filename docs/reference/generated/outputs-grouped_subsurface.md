@@ -12,6 +12,7 @@
 | `<name>_T_outlet` | Temperature (K) at the production wellhead. |
 | `<name>_P_outlet` | Pressure (Pa) at the production wellhead: `target_extraction_pressure`, which tango sets (to within the numerical variant's shooting tolerance). |
 | `<name>_heat_extracted_watts` | Rate of energy the fluid gains around the loop (W): `mass_rate * (h_outlet - h_inlet)`. |
+| `<name>_delta_p_friction` | Frictional pressure loss around the loop, a positive magnitude (Pa): the wall friction of all three segments. |
 
 Columns `<name>.injection_well_<value>`: the outputs of `injection_well` · `numerical`.
 
@@ -31,6 +32,7 @@ Columns `<name>.production_well_<value>`: the outputs of `production_well` · `n
 | `<name>_T_outlet` | Temperature (K) at the production wellhead. |
 | `<name>_P_outlet` | Pressure (Pa) at the production wellhead: `target_extraction_pressure`, which tango sets (to within the numerical variant's shooting tolerance). |
 | `<name>_heat_extracted_watts` | Rate of energy the fluid gains around the loop (W): `mass_rate * (h_outlet - h_inlet)`. |
+| `<name>_delta_p_friction` | Frictional pressure loss around the loop, a positive magnitude (Pa): the wall friction of all three segments. |
 
 `raft:` block (`RaftWrapper`):
 

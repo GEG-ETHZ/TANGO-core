@@ -405,7 +405,7 @@ class SystemBCIteration(SystemDirect):
                 (``MANUAL_FRACKING_CHECK`` only).
 
         """
-        from tango_core.components.well.base import WellComponent  # noqa: PLC0415
+        from tango_core.components.well.base import WellComponent
 
         self._seed_circuit_inlet()
         surface: SurfaceComponent | None = self._find_surface()
@@ -604,7 +604,7 @@ Time: {interval.t_start:.6g} s to {interval.t_end:.6g} s
         circuit entry's subsystem; otherwise its one outlet enthalpy.
         """
         sent = self._sent.get(circuit_entry.component_idx, [])
-        if len(sent) < 2:  # noqa: PLR2004 -- one sent stream is the outlet itself
+        if len(sent) < 2:  # one sent stream is the outlet itself
             return surface.outlet.h.get_fresh()
         return time_weighted_mean([stream.h.get_fresh() for _, stream in sent], [step.dt for step, _ in sent])
 

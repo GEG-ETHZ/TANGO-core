@@ -3,14 +3,30 @@
 <span class="tango-chip economic">economic</span> `components/economic/` · config `economic: type: doublet`
 { .tango-lede .economic }
 
-Economics is one central component, configured in the top-level
-`economic:` block. It is not part of the fluid loop: it runs once, after
-the last timestep, reads the solved wells and surface plant, and computes
-capital cost (CAPEX), operating cost (OPEX) and the levelized cost of
-electricity or heat (LCOE/LCOH). It prices the wells (from their geometry
-and pump power) and the surface plant (from its turbines, pumps and
-condensers); it does not price the reservoir, and it never feeds back into
-the physics. Its results are the objectives most optimizations minimize.
+Economics is the component configured in the top-level `economic:`
+block. It is not part of the fluid loop: it runs once, after the last
+timestep, and never feeds back into the physics. Each component in the
+loop reports its own costs: the wells the sections they drill and their
+downhole pumps, the surface plant its equipment and gathering pipe, and
+the reservoir nothing. Economics prices the drilling, adds permitting and
+exploration, and computes capital cost (CAPEX), operating cost (OPEX) and
+the levelized cost of electricity or heat (LCOE/LCOH). Its results are
+the objectives most optimizations minimize.
+
+## What each component reports
+
+| Component | Reports | Priced as |
+|---|---|---|
+| Wells, `grouped_subsurface` | Each drilled section's role, length, diameter and asset group (`drilling_quantities`); a downhole pump's power | Drilling, one formula per asset group, so a production well split into two components pays one mobilization. The pump's power is a parasitic load |
+| Surface plant (`graph`) | One item per turbine, pump (`Compressor`, `PumpOrValve`), cooling tower and heat exchanger, and one for the gathering pipe (`cost_items`) | Equipment CAPEX and cooling-fan parasitic power |
+| Reservoir | Nothing | — |
+
+A `PumpOrValve` is priced as a pump even on steps where it acts as a
+valve, on the larger of its running power and the power it needs to
+start the flow (`startup_pump_sizing`). Heat exchangers cost nothing until
+the `hx_*` prices are set. Equipment is sized on its time-weighted mean
+over every step of the run. The formulas and their sources are in the
+code's docstrings and in [Sources](../SOURCES.md).
 
 ## How the model works
 

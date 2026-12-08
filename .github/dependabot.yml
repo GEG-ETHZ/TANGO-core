@@ -14,3 +14,15 @@ updates:
     groups:
       hooks:
         patterns: ["*"]
+
+  # Ruff is pinned once, in uv.lock, for the hooks, CI and `just lint` alike
+  # (.pre-commit-config.yaml runs it from the venv). Only ruff: the other
+  # dependencies are upgraded by hand, with the goldens rerun.
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+    allow:
+      - dependency-name: ruff
