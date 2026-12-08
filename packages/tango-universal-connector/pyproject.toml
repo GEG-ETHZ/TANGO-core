@@ -4,12 +4,17 @@ version = "0.1.0"
 description = "TANGO's universal connector (experimental): an external model reached over a REST API through TANGO's ModelBackend."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
+# The model's side (contract, server kit) needs no tango-core, so a model server can install
+# this next to a model whose dependencies conflict with TANGO's; TANGO's side needs the extra.
 dependencies = [
-    "tango-core",
+    "pydantic>=2.0,<3.0",
     "fastapi>=0.115,<1.0",
     "httpx>=0.27,<1.0",
     "uvicorn>=0.30,<1.0",
 ]
+
+[project.optional-dependencies]
+tango = ["tango-core"]
 
 [project.scripts]
 tango-universal-connector-serve-raft = "tango_universal_connector.serve_raft:main"
@@ -19,6 +24,7 @@ tango-universal-connector-serve-raft = "tango_universal_connector.serve_raft:mai
 raft = ["geg-raft"]
 # Ruff and its configuration come from the repository root.
 dev = [
+    "tango-core",  # TANGO's side, for the tests
     "pytest>=8.0,<10.0",
     "mypy>=2.1,<3",  # the mypy TANGO-core's lock already holds; a lower cap would downgrade it
     "types-pyyaml>=6.0.12.20250915,<7",  # TANGO's test helpers read YAML

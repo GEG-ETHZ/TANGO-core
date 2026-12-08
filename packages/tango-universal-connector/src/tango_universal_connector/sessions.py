@@ -1,11 +1,12 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The reference server's sessions: one in-process model each, and the rules a client must follow.
+"""The server kit's sessions: one in-process model each, and the rules a client must follow.
 
-The model behind each session is any in-process ``ModelBackend`` of the subsurface loop,
-such as ``RaftBackend``. The registry enforces the lifecycle a wrapper follows in TANGO's
-own process, so a client that breaks it gets a protocol error instead of reaching the
-model: a trial starts at the committed time, and only the pending trial can be committed.
+A session holds one model of the server's contract. For a repeatable model (RAFT) the registry
+enforces the lifecycle a wrapper follows in TANGO's own process, so a client that breaks it gets
+a protocol error instead of reaching the model: a trial starts at the committed time, and only
+the pending trial can be committed. A stateless model is only evaluated. Nothing here imports
+tango-core.
 """
 
 from __future__ import annotations
@@ -17,27 +18,67 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
 
-from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
-from tango_core.external.model_wrapper import ModelBackend
-from tango_universal_connector.wire import (
+from tango_universal_connector.contract.envelope import (
     TIME_REL_TOL,
+    ContractSpec,
+    EvaluateRequest,
+    EvaluateResponse,
     SessionCreated,
     SessionStatus,
+    TrialMode,
     TrialRequest,
     TrialResponse,
 )
 
-LoopBackend = ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]
-"""An in-process model of the subsurface loop."""
-ModelFactory = Callable[[], LoopBackend]
-"""Builds the model for one new session."""
+SetupT_contra = TypeVar("SetupT_contra", contravariant=True)
+SettingsT_co = TypeVar("SettingsT_co", covariant=True)
+InputsT_contra = TypeVar("InputsT_contra", contravariant=True)
+ResultT_co = TypeVar("ResultT_co", covariant=True)
 
 RUN_DIR_PREFIX = "tango_universal_connector_session_"
 """Prefix of each session's temporary run directory."""
+
+
+class RepeatableModel(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, ResultT_co]):
+    """A model whose trials restart from its committed state (TANGO's ``ModelBackend``, such as RAFT's)."""
+
+    def describe(self, setup: SetupT_contra) -> SettingsT_co:
+        """Read the model's configuration for ``setup`` and report its effective settings."""
+        ...
+
+    def start(self, run_dir: Path, output_dir: Path | None) -> None:
+        """Start the model in ``run_dir``."""
+        ...
+
+    def trial(self, t_start: float, t_end: float, inputs: InputsT_contra) -> ResultT_co:
+        """Run one trial from the committed state at ``t_start`` (s) to ``t_end`` (s)."""
+        ...
+
+    def commit(self) -> None:
+        """Make the last successful trial the committed state."""
+        ...
+
+
+class StatelessModel(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, ResultT_co]):
+    """A model that keeps nothing between calls: any evaluation can be repeated."""
+
+    def describe(self, setup: SetupT_contra) -> SettingsT_co:
+        """Read the model's configuration for ``setup`` and report its effective settings."""
+        ...
+
+    def evaluate(self, inputs: InputsT_contra) -> ResultT_co:
+        """Evaluate ``inputs`` and return the result."""
+        ...
+
+
+AnyModel = RepeatableModel[Any, Any, Any, Any] | StatelessModel[Any, Any, Any, Any]
+"""A model of either kind; the contract's trial mode says which."""
+ModelFactory = Callable[[], AnyModel]
+"""Builds the model for one new session."""
 
 
 @runtime_checkable
@@ -72,10 +113,10 @@ class PendingTrial:
 class Session:
     """One client's model and where it stands."""
 
-    model: LoopBackend
+    model: AnyModel
     """The in-process model."""
     run_dir: TemporaryDirectory[str] | None = None
-    """The model's run directory, removed with the session; ``None`` until the model starts."""
+    """A repeatable model's run directory, removed with the session; ``None`` until the model starts."""
     committed_time: float = 0.0
     """Time (s) of the committed state."""
     pending: PendingTrial | None = None
@@ -102,22 +143,24 @@ class SessionRegistry:
     sessions, and a status request waits for a running trial. Enough for a prototype.
     """
 
-    def __init__(self, model_factory: ModelFactory) -> None:
-        """Build each new session's model with ``model_factory``."""
+    def __init__(self, model_factory: ModelFactory, contract: ContractSpec) -> None:
+        """Build each new session's model with ``model_factory``; its messages are ``contract``'s."""
         self._model_factory = model_factory
+        self._contract = contract
         self._sessions: dict[str, Session] = {}
         self._lock = threading.Lock()
 
-    def create(self, setup: LoopGeometry) -> SessionCreated:
+    def create(self, setup: BaseModel) -> SessionCreated[Any]:
         """Open a session for ``setup`` and return the model's effective settings; starts nothing."""
         with self._lock:
             model = self._model_factory()
             settings = model.describe(setup)
             session_id = uuid.uuid4().hex
             self._sessions[session_id] = Session(model=model)
-            return SessionCreated(session_id=session_id, settings=settings)
+            # Typed Any here; the route's answer type is the contract's, and FastAPI validates against it.
+            return SessionCreated[Any](session_id=session_id, settings=settings)
 
-    def trial(self, session_id: str, request: TrialRequest) -> TrialResponse:
+    def trial(self, session_id: str, request: TrialRequest[Any]) -> TrialResponse[Any]:
         """Run one trial from the committed state, starting the model first if this is the first trial.
 
         The model runs from the session's committed time, which ``request.t_start`` matches
@@ -134,8 +177,9 @@ class SessionRegistry:
             self._sessions[session_id] = session
             session = self._started(session)
             self._sessions[session_id] = session
-            result = session.model.trial(session.committed_time, request.t_end, request.inputs)
-            answer = TrialResponse(trial_id=request.trial_id, t_end=request.t_end, result=result)
+            model = self._repeatable(session)
+            result = model.trial(session.committed_time, request.t_end, request.inputs)
+            answer = TrialResponse[Any](trial_id=request.trial_id, t_end=request.t_end, result=result)
             pending = PendingTrial(trial_id=request.trial_id, t_end=request.t_end)
             self._sessions[session_id] = replace(session, pending=pending)
             return answer
@@ -151,7 +195,7 @@ class SessionRegistry:
             session = self._get(session_id)
             pending = session.pending
             if pending is not None and pending.trial_id == trial_id:
-                session.model.commit()
+                self._repeatable(session).commit()
                 session = replace(
                     session,
                     committed_time=pending.t_end,
@@ -166,6 +210,20 @@ class SessionRegistry:
                 "no trial is pending" if pending is None else f"trial {pending.trial_id} is pending"
             )
             raise ProtocolViolationError(409, f"Trial {trial_id} cannot be committed: {pending_text}.")
+
+    def evaluate(self, session_id: str, request: EvaluateRequest[Any]) -> EvaluateResponse[Any]:
+        """Evaluate ``request.inputs`` with the session's stateless model.
+
+        Raises:
+            ProtocolViolationError: The session is unknown.
+        """
+        with self._lock:
+            session = self._get(session_id)
+            model = session.model
+            if not isinstance(model, StatelessModelCheck):
+                raise ProtocolViolationError(409, "This server's model is not stateless; send trials.")
+            result = model.evaluate(request.inputs)
+            return EvaluateResponse[Any](result=result)
 
     def diagnostics(self, session_id: str) -> dict[str, Any]:
         """Return the model's own diagnostics of the pending trial, as JSON.
@@ -209,21 +267,65 @@ class SessionRegistry:
             raise ProtocolViolationError(404, f"There is no session {session_id!r} on this server.")
         return session
 
-    @staticmethod
-    def _started(session: Session) -> Session:
+    def _repeatable(self, session: Session) -> RepeatableModel[Any, Any, Any, Any]:
+        """Return the session's model as a repeatable one, or raise ``ProtocolViolationError`` (409)."""
+        model = session.model
+        if self._contract.trial_mode is not TrialMode.REPEATABLE or not isinstance(
+            model,
+            RepeatableModelCheck,
+        ):
+            raise ProtocolViolationError(409, "This server's model is stateless; send evaluations.")
+        return model
+
+    def _started(self, session: Session) -> Session:
         """Return ``session`` with its model started in a new run directory, unless it has started."""
         if session.run_dir is not None:
             return session
+        model = self._repeatable(session)
         run_dir = TemporaryDirectory(prefix=RUN_DIR_PREFIX)
         try:
-            session.model.start(Path(run_dir.name), None)
+            model.start(Path(run_dir.name), None)
         except BaseException:
             run_dir.cleanup()
             raise
         return replace(session, run_dir=run_dir)
 
 
-def check_trial(session: Session, request: TrialRequest) -> None:
+@runtime_checkable
+class RepeatableModelCheck(Protocol):
+    """A repeatable model's methods, checked at run time (a generic protocol cannot be)."""
+
+    def describe(self, setup: Any) -> Any:
+        """Report the model's effective settings."""
+        ...
+
+    def start(self, run_dir: Path, output_dir: Path | None) -> None:
+        """Start the model."""
+        ...
+
+    def trial(self, t_start: float, t_end: float, inputs: Any) -> Any:
+        """Run one trial."""
+        ...
+
+    def commit(self) -> None:
+        """Commit the last trial."""
+        ...
+
+
+@runtime_checkable
+class StatelessModelCheck(Protocol):
+    """A stateless model's methods, checked at run time."""
+
+    def describe(self, setup: Any) -> Any:
+        """Report the model's effective settings."""
+        ...
+
+    def evaluate(self, inputs: Any) -> Any:
+        """Evaluate inputs."""
+        ...
+
+
+def check_trial(session: Session, request: TrialRequest[Any]) -> None:
     """Raise ``ProtocolViolationError`` (409) if ``request`` reuses a trial id or starts at another time."""
     if request.trial_id <= session.last_trial_id:
         raise ProtocolViolationError(

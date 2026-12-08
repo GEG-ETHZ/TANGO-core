@@ -19,7 +19,9 @@ import uvicorn
 from fastapi import FastAPI
 
 from tango_core.external.raft_wrapper import RaftBackend
+from tango_universal_connector.errors import tango_error_kind
 from tango_universal_connector.server import create_app
+from tango_universal_connector.wire import SUBSURFACE_LOOP
 
 RaftVerbosity = Literal["quiet", "lite", "full"]
 """RAFT's own console output."""
@@ -33,7 +35,12 @@ logger = logging.getLogger(__name__)
 
 def raft_app(template: Path, verbosity: RaftVerbosity) -> FastAPI:
     """Return the reference server for RAFT reading ``template``; each session gets its own RAFT."""
-    return create_app(lambda: RaftBackend(template=str(template), verbosity=verbosity), model_name="RAFT")
+    return create_app(
+        lambda: RaftBackend(template=str(template), verbosity=verbosity),
+        model_name="RAFT",
+        contract=SUBSURFACE_LOOP,
+        classify_error=tango_error_kind,
+    )
 
 
 def argument_parser() -> argparse.ArgumentParser:

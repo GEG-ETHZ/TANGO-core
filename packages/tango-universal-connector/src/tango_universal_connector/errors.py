@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""Errors across the process boundary, in both directions.
+"""Errors across the process boundary, in both directions, on TANGO's side (this module imports tango-core).
 
-The server reports a TANGO error raised by its model as an ``ErrorKind``; the client
-raises the matching TANGO error, so an orchestrator sees the same exception types as with
+A server for TANGO's own backends reports a TANGO error raised by its model as an
+``ErrorKind`` (``tango_error_kind``); the client raises the matching TANGO error, so an orchestrator sees the same exception types as with
 a model in its own process. Failures of the boundary itself are not TANGO errors:
 ``ExternalExecutionError`` and ``ExternalProtocolError`` derive from ``RuntimeError``, so
 no orchestrator or optimizer mistakes an unreachable server for an infeasible design.
@@ -15,7 +15,7 @@ import httpx
 from pydantic import ValidationError
 
 from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
-from tango_universal_connector.wire import ErrorKind, ErrorResponse
+from tango_universal_connector.contract.envelope import ErrorKind, ErrorResponse
 
 MAX_ECHOED_BODY_CHARS = 500
 """How much of an answer that is not the API's error body an error message repeats."""
@@ -39,13 +39,18 @@ ERROR_TYPES: dict[ErrorKind, type[Exception]] = {
 """The exception the client raises for each kind of error the server reports."""
 
 
-def error_kind(error: TangoError) -> ErrorKind:
-    """Return the kind under which the server reports a TANGO error its model raised."""
+def tango_error_kind(error: Exception) -> ErrorKind | None:
+    """Return the kind under which a server reports a TANGO error its model raised; ``None`` for any other.
+
+    The server kit's ``classify_error`` for servers that run TANGO's own backends, such as RAFT's.
+    """
     if isinstance(error, ConfigError):
         return ErrorKind.CONFIGURATION
     if isinstance(error, ConvergenceError):
         return ErrorKind.CONVERGENCE
-    return ErrorKind.PHYSICS
+    if isinstance(error, TangoError):
+        return ErrorKind.PHYSICS
+    return None
 
 
 def error_from_answer(method: str, path: str, answer: httpx.Response) -> Exception:

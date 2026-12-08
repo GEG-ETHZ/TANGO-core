@@ -1,15 +1,18 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The reference server: any in-process ``ModelBackend`` of the subsurface loop, served over the REST API.
+"""The server kit: an in-process model of one contract, served over the REST API.
 
-The request and answer bodies are TANGO's loop messages inside the envelope of
-``tango_universal_connector.wire``, so the OpenAPI document FastAPI generates (``/openapi.json``,
-``/docs``) describes TANGO's own message models, field docstrings included. Every error
-answers with an ``ErrorResponse``.
+The request and answer bodies are the contract's messages inside the envelope of
+``contract.envelope``, so the OpenAPI document FastAPI generates (``/openapi.json``, ``/docs``)
+describes the contract's own message models, field docstrings included. A repeatable model
+answers trials and commits; a stateless one answers evaluations. Every error answers with an
+``ErrorResponse``. Nothing here imports tango-core: a server for TANGO's own backends passes
+``errors.tango_error_kind`` as ``classify_error``.
 """
 
 from __future__ import annotations
 
+import inspect
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -19,25 +22,24 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
-from tango_core.core.errors import TangoError
-from tango_core.external.loop_messages import LoopGeometry
-from tango_core.external.model_wrapper import TrialMode
-from tango_universal_connector.errors import error_kind
-from tango_universal_connector.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
-from tango_universal_connector.timing import SERVER_TIMING_HEADER, server_timing_value
-from tango_universal_connector.wire import (
-    CONTRACT,
-    CONTRACT_VERSION,
+from tango_universal_connector.contract.envelope import (
     CommitRequest,
+    ContractSpec,
     ErrorBody,
     ErrorKind,
     ErrorResponse,
+    EvaluateRequest,
+    EvaluateResponse,
+    ModelError,
     ServiceInfo,
     SessionCreated,
     SessionStatus,
+    TrialMode,
     TrialRequest,
     TrialResponse,
 )
+from tango_universal_connector.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
+from tango_universal_connector.timing import SERVER_TIMING_HEADER, server_timing_value
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +56,9 @@ ERROR_ANSWERS: dict[int | str, dict[str, Any]] = {
 }
 """The error answers every endpoint documents in the OpenAPI document."""
 
+ErrorClassifier = Callable[[Exception], ErrorKind | None]
+"""Names the kind of a model's exception the kit does not know, or ``None`` for an unexpected one."""
+
 
 def error_answer(status_code: int, kind: ErrorKind, message: str) -> JSONResponse:
     """Return an error answer the client maps back to a TANGO error or a boundary error."""
@@ -69,7 +74,7 @@ def validation_message(error: RequestValidationError) -> str:
     return f"The request does not match the API: {'; '.join(problems)}."
 
 
-def add_error_answers(app: FastAPI) -> None:
+def add_error_answers(app: FastAPI, classify_error: ErrorClassifier | None) -> None:
     """Answer every error with an ``ErrorResponse`` of the matching kind."""
 
     @app.exception_handler(ProtocolViolationError)
@@ -80,19 +85,18 @@ def add_error_answers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     def invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
-        """Answer a body that fails TANGO's message validation with 400, naming each field."""
+        """Answer a body that fails the contract's message validation with 400, naming each field."""
         del request
         return error_answer(HTTP_BAD_REQUEST, ErrorKind.PROTOCOL, validation_message(error))
 
-    @app.exception_handler(TangoError)
-    def model_failure(request: Request, error: TangoError) -> JSONResponse:
-        """Answer a TANGO error the model raised with 422 and its kind; the client raises the same error."""
-        del request
-        return error_answer(HTTP_UNPROCESSABLE, error_kind(error), str(error))
-
     @app.exception_handler(Exception)
-    def unexpected_failure(request: Request, error: Exception) -> JSONResponse:
-        """Log any other failure in full and answer 500 with its type only."""
+    def model_or_unexpected_failure(request: Request, error: Exception) -> JSONResponse:
+        """Answer a model's failure with 422 and its kind; log any other failure and answer 500."""
+        kind = error.kind if isinstance(error, ModelError) else None
+        if kind is None and classify_error is not None:
+            kind = classify_error(error)
+        if kind is not None:
+            return error_answer(HTTP_UNPROCESSABLE, kind, str(error))
         logger.error("%s %s failed unexpectedly.", request.method, request.url.path, exc_info=error)
         return error_answer(
             HTTP_INTERNAL_ERROR,
@@ -102,28 +106,51 @@ def add_error_answers(app: FastAPI) -> None:
         )
 
 
-def create_app(model_factory: ModelFactory, model_name: str) -> FastAPI:
-    """Return a server that gives each new session a model built by ``model_factory``.
+def typed(function: Callable[..., Any], returns: object, **parameters: object) -> Callable[..., Any]:
+    """Give ``function`` the contract's message types, which FastAPI reads for validation and the schema.
+
+    The route functions are written once for every contract; their body and answer types are
+    the contract's, known only when the app is built.
+    """
+    signature = inspect.signature(function)
+    replaced = [
+        p.replace(annotation=parameters.get(p.name, p.annotation)) for p in signature.parameters.values()
+    ]
+    # inspect.signature, and so FastAPI, reads __signature__ from the function's attributes.
+    vars(function)["__signature__"] = signature.replace(parameters=replaced, return_annotation=returns)
+    return function
+
+
+def create_app(
+    model_factory: ModelFactory,
+    model_name: str,
+    contract: ContractSpec,
+    classify_error: ErrorClassifier | None = None,
+) -> FastAPI:
+    """Return a server that gives each new session a model of ``contract`` built by ``model_factory``.
 
     Args:
-        model_factory: Builds one in-process ``ModelBackend`` of the loop per session.
+        model_factory: Builds one in-process model per session: a repeatable one (TANGO's
+            ``ModelBackend``) or a stateless one, as ``contract.trial_mode`` says.
         model_name: The model's name, reported by ``GET /v1/info``.
+        contract: The contract's name, version, trial mode and messages.
+        classify_error: Names the kind of exceptions the model raises that are not the kit's
+            ``ModelError``; a server for TANGO's own backends passes ``errors.tango_error_kind``.
     """
-    sessions = SessionRegistry(model_factory)
+    sessions = SessionRegistry(model_factory, contract)
     info = ServiceInfo(
-        contract=CONTRACT,
-        contract_version=CONTRACT_VERSION,
+        contract=contract.name,
+        contract_version=contract.version,
         model=model_name,
-        # Version 1 of the contract carries only models whose trials repeat from the committed state.
-        trial_mode=TrialMode.REPEATABLE,
+        trial_mode=contract.trial_mode,
     )
     app = FastAPI(
-        title=f"TANGO {CONTRACT} model: {model_name}",
-        version=CONTRACT_VERSION,
+        title=f"TANGO {contract.name} model: {model_name}",
+        version=contract.version,
         separate_input_output_schemas=False,
         responses=ERROR_ANSWERS,
     )
-    add_error_answers(app)
+    add_error_answers(app, classify_error)
 
     @app.middleware("http")
     async def time_each_request(
@@ -141,15 +168,47 @@ def create_app(model_factory: ModelFactory, model_name: str) -> FastAPI:
         """Name the contract, its version, and the model behind this server."""
         return info
 
-    @app.post("/v1/sessions", status_code=201)
-    def create_session(setup: LoopGeometry) -> SessionCreated:
-        """Open a session for the loop's geometry and report the model's effective settings."""
+    def create_session(setup: Any) -> Any:
+        """Open a session and report the model's effective settings; nothing is started."""
         return sessions.create(setup)
 
-    @app.post("/v1/sessions/{session_id}/trial")
-    def run_trial(session_id: str, request: TrialRequest) -> TrialResponse:
+    app.post("/v1/sessions", status_code=201)(
+        typed(create_session, SessionCreated[contract.settings], setup=contract.setup),  # type: ignore[name-defined]
+    )
+
+    if contract.trial_mode is TrialMode.REPEATABLE:
+        add_trial_routes(app, sessions, contract)
+    elif contract.trial_mode is TrialMode.STATELESS:
+
+        def evaluate(session_id: str, request: Any) -> Any:
+            """Evaluate the inputs with the session's model; the same request always gets the same answer."""
+            return sessions.evaluate(session_id, request)
+
+        app.post("/v1/sessions/{session_id}/evaluate")(
+            typed(evaluate, EvaluateResponse[contract.result], request=EvaluateRequest[contract.inputs]),  # type: ignore[name-defined]
+        )
+    else:
+        raise ValueError(f"The server kit does not serve {contract.trial_mode} models yet.")
+
+    @app.delete("/v1/sessions/{session_id}", status_code=204)
+    def delete_session(session_id: str) -> Response:
+        """Release the session, with its model and run directory; an unknown session changes nothing."""
+        sessions.delete(session_id)
+        return Response(status_code=204)
+
+    return app
+
+
+def add_trial_routes(app: FastAPI, sessions: SessionRegistry, contract: ContractSpec) -> None:
+    """Add a repeatable model's routes: trials, commits, the model's diagnostics, and a session's status."""
+
+    def run_trial(session_id: str, request: Any) -> Any:
         """Run one trial from the committed state; the model starts on the session's first trial."""
         return sessions.trial(session_id, request)
+
+    app.post("/v1/sessions/{session_id}/trial")(
+        typed(run_trial, TrialResponse[contract.result], request=TrialRequest[contract.inputs]),  # type: ignore[name-defined]
+    )
 
     @app.post("/v1/sessions/{session_id}/commit")
     def commit_trial(session_id: str, request: CommitRequest) -> SessionStatus:
@@ -165,11 +224,3 @@ def create_app(model_factory: ModelFactory, model_name: str) -> FastAPI:
     def session_status(session_id: str) -> SessionStatus:
         """Report where the session stands, for example after a commit whose answer was lost."""
         return sessions.status(session_id)
-
-    @app.delete("/v1/sessions/{session_id}", status_code=204)
-    def delete_session(session_id: str) -> Response:
-        """Release the session, with its model and run directory; an unknown session changes nothing."""
-        sessions.delete(session_id)
-        return Response(status_code=204)
-
-    return app

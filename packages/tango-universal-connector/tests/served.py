@@ -17,7 +17,9 @@ from fastapi.testclient import TestClient
 from stand_in_loop import StandInBackend
 
 from tango_universal_connector.client import HttpBackend
+from tango_universal_connector.errors import tango_error_kind
 from tango_universal_connector.server import create_app
+from tango_universal_connector.wire import SUBSURFACE_LOOP
 
 STAND_IN_NAME = "stand-in loop"
 """The name the reference server reports for the stand-in loop."""
@@ -50,4 +52,10 @@ def serve_stand_in() -> ServedStandIn:
         models.append(model)
         return model
 
-    return ServedStandIn(app=create_app(new_model, model_name=STAND_IN_NAME), models=models)
+    app = create_app(
+        new_model,
+        model_name=STAND_IN_NAME,
+        contract=SUBSURFACE_LOOP,
+        classify_error=tango_error_kind,
+    )
+    return ServedStandIn(app=app, models=models)
