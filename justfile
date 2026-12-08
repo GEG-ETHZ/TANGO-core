@@ -175,6 +175,11 @@ typecheck-revorc:
 test-revorc:
     cd servers/revorc && uv run python -X warn_default_encoding -m pytest
 
+# Evaluate a representative year (288 hours) with RevORC in its process and over HTTP from TANGO's, and compare
+demo-revorc repeats="5":
+    cd servers/revorc && uv sync --locked
+    cd packages/tango-universal-connector && uv run python demo/run_revorc_demo.py --repeats {{repeats}}
+
 # Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the universal connector's
 check: fmt lint typecheck typecheck-ty test typecheck-connector test-connector
 

@@ -43,7 +43,7 @@ packages = ["src/tango_revorc_server"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "demo"]
 mypy_path = "tests"
 
 [[tool.mypy.overrides]]
