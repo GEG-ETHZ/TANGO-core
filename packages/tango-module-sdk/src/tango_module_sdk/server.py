@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The server kit: an in-process model of one contract, served over the REST API.
+"""The SDK's server: an in-process model of one contract, served over the REST API.
 
 The request and answer bodies are the contract's messages inside the envelope of
 ``contract.envelope``, so the OpenAPI document FastAPI generates (``/openapi.json``, ``/docs``)
 describes the contract's own message models, field docstrings included. A repeatable model
 answers trials and commits; a stateless one answers evaluations. Every error answers with an
 ``ErrorResponse``. Nothing here imports tango-core: a server for TANGO's own backends passes
-``errors.tango_error_kind`` as ``classify_error``.
+``tango_universal_connector.errors.tango_error_kind`` as ``classify_error``.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
-from tango_universal_connector.contract.envelope import (
+from tango_module_sdk.contract.envelope import (
     CommitRequest,
     ContractSpec,
     ErrorBody,
@@ -38,8 +38,8 @@ from tango_universal_connector.contract.envelope import (
     TrialRequest,
     TrialResponse,
 )
-from tango_universal_connector.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
-from tango_universal_connector.timing import SERVER_TIMING_HEADER, server_timing_value
+from tango_module_sdk.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
+from tango_module_sdk.timing import SERVER_TIMING_HEADER, server_timing_value
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +135,8 @@ def create_app(
         model_name: The model's name, reported by ``GET /v1/info``.
         contract: The contract's name, version, trial mode and messages.
         classify_error: Names the kind of exceptions the model raises that are not the kit's
-            ``ModelError``; a server for TANGO's own backends passes ``errors.tango_error_kind``.
+            ``ModelError``; a server for TANGO's own backends passes
+            ``tango_universal_connector.errors.tango_error_kind``.
     """
     sessions = SessionRegistry(model_factory, contract)
     info = ServiceInfo(
@@ -173,7 +174,7 @@ def create_app(
         return sessions.create(setup)
 
     app.post("/v1/sessions", status_code=201)(
-        typed(create_session, SessionCreated[contract.settings], setup=contract.setup),  # type: ignore[name-defined]
+        typed(create_session, SessionCreated[contract.settings], setup=contract.setup),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
     )
 
     if contract.trial_mode is TrialMode.REPEATABLE:
@@ -185,10 +186,10 @@ def create_app(
             return sessions.evaluate(session_id, request)
 
         app.post("/v1/sessions/{session_id}/evaluate")(
-            typed(evaluate, EvaluateResponse[contract.result], request=EvaluateRequest[contract.inputs]),  # type: ignore[name-defined]
+            typed(evaluate, EvaluateResponse[contract.result], request=EvaluateRequest[contract.inputs]),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
         )
     else:
-        raise ValueError(f"The server kit does not serve {contract.trial_mode} models yet.")
+        raise ValueError(f"The module SDK does not serve {contract.trial_mode} models yet.")
 
     @app.delete("/v1/sessions/{session_id}", status_code=204)
     def delete_session(session_id: str) -> Response:
@@ -207,7 +208,7 @@ def add_trial_routes(app: FastAPI, sessions: SessionRegistry, contract: Contract
         return sessions.trial(session_id, request)
 
     app.post("/v1/sessions/{session_id}/trial")(
-        typed(run_trial, TrialResponse[contract.result], request=TrialRequest[contract.inputs]),  # type: ignore[name-defined]
+        typed(run_trial, TrialResponse[contract.result], request=TrialRequest[contract.inputs]),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
     )
 
     @app.post("/v1/sessions/{session_id}/commit")

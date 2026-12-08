@@ -148,8 +148,20 @@ test *args:
 hash-src:
     uv run python tools/hash_tango.py --stage
 
-# The universal connector, packages/tango-universal-connector/ (experimental): a workspace package with its
-# own dependencies, which `uv run` there installs. fmt and lint above cover it.
+# TANGO's module SDK, packages/tango-module-sdk/ (experimental): what a module's server installs, without
+# tango-core. A workspace package with its own dependencies, which `uv run` there installs. fmt and lint above cover it.
+
+# Type-check the module SDK: mypy strict on its sources and tests, ty on its sources
+typecheck-sdk:
+    cd packages/tango-module-sdk && uv run mypy
+    uv run --package tango-module-sdk ty check packages/tango-module-sdk/src/
+
+# Run the module SDK's tests
+test-sdk:
+    cd packages/tango-module-sdk && uv run python -X warn_default_encoding -m pytest
+
+# The universal connector, packages/tango-universal-connector/ (experimental): TANGO's side, built on the
+# module SDK. A workspace package with its own dependencies, which `uv run` there installs. fmt and lint above cover it.
 
 # Type-check the universal connector: mypy strict on its sources, tests and demo, ty on its sources
 typecheck-connector:
@@ -180,8 +192,8 @@ demo-revorc repeats="5":
     cd servers/revorc && uv sync --locked
     cd packages/tango-universal-connector && uv run python demo/run_revorc_demo.py --repeats {{repeats}}
 
-# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the universal connector's
-check: fmt lint typecheck typecheck-ty test typecheck-connector test-connector
+# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the module SDK's and the universal connector's
+check: fmt lint typecheck typecheck-ty test typecheck-sdk test-sdk typecheck-connector test-connector
 
 # The gitleaks hook only checks each commit's staged changes; run this to scan the whole history, e.g. before pushing rewritten history.
 # prek builds the gitleaks version pinned in .pre-commit-config.yaml, so nothing else needs installing.

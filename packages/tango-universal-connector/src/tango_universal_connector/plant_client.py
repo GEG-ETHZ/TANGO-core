@@ -19,8 +19,7 @@ from __future__ import annotations
 
 import httpx
 
-from tango_universal_connector.client import CONNECT_TIMEOUT_SECONDS, TRIAL_TIMEOUT_SECONDS, SessionClient
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.surface_plant import (
     SURFACE_PLANT,
     InputRange,
     OperatingPoints,
@@ -32,6 +31,7 @@ from tango_universal_connector.contract.surface_plant import (
     PlantSettings,
     PlantSetup,
 )
+from tango_universal_connector.client import CONNECT_TIMEOUT_SECONDS, TRIAL_TIMEOUT_SECONDS, SessionClient
 from tango_universal_connector.errors import ExternalProtocolError
 
 

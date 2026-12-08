@@ -332,7 +332,7 @@ exclude = [
 
 [tool.ruff.lint.isort]
 # The packages of this repository: tango_core in src/, those in packages/, and the servers in servers/.
-known-first-party = ["tango_core", "tango_universal_connector", "tango_revorc_server"]
+known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector", "tango_revorc_server"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.format]

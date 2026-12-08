@@ -19,7 +19,7 @@ from run_revorc_demo import (
     timing_rows,
 )
 
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.surface_plant import (
     PlantMode,
     PlantResults,
     PlantSettings,

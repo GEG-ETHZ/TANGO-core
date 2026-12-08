@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The server kit's sessions: one in-process model each, and the rules a client must follow.
+"""The SDK server's sessions: one in-process model each, and the rules a client must follow.
 
 A session holds one model of the server's contract. For a repeatable model (RAFT) the registry
 enforces the lifecycle a wrapper follows in TANGO's own process, so a client that breaks it gets
@@ -22,7 +22,7 @@ from typing import Any, Protocol, TypeVar, runtime_checkable
 
 from pydantic import BaseModel
 
-from tango_universal_connector.contract.envelope import (
+from tango_module_sdk.contract.envelope import (
     TIME_REL_TOL,
     ContractSpec,
     EvaluateRequest,
@@ -39,7 +39,7 @@ SettingsT_co = TypeVar("SettingsT_co", covariant=True)
 InputsT_contra = TypeVar("InputsT_contra", contravariant=True)
 ResultT_co = TypeVar("ResultT_co", covariant=True)
 
-RUN_DIR_PREFIX = "tango_universal_connector_session_"
+RUN_DIR_PREFIX = "tango_module_session_"
 """Prefix of each session's temporary run directory."""
 
 

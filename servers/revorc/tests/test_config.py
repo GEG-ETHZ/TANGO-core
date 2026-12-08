@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from points import CONFIG, CONFIG_DIR
 
+from tango_module_sdk.contract.envelope import ModelConfigurationError
 from tango_revorc_server.config import RevOrcConfig, read_config
-from tango_universal_connector.contract.envelope import ModelConfigurationError
 
 VALID = "backend: joblib\ndesign_expander_stage_count: 2\n"
 

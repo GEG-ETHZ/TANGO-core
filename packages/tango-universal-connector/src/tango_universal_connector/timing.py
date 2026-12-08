@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """How long each call to the server takes, from TANGO's side, and how much of it the server spends.
 
-The server answers every request with the standard ``Server-Timing`` header, ``app;dur=<ms>``:
-the time from receiving the request to having its answer ready. The client times each call
-from sending the request to having the whole answer. The difference is the time between the
-two processes: the network, HTTP, and the JSON on both sides outside the server's timer.
+The server reports its own time in the ``Server-Timing`` header (``tango_module_sdk.timing``).
+The client times each call from sending the request to having the whole answer. The difference
+is the time between the two processes: the network, HTTP, and the JSON on both sides outside
+the server's timer.
 
 ``TimingLog`` keeps one backend's totals by route. When the backend is released, it logs them
 and, if ``TANGO_UNIVERSAL_CONNECTOR_TIMINGS`` names a file, appends them to it as one JSON line, so a
@@ -22,13 +22,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import MappingProxyType
 
-SERVER_TIMING_HEADER = "Server-Timing"
-"""The standard header that carries the server's own time."""
-SERVER_METRIC = "app"
-"""The metric in that header for the time the server spent on the request."""
 TIMINGS_FILE_ENV = "TANGO_UNIVERSAL_CONNECTOR_TIMINGS"
 """Environment variable naming a file each released backend appends its timings to."""
-MILLISECONDS_PER_SECOND = 1000.0
 
 logger = logging.getLogger(__name__)
 
@@ -59,27 +54,6 @@ class CallTimings:
             server_seconds=self.server_seconds + (server_seconds or 0.0),
             calls_without_server_time=self.calls_without_server_time + (server_seconds is None),
         )
-
-
-def server_timing_value(seconds: float) -> str:
-    """Return the ``Server-Timing`` value the server sends for ``seconds`` spent on a request."""
-    return f"{SERVER_METRIC};dur={seconds * MILLISECONDS_PER_SECOND:.3f}"
-
-
-def server_seconds(header: str | None) -> float | None:
-    """Return the server's time (s) in a ``Server-Timing`` header; ``None`` without a valid ``app`` metric."""
-    for metric in (header or "").split(","):
-        name, *parameters = (part.strip() for part in metric.split(";"))
-        if name != SERVER_METRIC:
-            continue
-        for parameter in parameters:
-            key, _, value = parameter.partition("=")
-            if key == "dur":
-                try:
-                    return float(value) / MILLISECONDS_PER_SECOND
-                except ValueError:
-                    return None
-    return None
 
 
 class TimingLog:

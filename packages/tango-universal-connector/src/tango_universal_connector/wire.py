@@ -6,13 +6,13 @@ The loop's own messages (``LoopGeometry``, ``LoopSettings``, ``LoopTrialInputs``
 ``LoopTrialResult``) are TANGO-core's, used unchanged, so the API and the in-process path
 validate the same values with the same rules. This module imports tango-core, so it belongs
 to TANGO's side and to servers that run TANGO's own backends (RAFT's); the envelope itself is
-``contract.envelope``.
+``tango_module_sdk.contract.envelope``.
 """
 
 from __future__ import annotations
 
 from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
-from tango_universal_connector.contract.envelope import (
+from tango_module_sdk.contract.envelope import (
     TIME_REL_TOL,
     CommitRequest,
     ContractSpec,

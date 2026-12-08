@@ -96,20 +96,28 @@ jobs:
       - run: uv run python -X warn_default_encoding -m pytest tests/regtest/test_raft_integration.py -v
 
   connector:
-    # The universal connector, packages/tango-universal-connector/ (experimental):
-    # a workspace package with its own dependencies, so it is installed here with
-    # --all-packages. Its tests run TANGO-core's backend-contract and lifecycle
-    # tests over HTTP, against a stand-in for RAFT. The lint job's ruff covers it.
-    name: universal connector
+    # The module SDK, packages/tango-module-sdk/, and the universal connector,
+    # packages/tango-universal-connector/ (both experimental): workspace packages
+    # with their own dependencies, so they are installed here with --all-packages.
+    # The connector's tests run TANGO-core's backend-contract and lifecycle tests
+    # over HTTP, against a stand-in for RAFT. The lint job's ruff covers both.
+    name: module SDK and universal connector
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked --all-packages
+      - run: uv run ty check packages/tango-module-sdk/src/
+      - name: mypy, module SDK (sources and tests)
+        working-directory: packages/tango-module-sdk
+        run: uv run mypy
+      - name: tests, module SDK
+        working-directory: packages/tango-module-sdk
+        run: uv run python -X warn_default_encoding -m pytest -v
       - run: uv run ty check packages/tango-universal-connector/src/
-      - name: mypy (sources, tests and demo)
+      - name: mypy, universal connector (sources, tests and demo)
         working-directory: packages/tango-universal-connector
         run: uv run mypy
-      - name: tests
+      - name: tests, universal connector
         working-directory: packages/tango-universal-connector
         run: uv run python -X warn_default_encoding -m pytest -v

@@ -11,16 +11,16 @@ import revorchp_sm
 from points import CONFIG, CONFIG_DIR, HEAT_POINT, OFF_POINT, POWER_POINT
 from revorchp_sm.api import predict_batch
 
-from tango_revorc_server.mapping import celsius_to_kelvin, revorc_row
-from tango_revorc_server.plant import RevOrcPlant
-from tango_universal_connector.contract.envelope import ModelConfigurationError, ModelPhysicsError
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelPhysicsError
+from tango_module_sdk.contract.surface_plant import (
     InputRange,
     OperatingPoints,
     PlantMode,
     PlantSettings,
     PlantSetup,
 )
+from tango_revorc_server.mapping import celsius_to_kelvin, revorc_row
+from tango_revorc_server.plant import RevOrcPlant
 
 BATCH = OperatingPoints(points=[POWER_POINT, HEAT_POINT, OFF_POINT])
 

@@ -22,7 +22,7 @@ from typing import Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from tango_universal_connector.contract.envelope import (
+from tango_module_sdk.contract.envelope import (
     MESSAGE_CONFIG,
     ContractSpec,
     EvaluateRequest,

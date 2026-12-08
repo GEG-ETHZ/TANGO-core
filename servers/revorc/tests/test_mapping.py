@@ -9,6 +9,8 @@ from typing import Any
 import pytest
 from points import HEAT_POINT, OFF_POINT, POWER_POINT
 
+from tango_module_sdk.contract.envelope import ModelConfigurationError
+from tango_module_sdk.contract.surface_plant import InputRange, OperatingPoint, PlantMode
 from tango_revorc_server.mapping import (
     celsius_to_kelvin,
     kelvin_to_celsius,
@@ -18,8 +20,6 @@ from tango_revorc_server.mapping import (
     validity_ranges,
     violation_text,
 )
-from tango_universal_connector.contract.envelope import ModelConfigurationError
-from tango_universal_connector.contract.surface_plant import InputRange, OperatingPoint, PlantMode
 
 HP_BOUNDS = {
     "T_brine_in_C": {"min": 55, "max": 75, "unit": "°C"},

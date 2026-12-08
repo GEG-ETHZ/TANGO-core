@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""RevORC behind the surface-plant contract: the stateless model the connector's server kit serves.
+"""RevORC behind the surface-plant contract: the stateless model the SDK's server serves.
 
 One ``RevOrcPlant`` serves one session. ``describe`` reads the module config TANGO names and
 reports RevORC's modes, the inputs each needs and its declared ranges in SI units;
@@ -16,16 +16,16 @@ from pathlib import Path
 import revorchp_sm
 from revorchp_sm.api import predict_batch, validity_bounds
 
-from tango_revorc_server.config import RevOrcConfig, read_config
-from tango_revorc_server.mapping import REQUIRED_INPUTS, point_result, revorc_row, validity_ranges
-from tango_universal_connector.contract.envelope import ModelConfigurationError, ModelPhysicsError
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelPhysicsError
+from tango_module_sdk.contract.surface_plant import (
     OperatingPoints,
     PlantMode,
     PlantResults,
     PlantSettings,
     PlantSetup,
 )
+from tango_revorc_server.config import RevOrcConfig, read_config
+from tango_revorc_server.mapping import REQUIRED_INPUTS, point_result, revorc_row, validity_ranges
 
 MODEL_NAME = "RevORCHP-SM"
 """The model, as the session reports it."""
@@ -71,7 +71,9 @@ class RevOrcPlant:
             ModelPhysicsError: RevORC refuses a point, for example one whose brine cannot run the ORC.
         """
         if self._config is None:
-            raise RuntimeError("RevOrcPlant.evaluate called before describe; the server kit describes first.")
+            raise RuntimeError(
+                "RevOrcPlant.evaluate called before describe; the SDK's server describes first.",
+            )
         stage_count = self._config.design_expander_stage_count
         rows = [revorc_row(point, position, stage_count) for position, point in enumerate(points.points)]
         try:

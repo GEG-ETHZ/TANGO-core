@@ -5,8 +5,11 @@ description = "RevORC (RevORCHP-SM) as a surface-plant module of TANGO's univers
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
-    # The connector's model side (contract and server kit), without its "tango" extra: no tango-core here.
-    "tango-universal-connector",
+    # TANGO's module SDK (contracts and server), which needs no tango-core.
+    "tango-module-sdk",
+    # serve.py builds the app and runs it.
+    "fastapi>=0.115,<1.0",
+    "uvicorn>=0.30,<1.0",
     "revorchp-sm",
     # RevORCHP-SM's tested environment, from its requirements.txt at the pinned commit, kept exactly.
     "numpy==2.4.4",
@@ -26,10 +29,11 @@ dev = [
     "pytest>=8.0,<10.0",
     "mypy>=2.1,<3",
     "types-pyyaml>=6.0.12.20250915,<7",
+    "httpx2>=2.0,<3",  # the HTTP client of FastAPI's TestClient (tests/test_serve.py)
 ]
 
 [tool.uv.sources]
-tango-universal-connector = { path = "../../packages/tango-universal-connector", editable = true }
+tango-module-sdk = { path = "../../packages/tango-module-sdk", editable = true }
 # NTUA has not tagged v1.0.2 yet; pin the reviewed commit until it does.
 revorchp-sm = { git = "https://github.com/trx09009/RevORCHP-SM-1.0.2", rev = "9f85ca681ffbf10e143378754def6ea8ce9e8474" }
 

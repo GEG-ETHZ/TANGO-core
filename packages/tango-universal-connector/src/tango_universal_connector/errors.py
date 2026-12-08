@@ -15,7 +15,7 @@ import httpx
 from pydantic import ValidationError
 
 from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
-from tango_universal_connector.contract.envelope import ErrorKind, ErrorResponse
+from tango_module_sdk.contract.envelope import ErrorKind, ErrorResponse
 
 MAX_ECHOED_BODY_CHARS = 500
 """How much of an answer that is not the API's error body an error message repeats."""
@@ -42,7 +42,7 @@ ERROR_TYPES: dict[ErrorKind, type[Exception]] = {
 def tango_error_kind(error: Exception) -> ErrorKind | None:
     """Return the kind under which a server reports a TANGO error its model raised; ``None`` for any other.
 
-    The server kit's ``classify_error`` for servers that run TANGO's own backends, such as RAFT's.
+    The SDK server's ``classify_error`` for servers that run TANGO's own backends, such as RAFT's.
     """
     if isinstance(error, ConfigError):
         return ErrorKind.CONFIGURATION

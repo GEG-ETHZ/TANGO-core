@@ -7,8 +7,9 @@ the exact versions RevORC was tested with (pandas 3.0.2, scikit-learn 1.8.0), wh
 its own (pandas below 3), so neither has to change for the other. This is the separate-process
 fallback of TANGO-core's RevORC design (PR #158, D2), built on the connector.
 
-The server installs only the connector's model side (the contract and the server kit), never
-tango-core. TANGO reaches it with `HttpSurfacePlantBackend` (`evaluate`, `bounds`).
+The server installs only TANGO's module SDK (`packages/tango-module-sdk`: the contracts and the
+server), never tango-core. TANGO reaches it with `HttpSurfacePlantBackend` (`evaluate`, `bounds`),
+from TANGO's side of the connector.
 
 ## Running it
 

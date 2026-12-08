@@ -16,8 +16,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from tango_universal_connector.contract.envelope import ModelConfigurationError
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.envelope import ModelConfigurationError
+from tango_module_sdk.contract.surface_plant import (
     InputRange,
     OperatingPoint,
     PlantMode,

@@ -3,7 +3,7 @@
 """The envelope every contract shares: sessions, trials, evaluations, a session's status, and errors.
 
 A contract is a set of messages for one kind of model (``ContractSpec``); the envelope carries
-them, generic in the contract's message types, so one server kit and one client serve every
+them, generic in the contract's message types, so one server and one client serve every
 contract. Every message is frozen, refuses unknown fields and non-finite numbers, and gives
 its field docstrings to the generated OpenAPI document, as TANGO's own messages do.
 """

@@ -16,9 +16,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from stand_in_loop import StandInBackend
 
+from tango_module_sdk.server import create_app
 from tango_universal_connector.client import HttpBackend
 from tango_universal_connector.errors import tango_error_kind
-from tango_universal_connector.server import create_app
 from tango_universal_connector.wire import SUBSURFACE_LOOP
 
 STAND_IN_NAME = "stand-in loop"

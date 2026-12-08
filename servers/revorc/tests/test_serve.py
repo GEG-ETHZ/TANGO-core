@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The RevORC server's routes, through the connector's server kit, and its command line."""
+"""The RevORC server's routes, through the SDK's server, and its command line."""
 
 from __future__ import annotations
 
@@ -12,9 +12,9 @@ import pytest
 from fastapi.testclient import TestClient
 from points import CONFIG, CONFIG_DIR, HEAT_POINT, OFF_POINT, POWER_POINT
 
+from tango_module_sdk.contract.surface_plant import OperatingPoints, PlantResults, PlantSetup
 from tango_revorc_server.plant import RevOrcPlant
 from tango_revorc_server.serve import main, revorc_app
-from tango_universal_connector.contract.surface_plant import OperatingPoints, PlantResults, PlantSetup
 
 BATCH = OperatingPoints(points=[POWER_POINT, HEAT_POINT, OFF_POINT])
 

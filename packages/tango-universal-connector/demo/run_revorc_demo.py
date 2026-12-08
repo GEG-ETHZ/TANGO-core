@@ -35,7 +35,7 @@ from compare_results import differences
 from processes import run_timed, serving
 
 import tango_core
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.surface_plant import (
     OperatingPoint,
     OperatingPoints,
     PlantMode,

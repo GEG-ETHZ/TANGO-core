@@ -20,14 +20,14 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from tango_revorc_server.plant import RevOrcPlant
-from tango_revorc_server.serve import DEFAULT_CONFIG_DIR
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.surface_plant import (
     OperatingPoints,
     PlantResults,
     PlantSettings,
     PlantSetup,
 )
+from tango_revorc_server.plant import RevOrcPlant
+from tango_revorc_server.serve import DEFAULT_CONFIG_DIR
 
 DEFAULT_CONFIG = "revorc_module.yaml"
 """The module config the demo opens its session with."""

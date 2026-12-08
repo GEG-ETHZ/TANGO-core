@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The surface-plant contract over real HTTP, with a stand-in plant module behind the server kit.
+"""The surface-plant contract over real HTTP, with a stand-in plant module behind the SDK's server.
 
 The stand-in is a simple, deterministic plant: it shows that a stateless module of a second
 module type is served by the same kit and reached by the same client plumbing as RAFT, and
@@ -15,8 +15,8 @@ import pytest
 from live_server import serving
 
 from tango_core.core.errors import ConfigError
-from tango_universal_connector.contract.envelope import ModelConfigurationError
-from tango_universal_connector.contract.surface_plant import (
+from tango_module_sdk.contract.envelope import ModelConfigurationError
+from tango_module_sdk.contract.surface_plant import (
     SURFACE_PLANT,
     InputRange,
     OperatingPoint,
@@ -27,9 +27,9 @@ from tango_universal_connector.contract.surface_plant import (
     PlantSetup,
     PointResult,
 )
+from tango_module_sdk.server import create_app
 from tango_universal_connector.errors import ExternalProtocolError
 from tango_universal_connector.plant_client import HttpSurfacePlantBackend, connect_surface_plant
-from tango_universal_connector.server import create_app
 
 STAND_IN_CONFIG = "stand_in_plant.yaml"
 """The only config file the stand-in module knows."""

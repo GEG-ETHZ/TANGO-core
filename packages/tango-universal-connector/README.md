@@ -5,18 +5,20 @@ process boundary proposed in PR #165 (OpenSpec change `add-external-model-wrappe
 a model in another process, reached through the same `ModelBackend` as a model in TANGO's own
 process. It is a proposal to look at, not a decision.
 
-It lives in `packages/tango-universal-connector/` as a member of TANGO-core's uv workspace,
-with its own dependencies (FastAPI, uvicorn, httpx), which a plain `uv sync` of TANGO-core does
-not install. It has two sides, so a model can run in its own environment:
+It has two sides, in two packages of TANGO-core's uv workspace, so a model can run in its own
+environment:
 
-- **The model's side** needs no TANGO-core: the contracts (`contract/`, pydantic only) and the
-  server kit (`sessions.py`, `server.py`), which serves any in-process model of one contract.
-  A model server installs the package without its `tango` extra.
-- **TANGO's side** uses TANGO-core only through `tango_core.external`: `ExternalModelWrapper`,
-  `ModelBackend` and the loop messages, onto which the same branch moves `RaftWrapper` with
-  unchanged results, and the prototype-only `raft.server_url` setting described below.
+- **The model's side** is TANGO's module SDK, `packages/tango-module-sdk/`: the contracts
+  (pydantic only) and the server, which serves any in-process model of one contract. It needs no
+  TANGO-core; a module's server installs only the SDK. See its README.
+- **TANGO's side** is this package, `packages/tango-universal-connector/`, with its own
+  dependencies (httpx, and FastAPI and uvicorn for the RAFT server), which a plain `uv sync` of
+  TANGO-core does not install. It uses TANGO-core only through `tango_core.external`:
+  `ExternalModelWrapper`, `ModelBackend` and the loop messages, onto which the same branch moves
+  `RaftWrapper` with unchanged results, and the prototype-only `raft.server_url` setting
+  described below.
 
-Each module type has its own contract, and the same kit serves every module of that type:
+Each module type has its own contract, and the same server serves every module of that type:
 `subsurface-loop` for a reservoir loop such as RAFT (trials and commits from a committed state),
 and `surface-plant` for a plant at the surface such as RevORC (batches of operating points,
 nothing kept between calls). `docs/architecture/index.md` keeps HTTP code out of this
@@ -38,7 +40,7 @@ repository, so where the connector goes on `main` is still open.
    OpenAPI document (`/openapi.json`, `/docs`) is generated from them, field docstrings
    included, and both sides validate with the same rules.
 
-5. **A second module type uses the same kit.** RevORC, served from its own environment
+5. **A second module type uses the same SDK.** RevORC, served from its own environment
    (`servers/revorc/`, with the versions it was tested with), gives exactly the same results
    over HTTP as in its own process (table below).
 
@@ -155,16 +157,13 @@ On the same branch, in `src/tango_core/`:
 
 | File | What it holds |
 |---|---|
-| `src/tango_universal_connector/contract/envelope.py` | The envelope every contract shares: session, trial, evaluation, error body, trial modes; no TANGO-core |
-| `src/tango_universal_connector/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; no TANGO-core |
+| `../tango-module-sdk/` | The model's side: the envelope, the `surface-plant` contract, the sessions and the server; no TANGO-core |
 | `src/tango_universal_connector/wire.py` | The `subsurface-loop` contract: TANGO's loop messages in the envelope |
 | `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)`; the plumbing every client shares |
 | `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url)` |
-| `src/tango_universal_connector/sessions.py` | The server's sessions and the lifecycle rules it enforces, for repeatable and stateless models; no HTTP |
-| `src/tango_universal_connector/server.py` | `create_app(model_factory, model_name, contract)`: serves any in-process model of one contract |
 | `src/tango_universal_connector/serve_raft.py` | `tango-universal-connector-serve-raft`: serves RAFT |
 | `src/tango_universal_connector/errors.py` | Errors across the boundary, in both directions |
-| `src/tango_universal_connector/timing.py` | The `Server-Timing` header, and each backend's call timings by route |
+| `src/tango_universal_connector/timing.py` | Each backend's call timings by route, with the server's part from the `Server-Timing` header |
 | `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
 | `demo/compare_results.py` | Compares two result sets value by value, wall time skipped |
 | `demo/time_breakdown.py` | Splits each run's time into TANGO, between the processes, and RAFT |
@@ -174,8 +173,7 @@ On the same branch, in `src/tango_core/`:
 | `tests/test_http_conformance.py` | TANGO's conformance tests, run over HTTP |
 | `tests/test_http_lifecycle.py` | TANGO's lifecycle tests with the stand-in, run over HTTP |
 | `tests/test_http_protocol.py` | What only a process boundary needs: sessions, trial ids, errors, lost answers |
-| `tests/test_timing.py` | The `Server-Timing` header and the backend's call timings |
-| `tests/test_model_side.py` | The model's side imports without TANGO-core; TANGO's side needs it |
+| `tests/test_timing.py` | The `Server-Timing` header on every answer, and the backend's call timings |
 | `tests/test_surface_plant.py` | The surface-plant contract over real HTTP, with a stand-in plant |
 | `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The RAFT demo: its processes, its time breakdown, its comparison |
 | `tests/test_run_revorc_demo.py` | The RevORC demo: its year, its comparison, its timings |
@@ -216,7 +214,9 @@ Every answer carries a `Server-Timing` header with the server's time for the req
 From the repository root:
 
 ```sh
-uv sync --all-packages --group raft   # TANGO-core, this package and RAFT (from GEG-ETHZ/RAFT on GitHub)
+uv sync --all-packages --group raft   # TANGO-core, the module SDK, this package and RAFT (from GEG-ETHZ/RAFT on GitHub)
+just typecheck-sdk                    # the module SDK: mypy strict on sources and tests; ty on sources
+just test-sdk                         # the module SDK's own tests
 just typecheck-connector              # mypy strict on sources, tests and demo; ty on sources
 just test-connector                   # the tests; RAFT runs as FakeRaftModel
 just demo-connector                   # real RAFT, about 9 minutes: the two runs go one after the other
@@ -225,8 +225,8 @@ just typecheck-revorc                 # mypy strict on the RevORC server, in Rev
 just demo-revorc                      # RevORC in its process and over HTTP, about a minute
 ```
 
-`just check` runs TANGO-core's checks and then the first two; CI has a job for this package, and
-ruff covers it with the rest of the repository.
+`just check` runs TANGO-core's checks and then the first four; CI has a job for the SDK and this
+package, and ruff covers both with the rest of the repository.
 The RevORC recipes are in neither `just check` nor CI: they build RevORC's environment, with
 RevORCHP-SM from its GitHub repository.
 

@@ -1,0 +1,71 @@
+# TANGO module SDK: serve a model to TANGO
+
+An experimental package of TANGO-core, on the branch `exp/universal-connector-prototype`. A
+module's author uses it to serve a model to TANGO over the REST API of the model's kind: the
+SDK holds each kind's contract and the server, and TANGO reaches the server with its side of
+the connector, `packages/tango-universal-connector`. It needs only pydantic and FastAPI, never
+tango-core, so a module's server runs in the module's own environment with the module's own
+versions.
+
+## What a module's author writes
+
+A class with the methods of its kind's trial mode, and one call that builds the server. A
+stateless model, such as a plant at the surface, answers `describe` and `evaluate`:
+
+```python
+import uvicorn
+
+from tango_module_sdk.contract.surface_plant import (
+    SURFACE_PLANT,
+    OperatingPoints,
+    PlantResults,
+    PlantSettings,
+    PlantSetup,
+)
+from tango_module_sdk.server import create_app
+
+
+class MyPlant:
+    def describe(self, setup: PlantSetup) -> PlantSettings:
+        """Read the module's own config file, setup.config, and report its modes and ranges in SI."""
+        ...
+
+    def evaluate(self, points: OperatingPoints) -> PlantResults:
+        """Evaluate each operating point and return one result per point, in SI."""
+        ...
+
+
+uvicorn.run(create_app(MyPlant, model_name="My plant", contract=SURFACE_PLANT), port=8766)
+```
+
+`create_app` builds one model per session with the factory it is given (here the class). A
+repeatable model, such as a reservoir loop, answers `describe`, `start`, `trial` and `commit`
+instead (`sessions.RepeatableModel`). `servers/revorc` is a complete example.
+
+## Layout
+
+| File | What it holds |
+|---|---|
+| `src/tango_module_sdk/contract/envelope.py` | The envelope every contract shares: sessions, trials, evaluations, errors, trial modes, `ContractSpec` |
+| `src/tango_module_sdk/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; `SURFACE_PLANT` |
+| `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
+| `src/tango_module_sdk/server.py` | `create_app(model_factory, model_name, contract)`: the FastAPI app for any model of one contract |
+| `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
+| `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither |
+| `tests/test_timing.py` | The `Server-Timing` header |
+
+The `subsurface-loop` contract's messages are still TANGO-core's (`tango_core.external.loop_messages`),
+so a subsurface module's server, such as RAFT's, still needs tango-core.
+
+## Running the checks
+
+From the repository root:
+
+```sh
+uv sync --all-packages
+just typecheck-sdk   # mypy strict on sources and tests; ty on sources
+just test-sdk        # the SDK's own tests
+```
+
+The connector's tests (`just test-connector`) run the SDK's server behind TANGO's client, and
+the RevORC server's tests (`just test-revorc`) run it in an environment without tango-core.

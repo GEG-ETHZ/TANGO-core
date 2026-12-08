@@ -22,8 +22,8 @@ from live_server import serving
 from served import ServedStandIn, serve_stand_in
 
 from tango_core.external.raft_wrapper import RaftBackend
+from tango_module_sdk.server import create_app
 from tango_universal_connector.errors import tango_error_kind
-from tango_universal_connector.server import create_app
 from tango_universal_connector.wire import SUBSURFACE_LOOP
 
 

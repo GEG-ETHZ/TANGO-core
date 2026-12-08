@@ -37,9 +37,10 @@ from pydantic import BaseModel, ValidationError
 
 from tango_core.core.errors import ConfigError
 from tango_core.external.loop_messages import LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult
-from tango_universal_connector.contract.envelope import ContractSpec, SessionCreated
+from tango_module_sdk.contract.envelope import ContractSpec, SessionCreated
+from tango_module_sdk.timing import SERVER_TIMING_HEADER, server_seconds
 from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError, error_from_answer
-from tango_universal_connector.timing import SERVER_TIMING_HEADER, CallTimings, TimingLog, server_seconds
+from tango_universal_connector.timing import CallTimings, TimingLog
 from tango_universal_connector.wire import (
     SUBSURFACE_LOOP,
     TIME_REL_TOL,

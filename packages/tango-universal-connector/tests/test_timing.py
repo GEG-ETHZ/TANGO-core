@@ -14,7 +14,7 @@ from external_model_examples import ONE_YEAR, example_geometry, example_trial_in
 from served import ServedStandIn
 
 from tango_universal_connector.client import HttpBackend
-from tango_universal_connector.timing import TIMINGS_FILE_ENV, CallTimings, server_seconds
+from tango_universal_connector.timing import TIMINGS_FILE_ENV, CallTimings
 
 TRIAL_ROUTE = "POST /v1/sessions/{session_id}/trial"
 COMMIT_ROUTE = "POST /v1/sessions/{session_id}/commit"
@@ -41,22 +41,6 @@ def test_an_error_answer_says_how_long_the_server_took(served_stand_in: ServedSt
 
     assert answer.status_code == 404
     assert "app;dur=" in answer.headers["Server-Timing"]
-
-
-@pytest.mark.parametrize(
-    ("header", "seconds"),
-    [
-        ("app;dur=12.5", 0.0125),
-        ("db;dur=3, app;dur=7", 0.007),
-        ('app;desc="server";dur=2', 0.002),
-        (None, None),
-        ("db;dur=3", None),
-        ("app;dur=soon", None),
-    ],
-)
-def test_the_server_part_is_read_from_the_header(header: str | None, seconds: float | None) -> None:
-    """Only a well-formed ``app`` metric counts; anything else is unknown, never zero."""
-    assert server_seconds(header) == (None if seconds is None else pytest.approx(seconds))
 
 
 def test_the_backend_times_every_call_and_the_server_part_of_it(

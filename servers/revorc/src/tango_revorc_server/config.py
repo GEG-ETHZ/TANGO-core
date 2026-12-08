@@ -15,7 +15,7 @@ from typing import Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from tango_universal_connector.contract.envelope import ModelConfigurationError
+from tango_module_sdk.contract.envelope import ModelConfigurationError
 
 CONFIG_SUFFIXES = (".yaml", ".yml")
 """The file name endings a module config may have."""
