@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 from live_server import serving
-from run_raft_demo import run_timed, serving_raft, started
+from processes import run_timed, started
+from run_raft_demo import serving_raft
 from served import ServedStandIn
 
 SLEEPER = [sys.executable, "-c", "import time; time.sleep(60)"]

@@ -55,7 +55,7 @@ addopts = "-q"
 # opened without an encoding fails in the connector, its tests and its demo; the libraries' own are ignored.
 filterwarnings = [
     "ignore::EncodingWarning",
-    "error::EncodingWarning:(tango|test_|conftest|served|live_server|run_raft_demo|compare_results|time_breakdown)",
+    "error::EncodingWarning:(tango|test_|conftest|served|live_server|run_raft_demo|processes|compare_results|time_breakdown)",
 ]
 # TANGO-core's own external-model tests and stand-in loop, from this repository's tests/ (the
 # installed package does not contain them): the tests here run them unchanged against the HTTP path.

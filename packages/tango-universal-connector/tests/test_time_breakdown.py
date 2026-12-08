@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from run_raft_demo import run_timed
+from processes import run_timed
 from time_breakdown import breakdown_in_process, breakdown_over_http, markdown
 
 TRIAL = "POST /v1/sessions/{session_id}/trial"
