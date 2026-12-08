@@ -14,13 +14,12 @@ from http import HTTPStatus
 
 import pytest
 from live_server import serving
+from served import serve_stand_in
 
 from tango_core.core.errors import ConfigError
 from tango_module_sdk.contract.envelope import ModelConfigurationError
 from tango_module_sdk.contract.routes import TRIAL
-from tango_module_sdk.contract.subsurface_loop import SUBSURFACE_LOOP
 from tango_module_sdk.contract.surface_plant import (
-    SURFACE_PLANT,
     InputRange,
     OperatingPoint,
     OperatingPoints,
@@ -30,7 +29,7 @@ from tango_module_sdk.contract.surface_plant import (
     PlantSetup,
     PointResult,
 )
-from tango_module_sdk.server import create_app
+from tango_module_sdk.server import create_surface_plant_app
 from tango_universal_connector.errors import ExternalProtocolError
 from tango_universal_connector.plant_client import HttpSurfacePlantBackend, connect_surface_plant
 
@@ -128,7 +127,7 @@ def power_point(temperature: float, mass_rate: float = 6.0) -> OperatingPoint:
 @pytest.fixture
 def plant() -> Generator[HttpSurfacePlantBackend, None, None]:
     """A backend to the stand-in plant module on a live local server, with its session open."""
-    app = create_app(StandInPlant, model_name="stand-in plant", contract=SURFACE_PLANT)
+    app = create_surface_plant_app(StandInPlant, model_name="stand-in plant")
     with serving(app) as url:
         backend = connect_surface_plant(url)
         backend.describe(PlantSetup(config=STAND_IN_CONFIG, fluid="H2O"))
@@ -144,7 +143,7 @@ def test_over_http_the_results_equal_the_modules_own() -> None:
         points=[power_point(370.0 + k * 0.37) for k in range(24)]
         + [OperatingPoint(mode=PlantMode.OFF, heat_demand=5e5)],
     )
-    app = create_app(StandInPlant, model_name="stand-in plant", contract=SURFACE_PLANT)
+    app = create_surface_plant_app(StandInPlant, model_name="stand-in plant")
     with serving(app) as url:
         backend = connect_surface_plant(url)
         backend.describe(PlantSetup(config=STAND_IN_CONFIG, fluid="H2O"))
@@ -178,7 +177,7 @@ def test_a_point_outside_the_modules_range_is_reported_not_refused(plant: HttpSu
 
 def test_a_config_file_the_module_cannot_read_is_a_config_error() -> None:
     """The module's configuration error reaches TANGO as its own ``ConfigError``."""
-    app = create_app(StandInPlant, model_name="stand-in plant", contract=SURFACE_PLANT)
+    app = create_surface_plant_app(StandInPlant, model_name="stand-in plant")
     with serving(app) as url:
         backend = connect_surface_plant(url)
 
@@ -216,7 +215,7 @@ def test_a_stateless_server_answers_no_trials(plant: HttpSurfacePlantBackend) ->
 
 def test_a_server_of_another_module_type_is_refused() -> None:
     """A surface-plant client refuses a server of the subsurface-loop contract before opening a session."""
-    loop_app = create_app(StandInPlant, model_name="not a plant", contract=SUBSURFACE_LOOP)
+    loop_app = serve_stand_in().app
     with serving(loop_app) as url:
         backend = connect_surface_plant(url)
 
@@ -231,7 +230,7 @@ def test_an_answer_with_the_wrong_number_of_results_breaks_the_protocol() -> Non
         def evaluate(self, points: OperatingPoints) -> PlantResults:
             return PlantResults(points=[self.point(p) for p in points.points[1:]])
 
-    app = create_app(OneShortPlant, model_name="one short", contract=SURFACE_PLANT)
+    app = create_surface_plant_app(OneShortPlant, model_name="one short")
     with serving(app) as url:
         backend = connect_surface_plant(url)
         backend.describe(PlantSetup(config=STAND_IN_CONFIG, fluid="H2O"))

@@ -22,8 +22,7 @@ from live_server import serving
 from served import ServedStandIn, serve_stand_in
 
 from tango_core.external.raft_wrapper import RaftBackend
-from tango_module_sdk.contract.subsurface_loop import SUBSURFACE_LOOP
-from tango_module_sdk.server import create_app
+from tango_module_sdk.server import create_subsurface_loop_app
 from tango_universal_connector.errors import tango_error_kind
 
 
@@ -55,10 +54,9 @@ def served_stand_in() -> ServedStandIn:
 def raft_server(fake_raft: type[FakeRaftModel], raft_template: Path) -> Iterator[str]:
     """Serve RAFT, as ``FakeRaftModel``, from ``raft_template`` on a real local port; yield the base URL."""
     del fake_raft
-    app = create_app(
+    app = create_subsurface_loop_app(
         lambda: RaftBackend(template=str(raft_template)),
         model_name="RAFT",
-        contract=SUBSURFACE_LOOP,
         classify_error=tango_error_kind,
     )
     with serving(app) as url:

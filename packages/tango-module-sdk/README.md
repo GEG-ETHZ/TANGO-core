@@ -18,13 +18,12 @@ stateless model, such as a plant at the surface, answers `describe` and `evaluat
 import uvicorn
 
 from tango_module_sdk.contract.surface_plant import (
-    SURFACE_PLANT,
     OperatingPoints,
     PlantResults,
     PlantSettings,
     PlantSetup,
 )
-from tango_module_sdk.server import create_app
+from tango_module_sdk.server import create_surface_plant_app
 
 
 class MyPlant:
@@ -37,12 +36,14 @@ class MyPlant:
         ...
 
 
-uvicorn.run(create_app(MyPlant, model_name="My plant", contract=SURFACE_PLANT), port=8766)
+uvicorn.run(create_surface_plant_app(MyPlant, model_name="My plant"), port=8766)
 ```
 
-`create_app` builds one model per session with the factory it is given (here the class). A
-repeatable model, such as a reservoir loop, answers `describe`, `start`, `trial` and `commit`
-instead (`sessions.RepeatableModel`). `servers/revorc` is a complete example.
+`create_surface_plant_app` builds one model per session with the factory it is given (here the
+class). A type checker checks that the class matches the contract (`server.SurfacePlantModel`).
+A repeatable model, such as a reservoir loop, answers `describe`, `start`, `trial` and `commit`
+instead (`server.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves it.
+`servers/revorc` is a complete example.
 
 ## Layout
 
@@ -53,7 +54,7 @@ instead (`sessions.RepeatableModel`). `servers/revorc` is a complete example.
 | `src/tango_module_sdk/contract/subsurface_loop.py` | The `subsurface-loop` contract: the loop's geometry, settings, trial inputs and results in SI units, repeatable; `SUBSURFACE_LOOP` |
 | `src/tango_module_sdk/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; `SURFACE_PLANT` |
 | `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
-| `src/tango_module_sdk/server.py` | `create_app(model_factory, model_name, contract)`: the FastAPI app for any model of one contract |
+| `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types |
 | `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
 | `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither |
 | `tests/test_routes.py` | The published method and path of every route |

@@ -2,17 +2,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """The SDK's server: an in-process model of one contract, served over the REST API.
 
-The request and answer bodies are the contract's messages inside the envelope of
-``contract.envelope``, so the OpenAPI document FastAPI generates (``/openapi.json``, ``/docs``)
-describes the contract's own message models, field docstrings included. A repeatable model
-answers trials and commits; a stateless one answers evaluations. Every error answers with an
-``ErrorResponse``. Nothing here imports tango-core: a server for TANGO's own backends passes
-``tango_universal_connector.errors.tango_error_kind`` as ``classify_error``.
+Each contract has its own app function, written with the contract's message types:
+``create_surface_plant_app`` for a plant at the surface, which answers evaluations, and
+``create_subsurface_loop_app`` for a loop model, which answers trials and commits. FastAPI reads
+those types to validate every request and to write the OpenAPI document (``/openapi.json``,
+``/docs``), so the document describes the contract's own messages, field docstrings included,
+and a type checker checks a module's class against its kind's interface. Every error answers
+with an ``ErrorResponse``. Nothing here imports tango-core: a server for TANGO's own backends
+passes ``tango_universal_connector.errors.tango_error_kind`` as ``classify_error``.
 """
 
 from __future__ import annotations
 
-import inspect
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -29,15 +30,9 @@ from tango_module_sdk.contract.envelope import (
     ErrorBody,
     ErrorKind,
     ErrorResponse,
-    EvaluateRequest,
-    EvaluateResponse,
     ModelError,
     ServiceInfo,
-    SessionCreated,
     SessionStatus,
-    TrialMode,
-    TrialRequest,
-    TrialResponse,
 )
 from tango_module_sdk.contract.routes import (
     COMMIT,
@@ -50,10 +45,40 @@ from tango_module_sdk.contract.routes import (
     TRIAL,
     Route,
 )
-from tango_module_sdk.sessions import ModelFactory, ProtocolViolationError, SessionRegistry
+from tango_module_sdk.contract.subsurface_loop import (
+    SUBSURFACE_LOOP,
+    LoopGeometry,
+    LoopSessionCreated,
+    LoopSettings,
+    LoopTrialInputs,
+    LoopTrialRequest,
+    LoopTrialResponse,
+    LoopTrialResult,
+)
+from tango_module_sdk.contract.surface_plant import (
+    SURFACE_PLANT,
+    OperatingPoints,
+    PlantEvaluateRequest,
+    PlantEvaluateResponse,
+    PlantResults,
+    PlantSessionCreated,
+    PlantSettings,
+    PlantSetup,
+)
+from tango_module_sdk.sessions import (
+    ProtocolViolationError,
+    RepeatableModel,
+    SessionRegistry,
+    StatelessModel,
+)
 from tango_module_sdk.timing import SERVER_TIMING_HEADER, server_timing_value
 
 logger = logging.getLogger(__name__)
+
+SurfacePlantModel = StatelessModel[PlantSetup, PlantSettings, OperatingPoints, PlantResults]
+"""What a surface-plant module implements: ``describe`` and ``evaluate``, with the contract's messages."""
+SubsurfaceLoopModel = RepeatableModel[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]
+"""What a subsurface-loop module implements: ``describe``, ``start``, ``trial`` and ``commit``."""
 
 ERROR_ANSWERS: dict[int | str, dict[str, Any]] = {
     HTTPStatus.BAD_REQUEST: {
@@ -136,39 +161,13 @@ def add_route(
     app.add_api_route(route.path, endpoint, methods=[route.method], status_code=status_code)
 
 
-def typed(function: Callable[..., Any], returns: object, **parameters: object) -> Callable[..., Any]:
-    """Give ``function`` the contract's message types, which FastAPI reads for validation and the schema.
-
-    The route functions are written once for every contract; their body and answer types are
-    the contract's, known only when the app is built.
-    """
-    signature = inspect.signature(function)
-    replaced = [
-        p.replace(annotation=parameters.get(p.name, p.annotation)) for p in signature.parameters.values()
-    ]
-    # inspect.signature, and so FastAPI, reads __signature__ from the function's attributes.
-    vars(function)["__signature__"] = signature.replace(parameters=replaced, return_annotation=returns)
-    return function
-
-
-def create_app(
-    model_factory: ModelFactory,
-    model_name: str,
+def module_app(
     contract: ContractSpec,
-    classify_error: ErrorClassifier | None = None,
+    model_name: str,
+    sessions: SessionRegistry,
+    classify_error: ErrorClassifier | None,
 ) -> FastAPI:
-    """Return a server that gives each new session a model of ``contract`` built by ``model_factory``.
-
-    Args:
-        model_factory: Builds one in-process model per session: a repeatable one (TANGO's
-            ``ModelBackend``) or a stateless one, as ``contract.trial_mode`` says.
-        model_name: The model's name, reported at the ``INFO`` route.
-        contract: The contract's name, version, trial mode and messages.
-        classify_error: Names the kind of exceptions the model raises that are not the SDK's
-            ``ModelError``; a server for TANGO's own backends passes
-            ``tango_universal_connector.errors.tango_error_kind``.
-    """
-    sessions = SessionRegistry(model_factory, contract)
+    """Return what every contract's server shares: error answers, timing, and the INFO and DELETE_SESSION routes."""
     info = ServiceInfo(
         contract=contract.name,
         contract_version=contract.version,
@@ -198,56 +197,78 @@ def create_app(
         """Name the contract, its version, and the model behind this server."""
         return info
 
-    add_route(app, INFO, service_info)
-
-    def create_session(setup: Any) -> Any:
-        """Open a session and report the model's effective settings; nothing is started."""
-        return sessions.create(setup)
-
-    add_route(
-        app,
-        CREATE_SESSION,
-        typed(create_session, SessionCreated[contract.settings], setup=contract.setup),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
-        HTTPStatus.CREATED,
-    )
-
-    if contract.trial_mode is TrialMode.REPEATABLE:
-        add_trial_routes(app, sessions, contract)
-    elif contract.trial_mode is TrialMode.STATELESS:
-
-        def evaluate(session_id: str, request: Any) -> Any:
-            """Evaluate the inputs with the session's model; the same request always gets the same answer."""
-            return sessions.evaluate(session_id, request)
-
-        add_route(
-            app,
-            EVALUATE,
-            typed(evaluate, EvaluateResponse[contract.result], request=EvaluateRequest[contract.inputs]),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
-        )
-    else:
-        raise ValueError(f"The module SDK does not serve {contract.trial_mode} models yet.")
-
     def delete_session(session_id: str) -> Response:
         """Release the session, with its model and run directory; an unknown session changes nothing."""
         sessions.delete(session_id)
         return Response(status_code=HTTPStatus.NO_CONTENT)
 
+    add_route(app, INFO, service_info)
     add_route(app, DELETE_SESSION, delete_session, HTTPStatus.NO_CONTENT)
     return app
 
 
-def add_trial_routes(app: FastAPI, sessions: SessionRegistry, contract: ContractSpec) -> None:
-    """Add a repeatable model's routes: trials, commits, the model's diagnostics, and a session's status."""
+def create_surface_plant_app(
+    model_factory: Callable[[], SurfacePlantModel],
+    model_name: str,
+    classify_error: ErrorClassifier | None = None,
+) -> FastAPI:
+    """Return a server of the surface-plant contract that gives each new session a model from ``model_factory``.
 
-    def run_trial(session_id: str, request: Any) -> Any:
+    Args:
+        model_factory: Builds one in-process plant model per session.
+        model_name: The model's name, reported at the ``INFO`` route.
+        classify_error: Names the kind of exceptions the model raises that are not the SDK's
+            ``ModelError``.
+    """
+    sessions = SessionRegistry(model_factory, SURFACE_PLANT)
+    app = module_app(SURFACE_PLANT, model_name, sessions, classify_error)
+
+    def create_session(setup: PlantSetup) -> PlantSessionCreated:
+        """Open a session and report the model's effective settings; nothing is started."""
+        return sessions.create(setup)
+
+    def evaluate(session_id: str, request: PlantEvaluateRequest) -> PlantEvaluateResponse:
+        """Evaluate the inputs with the session's model; the same request always gets the same answer."""
+        return sessions.evaluate(session_id, request)
+
+    add_route(app, CREATE_SESSION, create_session, HTTPStatus.CREATED)
+    add_route(app, EVALUATE, evaluate)
+    return app
+
+
+def create_subsurface_loop_app(
+    model_factory: Callable[[], SubsurfaceLoopModel],
+    model_name: str,
+    classify_error: ErrorClassifier | None = None,
+) -> FastAPI:
+    """Return a server of the subsurface-loop contract that gives each new session a model from ``model_factory``.
+
+    Args:
+        model_factory: Builds one in-process loop model per session (TANGO's ``ModelBackend``).
+        model_name: The model's name, reported at the ``INFO`` route.
+        classify_error: Names the kind of exceptions the model raises that are not the SDK's
+            ``ModelError``; a server for TANGO's own backends passes
+            ``tango_universal_connector.errors.tango_error_kind``.
+    """
+    sessions = SessionRegistry(model_factory, SUBSURFACE_LOOP)
+    app = module_app(SUBSURFACE_LOOP, model_name, sessions, classify_error)
+
+    def create_session(setup: LoopGeometry) -> LoopSessionCreated:
+        """Open a session and report the model's effective settings; nothing is started."""
+        return sessions.create(setup)
+
+    def run_trial(session_id: str, request: LoopTrialRequest) -> LoopTrialResponse:
         """Run one trial from the committed state; the model starts on the session's first trial."""
         return sessions.trial(session_id, request)
 
-    add_route(
-        app,
-        TRIAL,
-        typed(run_trial, TrialResponse[contract.result], request=TrialRequest[contract.inputs]),  # type: ignore[name-defined]  # ty: ignore[invalid-type-form]
-    )
+    add_route(app, CREATE_SESSION, create_session, HTTPStatus.CREATED)
+    add_route(app, TRIAL, run_trial)
+    add_commit_routes(app, sessions)
+    return app
+
+
+def add_commit_routes(app: FastAPI, sessions: SessionRegistry) -> None:
+    """Add what every repeatable model answers alike: commits, the model's diagnostics, and a session's status."""
 
     def commit_trial(session_id: str, request: CommitRequest) -> SessionStatus:
         """Commit the pending trial; the commit of the last committed trial again changes nothing."""

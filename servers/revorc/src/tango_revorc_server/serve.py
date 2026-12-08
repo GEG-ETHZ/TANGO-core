@@ -17,8 +17,7 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI
 
-from tango_module_sdk.contract.surface_plant import SURFACE_PLANT
-from tango_module_sdk.server import create_app
+from tango_module_sdk.server import create_surface_plant_app
 from tango_revorc_server.plant import MODEL_NAME, RevOrcPlant
 
 DEFAULT_CONFIG_DIR = Path("configs")
@@ -33,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 def revorc_app(config_dir: Path) -> FastAPI:
     """Return the server for RevORC reading module configs from ``config_dir``; each session gets its own."""
-    return create_app(lambda: RevOrcPlant(config_dir), model_name=MODEL_NAME, contract=SURFACE_PLANT)
+    return create_surface_plant_app(lambda: RevOrcPlant(config_dir), model_name=MODEL_NAME)
 
 
 def argument_parser() -> argparse.ArgumentParser:
