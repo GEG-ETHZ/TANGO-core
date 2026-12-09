@@ -48,26 +48,26 @@ TEMPLATES_DIR = Path(__file__).parents[2] / "templates"
 # sim_config.num_tsteps -- see this module's own docstring for how/why.
 _CONFIGS: list[tuple[str, float]] = [
     ("AGS_direct_heat.yml", 0.7192872279344317),
-    ("AGS_ORC_electric.yml", 2.063909496203384),
-    ("AGS_ORC_electric_grouped_subsurface.yml", 3.4203995687193487),
-    ("AGS_ORC_electric_raft.yml", 2.1242498414336355),
+    ("AGS_ORC_electric.yml", 2.0723379427921276),
+    ("AGS_ORC_electric_grouped_subsurface.yml", 3.428831023321219),
+    ("AGS_ORC_electric_raft.yml", 2.1490301111235697),
     ("CO2_AGS_direct_heat.yml", 0.3919058212077556),
-    ("CO2_AGS_electric.yml", 1.6637379040849514),
-    ("CO2_AGS_ORC_electric.yml", 4.042543604635028),
-    ("CO2_EGS_direct_heat.yml", 0.2803156826786885),
-    ("CO2_EGS_electric.yml", 0.3705321207771542),
-    ("CO2_EGS_ORC_electric.yml", 1.3228391028511015),
-    ("CPG_direct_heat.yml", 0.059767427856666555),
-    ("CPG_electric.yml", 0.3195770631245943),
+    ("CO2_AGS_electric.yml", 1.6748155016317554),
+    ("CO2_AGS_ORC_electric.yml", 4.051784989029458),
+    ("CO2_EGS_direct_heat.yml", 0.2808758971826794),
+    ("CO2_EGS_electric.yml", 0.4216569820790041),
+    ("CO2_EGS_ORC_electric.yml", 1.389032062027773),
+    ("CPG_direct_heat.yml", 0.06173547537113644),
+    ("CPG_electric.yml", 0.3433984224181629),
     ("EGS_direct_heat.yml", 0.09220403151106003),
-    ("EGS_electric.yml", 1.0196783884745808),
-    ("hydro_df_electric.yml", 0.4236438278706548),
-    ("hydro_direct_heat.yml", 0.03601822426107131),
-    ("hydro_ORC_electric.yml", 0.3318584885060791),
-    ("hydro_sf_electric.yml", 0.47191635645469593),
+    ("EGS_electric.yml", 1.2633637234907646),
+    ("hydro_df_electric.yml", 0.5059953276238849),
+    ("hydro_direct_heat.yml", 0.03602239414088796),
+    ("hydro_ORC_electric.yml", 0.36866952744674497),
+    ("hydro_sf_electric.yml", 0.5472183124280516),
     # A change detector only: five-spot economics and well flows are still
     # those of a single doublet (#109), so this LCOE isn't a valid cost.
-    ("hydro_sf_electric_5spot.yml", 0.8108358034934499),
+    ("hydro_sf_electric_5spot.yml", 0.8348767163053652),
 ]
 
 

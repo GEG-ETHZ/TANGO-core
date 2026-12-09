@@ -153,6 +153,8 @@ class WellComponent(FlowComponent):
         match basis:
             case SizingBasis.AVERAGE:
                 power_w = self.sizing.mean("pump_power_watts")
+            case SizingBasis.PEAK:
+                power_w = self.sizing.peak("pump_power_watts")
         return CostItem(
             name="downhole_pump",
             category=CostCategory.DRILLING,

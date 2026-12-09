@@ -24,8 +24,14 @@ the objectives most optimizations minimize.
 A `PumpOrValve` is priced as a pump even on steps where it acts as a
 valve, on the larger of its running power and the power it needs to
 start the flow (`startup_pump_sizing`). Heat exchangers cost nothing until
-the `hx_*` prices are set. Equipment is sized on its time-weighted mean
-over every step of the run. The formulas and their sources are in the
+the `hx_*` prices are set. Equipment is sized on its peak load over the
+run (`sizing_basis: peak`, the default): the largest power or heat duty
+each turbine, pump, cooling tower and heat exchanger meets, since it has to
+handle it, however briefly. `sizing_basis: average` sizes it on its
+time-weighted mean instead. The electricity pumps and fans draw, and the
+plant's output, are energy, so they are averaged either way. With fine
+early steps a short spike (an AGS loop's first weeks, for example) sets the
+size; capping it is #55's open question. The formulas and their sources are in the
 code's docstrings and in [Sources](../SOURCES.md).
 
 ## How the model works

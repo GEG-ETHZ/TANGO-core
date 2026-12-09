@@ -16,6 +16,7 @@ From `1.1.0` on, version numbers follow [Effort-based Versioning (EffVer)](https
 
 ### Changed
 
+- **Equipment is sized on its peak load** (`economic.sizing_basis: peak`, the new default): each turbine, pump, cooling tower and heat exchanger is priced on the largest power or heat duty it meets over the run, since it has to handle it, where it used to be priced on its time-weighted mean. `sizing_basis: average` restores the old sizing. The electricity pumps and fans draw, and the plant's output, are energy and stay averaged. Every template's surface-plant CAPEX and LCOE rise, most for plants whose output falls over the run (#55, #78).
 - **Each component reports its own costs.** The wells, reservoir and surface plant each report their equipment as cost items and their drilled sections as quantities; the economic component prices the drilling, adds permitting and exploration, and computes OPEX and LCOE. This alone changes no result. A component that is not a TESPy network, such as a future RevORC plant, can now be costed without editing the economic component. See [Economics](docs/components/economics.md).
 - **A `PumpOrValve` is costed as a pump**, sized on the larger of its mean power while pumping and the power it needs to start the flow against the loop's friction at the first step (unless a production-well pump starts the flow). Before, it added power to the plant's load but no capital cost. LCOE rises in 14 templates:
 

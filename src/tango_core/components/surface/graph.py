@@ -615,8 +615,8 @@ class GraphSurface(SurfaceComponent):
     def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
         """Report the gathering pipe, the plant's equipment, and its cooling towers' fan power.
 
-        Equipment is sized on each node's mean power or heat duty over this
-        surface's own steps (``basis``), from ``history.node_history``, and
+        Equipment is sized on each node's power or heat duty over this
+        surface's own steps, reduced by ``basis`` (the mean, or the peak), and
         priced with the formulas of ``plant_costs``, installed:
 
         - ``surface_pipe``: one run of length ``well_spacing``.
@@ -625,8 +625,9 @@ class GraphSurface(SurfaceComponent):
           node, which is a pump in hardware even when a step resolves it to a
           valve (a thermosiphon does not start by itself). A
           ``PumpOrValve`` is sized on the larger of its running power (its
-          mean power over the steps on which it resolved to a pump, 0 if it
-          never did) and its startup power (``_startup_pump_power_W``).
+          power over the steps on which it resolved to a pump, reduced by
+          ``basis``; 0 if it never did) and its startup power
+          (``_startup_pump_power_W``).
         - ``cooling_tower:<set_number>``: the coolers and condensers
           (``SimpleHeatExchanger`` with ``Subtype: cooler`` or ``condenser``)
           that share a ``set_number``, priced as one tower on the summed
@@ -677,7 +678,7 @@ class GraphSurface(SurfaceComponent):
                 )
             elif node_type in ("Compressor", "PumpOrValve"):
                 # A PumpOrValve is a pump in hardware even on steps it resolves to a valve; its P is
-                # reported only on pump-mode steps, so its mean is the mean power while it pumps.
+                # reported only on pump-mode steps, so it is reduced over the steps while it pumps.
                 power_w = abs(node_detail.get(name, {}).get("P", 0.0))
                 if node_type == "PumpOrValve":
                     power_w = max(power_w, self._startup_pump_power_W(name, cfg, context))
@@ -932,7 +933,12 @@ class GraphSurface(SurfaceComponent):
         return values
 
     def _mean_node_detail(self, basis: SizingBasis) -> dict[str, dict[str, float]]:
-        """Each node's quantities (``P``, ``Q``, ...), reduced by ``basis`` over every step that reported them."""
+        """Each node's quantities (``P``, ``Q``, ...), reduced by ``basis`` over every step that reported them.
+
+        Each quantity is reduced on its own, so under ``SizingBasis.PEAK`` a
+        node's ``P`` and ``Q`` can come from different steps: each piece of
+        equipment is sized for the largest load it meets.
+        """
         detail: dict[str, dict[str, float]] = {}
         for name, running in self.sizing.quantities.items():
             if not name.startswith(_NODE_DETAIL_PREFIX):
@@ -941,6 +947,8 @@ class GraphSurface(SurfaceComponent):
             match basis:
                 case SizingBasis.AVERAGE:
                     detail.setdefault(node_name, {})[quantity] = running.mean()
+                case SizingBasis.PEAK:
+                    detail.setdefault(node_name, {})[quantity] = running.peak
         return detail
 
     def net_output(self, basis: SizingBasis) -> NetOutput:
@@ -949,12 +957,16 @@ class GraphSurface(SurfaceComponent):
         Both are already net of every ``role: net_electric`` node (turbines
         positive, pumps negative). For ``SizingBasis.AVERAGE`` each is the
         mean over this surface's steps, weighted by step length, whatever its
-        ``save_interval``. A surface that took no steps reports 0.
+        ``save_interval``; for ``SizingBasis.PEAK``, the largest over them.
+        A surface that took no steps reports 0.
         """
         match basis:
             case SizingBasis.AVERAGE:
                 electric_w = self.sizing.mean("net_power_W")
                 thermal_w = self.sizing.mean("net_thermal_W")
+            case SizingBasis.PEAK:
+                electric_w = self.sizing.peak("net_power_W")
+                thermal_w = self.sizing.peak("net_thermal_W")
         return NetOutput(electric_W=electric_w, thermal_W=thermal_w)
 
     def init(self) -> None:

@@ -26,6 +26,9 @@ class SizingBasis(StrEnum):
 
     AVERAGE = "average"
     """Time-weighted mean over the component's steps: each value counts by the length of its step."""
+    PEAK = "peak"
+    """The value of largest magnitude over the component's steps, sign kept: equipment must handle its
+    largest load, however briefly it lasts."""
 
 
 class StartupPumpSizing(StrEnum):
@@ -195,14 +198,20 @@ class RunningMean:
     """Whether every step added so far has had the first one's length."""
     first: float = 0.0
     """The first value added."""
+    peak: float = 0.0
+    """The value of largest magnitude added, sign kept; the first such value on a tie."""
 
     def add(self, value: float, dt: float) -> None:
         """Add one accepted step's value and the step's length (s)."""
         if self.count == 0:
             self.first_dt_s = dt
             self.first = value
-        elif dt != self.first_dt_s:
-            self.uniform = False
+            self.peak = value
+        else:
+            if dt != self.first_dt_s:
+                self.uniform = False
+            if abs(value) > abs(self.peak):
+                self.peak = value
         self.total += value
         self.weighted_total += value * dt
         self.duration_s += dt
@@ -239,6 +248,11 @@ class SizingAccumulators:
         """The time-weighted mean of ``name`` over the steps that reported it, or 0.0 if none did."""
         running = self.quantities.get(name)
         return running.mean() if running is not None else 0.0
+
+    def peak(self, name: str) -> float:
+        """The value of ``name`` of largest magnitude over the steps that reported it, or 0.0 if none did."""
+        running = self.quantities.get(name)
+        return running.peak if running is not None else 0.0
 
     def first(self, name: str) -> float:
         """The value of ``name`` on the first step that reported it, or 0.0 if none did."""

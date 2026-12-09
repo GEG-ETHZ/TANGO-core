@@ -177,6 +177,11 @@ class DoubletEconomicComponent(EconomicComponent):
     carries itself on far less power. 0.1 sizes the pump at a tenth of that power; a value above 1 adds a margin.
     Used only with ``startup_pump_sizing: first_step_friction``; for no startup pump, use ``none``."""
 
+    sizing_basis: SizingBasis = Field(default=SizingBasis.PEAK, frozen=True)
+    """Which part of the run sizes the equipment, and so its capital cost (see ``SizingBasis``): ``peak``, the
+    largest load each piece of equipment meets, or ``average``, its time-weighted mean. Electricity drawn by
+    pumps and fans and the plant's output are energy, so they are always averaged."""
+
     state: EconomicState = Field(default_factory=EconomicState)
     """Final economic results, computed once after the last timestep."""
 
@@ -207,7 +212,10 @@ class DoubletEconomicComponent(EconomicComponent):
             loop_friction_loss_Pa=self._loop_friction_loss(components),
             startup_pump_power_fraction=self.startup_pump_power_fraction,
         )
-        items = [item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, context)]
+        # Capital cost comes from equipment sized on sizing_basis; parasitic power is energy drawn over the run,
+        # so it comes from the same items sized on the average.
+        items = [item for c in components.values() for item in c.cost_items(self.sizing_basis, context)]
+        averaged = [item for c in components.values() for item in c.cost_items(SizingBasis.AVERAGE, context)]
         surfaces = [c for c in components.values() if isinstance(c, SurfaceComponent)]
         surface = surfaces[0] if surfaces else None
 
@@ -230,7 +238,7 @@ class DoubletEconomicComponent(EconomicComponent):
             + _category_capex(fraction_items, CostCategory.SURFACE_PLANT)
         )
         fixed_om = sum((i.fixed_om_usd_per_year for i in items if i.om_basis is OmBasis.FIXED), start=0.0)
-        parasitic_w = sum((i.parasitic_power_W for i in items), start=0.0)
+        parasitic_w = sum((i.parasitic_power_W for i in averaged), start=0.0)
 
         net_power_w, net_thermal_w = self._read_net_power(surface, parasitic_w)
         annual_om = self._compute_opex(capex_total, om_capex, fixed_om, net_power_w, net_thermal_w)
