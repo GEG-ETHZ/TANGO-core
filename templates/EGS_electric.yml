@@ -1,9 +1,10 @@
-# Design point: TEMPORARY starting design for opt_EGS_electric with its narrowed
-# bounds (mass rate up to 120 kg/s, well diameters 0.15-0.2 m, at least 3 years
-# before a shut-in; .agent/FINDINGS.md F37): 100 kg/s and 0.2 m wells, the rest
-# from its previous Pareto pick (design 28 of outputs/pareto_results.csv, md5
-# 6ba7ed3ba4db4ffe0c634a84be8020e9, run at commit 1374867). Replace it with the
-# Pareto pick of a run with those bounds.
+# Design point: opt_EGS_electric's Pareto pick (the design closest to the ideal corner),
+# design 18 of its outputs/pareto_results.csv (md5 db5ba14f43f29b5656d6c15848544a02),
+# run at commit 207ec2f with mass rate up to 120 kg/s, 0.15-0.2 m wells and at
+# least 3 years before a shut-in (.agent/FINDINGS.md F37). Decision variables
+# rounded to 3 significant figures; the well and surface-pipe diameters are at
+# their lower or upper bounds. That run counted a well turning two-phase as a
+# failed design rather than a shut-in; re-run it with the current rule.
 #
 # tango format — Enhanced Geothermal System (EGS), power extraction.
 #
@@ -20,10 +21,10 @@
 # plant, which works by boiling the brine at reduced pressure; with
 # realistic turbine/pump efficiencies the plant there barely stayed
 # net-positive (LCOE ~31). At 5000 m the brine reaches the surface plant at
-# ~178 degC for the first 4 years. At this config's 100 kg/s the rock between
+# ~178 degC for the first 4 years. At this config's 99.7 kg/s the rock between
 # the fractures (see the reservoir block) is then depleted: the brine reaches
-# the plant at 151 degC in year 7 and 136 degC in year 8, and in year 9, at
-# ~122 degC, the downhole pump and the condenser's cooling tower take more
+# the plant at 150 degC in year 7 and 135 degC in year 8, and in year 9 the
+# downhole pump and the condenser's cooling tower take more
 # power than the plant makes, so it is shut in after 8 of its 20 years
 # (Workflow.shut_in). The LCOE is an annuity over those 8 years. With a
 # 200 kg/s cap and 0.6 m wells, every design on opt_EGS_electric's Pareto
@@ -84,7 +85,7 @@ sim_config:
                                           # any component declaring this field
                                           # (surface, pump-bearing production wells)
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 100.0              # kg/s
+  mass_rate: 99.7               # kg/s
   bc_checkpoint_idx: 4           # component_idx of the surface (below)
 
 economic:
@@ -161,9 +162,9 @@ components:
     component_idx: 4            # solved last, loops back to injection_well (next: 0)
     prev: 3
     next: 0
-    injection_pressure: 500_000      # Pa — the injection wellhead pressure the plant delivers
+    injection_pressure: 2_580_000    # Pa — the injection wellhead pressure the plant delivers
                                      # (injection_mode manual-fracking-check holds it fixed)
-    pipe_diameter: 0.201              # m
+    pipe_diameter: 0.200              # m
     approach_temperature: 7.0         # K
     pipe_roughness: 5.5e-5             # m
     # well_spacing is NOT set here — it's sourced from layout.well_spacing above.
@@ -181,7 +182,7 @@ components:
 
         flash_valve:
           type: Valve
-          p_out_megapascals: 0.139         # MPa (= 1.39 bar) — set by the opt_EGS_electric Pareto pick; must stay below H2O's saturation pressure at the produced brine's temperature to actually flash a meaningful vapor fraction, or the turbine starves
+          p_out_megapascals: 0.134         # MPa (= 1.34 bar) — set by the opt_EGS_electric Pareto pick; must stay below H2O's saturation pressure at the produced brine's temperature to actually flash a meaningful vapor fraction, or the turbine starves
 
         separator:
           type: DropletSeparator

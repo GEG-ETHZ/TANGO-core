@@ -97,7 +97,7 @@ After an interval is accepted, every component records each of its steps in it: 
 A plant whose produced fluid has cooled until its net output turns negative is shut in ([One run, end to end](one-run.md)). The grid sets how precisely that time is known:
 
 - The check runs once per sync interval, after the interval has converged, on each component's state at its last step in the interval. The earlier steps a subsystem takes within the interval are not checked.
-- When the check fails, the whole interval is dropped: the shut-in time (`Workflow.shut_in.time`, the economics' `shut_in_time`) is the interval's start, and the plant is counted as operating up to there.
+- When the check fails, or an interval fails to solve because a well's fluid turns two-phase, the whole interval is dropped: the shut-in time (`Workflow.shut_in.time`, the economics' `shut_in_time`) is the interval's start, and the plant is counted as operating up to there.
 
 So the time the plant operated is understated by up to one sync interval: with yearly steps, by up to a year, for a plant whose output turns negative just before the end of an interval. The LCOE leaves that interval out: its annuity is over the shorter time, and its average power omits the interval's output. On a single grid each step is an interval; with several subsystems the interval is the span between sync times, which can be much longer than any one step. Grids that share no step end but the last make the whole run one interval, and negative output is then always raised, as in a first interval. To place a shut-in more precisely, use shorter steps where it is expected, for example with a `times` grid that refines the later years.
 

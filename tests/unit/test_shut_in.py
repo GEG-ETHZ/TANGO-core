@@ -6,7 +6,9 @@
 A plant is shut in only when an interval after the first solves, its net
 output is negative (``check_operable`` raises one of ``SHUT_IN_ERRORS``),
 and the produced fluid reaching the surface plant is cooler than in the
-first interval. The run then stops there: the record keeps every interval
+first interval; or when an interval after the first fails with a well's
+fluid turning two-phase (``SHUT_IN_SOLVE_ERRORS``) once the produced
+fluid has cooled. The run then stops there: the record keeps every interval
 before it, the components are left in their last accepted state, and the
 LCOE is an annuity over the years the plant operated. Every other
 failure is raised.
@@ -212,17 +214,51 @@ def test_negative_output_in_the_first_year_is_raised(monkeypatch: pytest.MonkeyP
         _workflow().run()
 
 
+def test_a_well_turning_two_phase_once_the_fluid_has_cooled_shuts_the_plant_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A ``SaturationError`` solving a year after the produced fluid has cooled ends the run there, keeping the years before."""
+    failing = _COOLED_YEAR + 1
+    wf = _failing_in_interval(
+        monkeypatch,
+        failing,
+        SaturationError("fluid two-phase in the well (forced by test)"),
+    )
+    wf.run()
+
+    assert wf.shut_in is not None
+    assert wf.shut_in.time == pytest.approx(failing * YEAR_TO_SECOND)
+    assert wf.shut_in.reason.startswith("SaturationError")
+    assert wf.shut_in.T_produced < wf.shut_in.T_produced_initial
+    for component in wf._orchestrator.components.values():
+        assert len(component.time_history.dt) == failing
+
+
+@pytest.mark.parametrize("failing", [0, 1], ids=["first_year", "not_yet_cooled"])
+def test_a_well_turning_two_phase_before_the_fluid_has_cooled_is_raised(
+    monkeypatch: pytest.MonkeyPatch,
+    failing: int,
+) -> None:
+    """In the first year, or before the produced fluid has cooled, a ``SaturationError`` is a failed design, not a shut-in."""
+    wf = _failing_in_interval(
+        monkeypatch,
+        failing,
+        SaturationError("fluid two-phase in the well (forced by test)"),
+    )
+    with pytest.raises(SaturationError, match="forced by test"):
+        wf.run()
+
+
 @pytest.mark.parametrize(
     "error",
     [
-        SaturationError("produced fluid flashes in the well (forced by test)"),
         InvalidPowerStateError("condensate_pump reports P=-1.0 W (negative) (forced by test)"),
         FrackingViolationError("forced by test"),
     ],
     ids=lambda e: type(e).__name__,
 )
 def test_a_failure_after_the_first_year_is_raised(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
-    """A failed solve is raised in any year, even once the produced fluid has cooled: it is never a shut-in."""
+    """Any other failed solve is raised in any year, even once the produced fluid has cooled: it is never a shut-in."""
     wf = _failing_in_interval(monkeypatch, _COOLED_YEAR, error)
     with pytest.raises(type(error), match="forced by test"):
         wf.run()

@@ -50,6 +50,7 @@ from tango_core.core.errors import (
     CoolPropError,
     NegativeNetPowerError,
     NegativeNetThermalError,
+    SaturationError,
 )
 from tango_core.core.orchestrator import Orchestrator
 from tango_core.core.stream import Stream
@@ -62,12 +63,22 @@ SHUT_IN_ERRORS: tuple[type[Exception], ...] = (NegativeNetPowerError, NegativeNe
 
 They shut the plant in only when ``Component.check_operable`` raises them
 after the first interval and the produced fluid reaching the surface plant
-has cooled since the first interval (``SystemDirect.run``). Every other
-failure, including these two when the fluid has not cooled, ends the run
-with an error: a solve that fails, a pump that would have to generate
-power, or a fluid state out of range may come from the plant cooling, but
-may as well come from a model limit or a bug, and only an error lets
-someone find out which.
+has cooled since the first interval (``SystemDirect.run``).
+"""
+
+SHUT_IN_SOLVE_ERRORS: tuple[type[Exception], ...] = (SaturationError,)
+"""The failed solves that can shut a plant in: a well's fluid turns two-phase.
+
+As the produced fluid cools, it can come close enough to saturation in a
+well that the single-phase well models no longer hold; for CO2, cooled
+toward its critical temperature, this comes before its net power goes
+negative. It shuts the plant in only after the first interval and when the
+produced fluid of the last accepted interval was cooler than in the first.
+Every other failure, including these when the fluid has not cooled, ends
+the run with an error: a solve that fails, a pump that would have to
+generate power, or a fluid state out of range may come from the plant
+cooling, but may as well come from a model limit or a bug, and only an
+error lets someone find out which.
 """
 
 
@@ -84,7 +95,11 @@ class ShutIn:
     reason: str
     """The failure that stopped it, with its type, e.g. ``NegativeNetPowerError: ...``."""
     T_produced: float
-    """Temperature of the produced fluid reaching the surface plant in the interval it could not operate in (K)."""
+    """Temperature of the produced fluid reaching the surface plant in the interval it could not operate in (K).
+
+    When that interval failed to solve (``SHUT_IN_SOLVE_ERRORS``), the
+    temperature in the last interval it operated in.
+    """
     T_produced_initial: float
     """The same temperature in the first interval (K); higher than ``T_produced``."""
 
@@ -337,36 +352,49 @@ class SystemDirect(Orchestrator):
         shut in when an interval after the first solves but its net output
         is negative (one of ``SHUT_IN_ERRORS`` from those checks) and
         the produced fluid reaching the surface plant is cooler than in the
-        first interval: every component goes back to its state at the end
+        first interval. It is also shut in when an interval after the first
+        fails to solve with one of ``SHUT_IN_SOLVE_ERRORS`` and the
+        produced fluid of the last accepted interval was cooler than in the
+        first. Either way, every component goes back to its state at the end
         of the last accepted interval, ``shut_in`` records when and why,
         and the remaining intervals are not run. The economics then repay
         CAPEX, and charge O&M, over the time the plant operated
         (``DoubletEconomicComponent._compute_lcoe``).
 
         Raises:
-            TangoError: Any failure to solve an interval; and one of
-                ``SHUT_IN_ERRORS`` in the first interval, where the design
-                never operated, or when the produced fluid has not cooled,
-                so cooling is not what stopped the plant.
+            TangoError: Any failure to solve an interval other than a
+                shut-in; and one of ``SHUT_IN_ERRORS`` or
+                ``SHUT_IN_SOLVE_ERRORS`` in the first interval, where the
+                design never operated, or when the produced fluid has not
+                cooled, so cooling is not what stopped the plant.
         """
         self.shut_in = None
         self._T_produced_initial = None
+        t_produced_last: float | None = None
         for interval in self.intervals:
             accepted = self._snapshot_components()
-            self.run_interval(interval.index)
+            try:
+                self.run_interval(interval.index)
+            except SHUT_IN_SOLVE_ERRORS as exc:
+                cooling = self._cooling(interval, t_produced_last)
+                if cooling is None:
+                    raise
+                self._shut_in(interval, exc, accepted, cooling)
+                break
             try:
                 for component in self._ordered:
                     component.check_operable()
                 if self._economic is not None:
                     self._economic.check_net_output(self._components)
             except SHUT_IN_ERRORS as exc:
-                cooling = self._produced_cooling(interval)
+                cooling = self._cooling(interval, self._produced_temperature())
                 if cooling is None:
                     raise
                 self._shut_in(interval, exc, accepted, cooling)
                 break
+            t_produced_last = self._produced_temperature()
             if interval.index == 0:
-                self._T_produced_initial = self._produced_temperature()
+                self._T_produced_initial = t_produced_last
             for component in self._ordered:
                 component.accept_timestep()
             self._after_interval(interval.index)
@@ -379,14 +407,13 @@ class SystemDirect(Orchestrator):
             c.component_idx: (c.snapshot_convergence_state(), copy.deepcopy(c.outlet)) for c in self._ordered
         }
 
-    def _produced_cooling(self, interval: SyncInterval) -> tuple[float, float] | None:
-        """``(T now, T in the first interval)`` of the fluid reaching the surface plant, if it has cooled since.
+    def _cooling(self, interval: SyncInterval, t_now: float | None) -> tuple[float, float] | None:
+        """``(t_now, T in the first interval)`` of the fluid reaching the surface plant, if it has cooled since.
 
-        None in the first interval, without a surface plant, and when the
-        fluid is no cooler than in the first interval.
+        None in the first interval, without a surface plant, and when
+        ``t_now`` is no cooler than the first interval's.
         """
         t_initial = self._T_produced_initial
-        t_now = self._produced_temperature()
         if interval.index == 0 or t_initial is None or t_now is None or t_now >= t_initial:
             return None
         return t_now, t_initial
