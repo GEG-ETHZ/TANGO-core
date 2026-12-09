@@ -39,6 +39,7 @@ import inspect
 import re
 import sys
 import textwrap
+import types
 import typing
 from pathlib import Path
 from typing import Any
@@ -121,6 +122,16 @@ def type_name(annotation: Any) -> str:
     Returns:
         The annotation without module prefixes.
     """
+    origin = typing.get_origin(annotation)
+    if origin is typing.Annotated:
+        # Field metadata (a discriminator, constraints) is not part of the type a reader writes.
+        return type_name(typing.get_args(annotation)[0])
+    if origin in (typing.Union, types.UnionType) and any(
+        typing.get_origin(arg) is typing.Annotated for arg in typing.get_args(annotation)
+    ):
+        return " \\| ".join(type_name(arg) for arg in typing.get_args(annotation))
+    if annotation is type(None):
+        return "None"
     name = annotation.__name__ if isinstance(annotation, type) else str(annotation)
     return re.sub(r"\b[\w.]+\.(\w+)", r"\1", name).replace("typing.", "").replace("|", "\\|")
 

@@ -20,11 +20,20 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from tango_core.components.reservoir.wellpattern_impedance import WellPattern
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.fluid_state import COOLPROP_BACKEND, CoolPropBackend
+from tango_core.core.mass_rate import ConstantMassRate, MassRate, MassRateSchedule, MassRateScheme
 from tango_core.core.policies import InjectionPolicy
 from tango_core.core.time_stepping import FixedGrid, GridScheme, Subsystem, TimeStepping
 
@@ -440,9 +449,12 @@ class SimConfig(BaseModel):
     injection_mode: InjectionPolicy | None = None
     """Absent selects SystemDirect (no BC iteration); present selects
     SystemBCIteration."""
-    mass_rate: float | None = None
-    """Mass flow rate (kg/s), used every timestep. Required whenever
-    injection_mode is present."""
+    mass_rate: MassRate | None = None
+    """Mass flow rate of the circuit (kg/s). Required whenever
+    injection_mode is present. A number is one rate for the whole run;
+    ``{scheme: schedule, times: [...], values: [...]}`` gives rates at
+    times (s), linear between them, and each sync interval runs at their
+    time average over it (see ``tango_core.core.mass_rate``)."""
     bc_checkpoint_idx: int | None = None
     """Required when injection_mode is present."""
 
@@ -475,6 +487,21 @@ class SimConfig(BaseModel):
             )
         # TODO: should we add warnings for large timesteps?
         return dt
+
+    @field_validator("mass_rate", mode="before")
+    @classmethod
+    def expand_constant_mass_rate(cls, value: Any) -> Any:
+        """Read a bare number as ``{scheme: constant, value: <number>}``."""
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return {"scheme": MassRateScheme.CONSTANT, "value": value}
+        return value
+
+    @field_serializer("mass_rate")
+    def dump_constant_mass_rate(self, value: ConstantMassRate | MassRateSchedule | None) -> Any:
+        """Write a constant rate back as the bare number, so a dumped config reads as it was written."""
+        if isinstance(value, ConstantMassRate):
+            return value.value
+        return value
 
     @field_validator("injection_mode", mode="before")
     @classmethod

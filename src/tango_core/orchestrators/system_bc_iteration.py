@@ -84,6 +84,7 @@ from tango_core.core.accelerators import aitken_relax
 from tango_core.core.constants import PA_TO_MPA, W_TO_MW
 from tango_core.core.errors import ConfigError, ConvergenceError, CoolPropError, FrackingViolationError
 from tango_core.core.fluid_state import FluidState
+from tango_core.core.mass_rate import ConstantMassRate, MassRateSchedule, as_mass_rate
 from tango_core.core.policies import InjectionPolicy
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import SyncInterval, TimeStepping, time_weighted_mean
@@ -140,8 +141,9 @@ class SystemBCIteration(SystemDirect):
         components: Named components keyed by YAML name.
         time_stepping: The run's subsystems, grids, and sync rules
             (``SimConfig.time_stepping_for()``).
-        mass_rate: Mass flow rate (kg/s) — from ``sim_config.mass_rate``, used
-            every timestep.
+        mass_rate: Mass flow rate (kg/s) — from ``sim_config.mass_rate``: a
+            number, or a scheme from ``tango_core.core.mass_rate``. Each
+            sync interval runs at its time average over the interval.
         bc_checkpoint_idx: ``component_idx`` of the boundary-condition
             checkpoint component (the surface) — from
             ``sim_config.bc_checkpoint_idx``. Used to look up the surface via
@@ -159,7 +161,7 @@ class SystemBCIteration(SystemDirect):
         self,
         components: dict[str, FlowComponent],
         time_stepping: TimeStepping,
-        mass_rate: float,
+        mass_rate: float | ConstantMassRate | MassRateSchedule,
         bc_checkpoint_idx: int,
         policy: InjectionPolicy = InjectionPolicy.MANUAL,
         max_inner_iterations: int = DEFAULT_MAX_INNER_ITER,
@@ -172,7 +174,7 @@ class SystemBCIteration(SystemDirect):
         Args:
             components: Named components keyed by YAML name.
             time_stepping: The run's subsystems, grids, and sync rules.
-            mass_rate: Mass flow rate (kg/s).
+            mass_rate: Mass flow rate (kg/s), or its scheme.
             bc_checkpoint_idx: ``component_idx`` of the boundary-condition
                 checkpoint component (the surface).
             policy: Injection control policy.
@@ -197,7 +199,9 @@ class SystemBCIteration(SystemDirect):
                         "entry; with injection_mode set, that inlet is the converged injection stream, one "
                         "value per sync interval, and takes no sync rule.",
                     )
-        self.mass_rate = mass_rate
+        self.mass_rate_scheme = as_mass_rate(mass_rate)
+        self.mass_rate = self.mass_rate_scheme.mean_over(self.intervals[0].t_start, self.intervals[0].t_end)
+        """The current sync interval's mass flow rate (kg/s), set at the start of each interval."""
         self.bc_checkpoint_idx = bc_checkpoint_idx
         self.policy = policy
         self.max_inner_iterations = max_inner_iterations
@@ -416,6 +420,8 @@ class SystemBCIteration(SystemDirect):
                 "Need a circuit-entry component (component_idx 0) to converge injection enthalpy",
             )
 
+        interval = self.intervals[i]
+        self.mass_rate = self.mass_rate_scheme.mean_over(interval.t_start, interval.t_end)
         self._set_circuit_entry_mass_rate(self.mass_rate)
 
         # Snapshot every component's convergence-sensitive state (see
@@ -429,7 +435,6 @@ class SystemBCIteration(SystemDirect):
         snapshot = {c.component_idx: c.snapshot_convergence_state() for c in self._ordered}
 
         if surface is not None:
-            interval = self.intervals[i]
             try:
                 self._converge_injection_enthalpy(circuit_entry, surface, snapshot, interval)
             except CoolPropError as exc:
@@ -620,10 +625,10 @@ Time: {interval.t_start:.6g} s to {interval.t_end:.6g} s
         for the per-interval summary.
         """
         logger.info(
-            "SystemBCIteration: %d sync intervals to %.6g s, mass_rate=%.1f kg/s",
+            "SystemBCIteration: %d sync intervals to %.6g s, mass_rate=%s",
             len(self.intervals),
             self.intervals[-1].t_end,
-            self.mass_rate,
+            f"{self.mass_rate:.1f} kg/s" if self.mass_rate_scheme.is_constant else "per schedule",
         )
         super().run()
 

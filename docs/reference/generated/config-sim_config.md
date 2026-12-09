@@ -6,7 +6,7 @@
 | `dt_years` | `float \| None` | `None` | Length of one timestep (years), the shorthand's step. The one time input not in seconds; it is converted to seconds once, in `_shorthand()`, and nothing downstream sees years. |
 | `time_stepping` | `TimeStepping \| None` | `None` | Per-subsystem time grids and the sync rules between them (see `tango_core.core.time_stepping`), instead of the `num_tsteps`/`dt_years` shorthand. |
 | `injection_mode` | `InjectionPolicy \| None` | `None` | Absent selects SystemDirect (no BC iteration); present selects SystemBCIteration. |
-| `mass_rate` | `float \| None` | `None` | Mass flow rate (kg/s), used every timestep. Required whenever injection_mode is present. |
+| `mass_rate` | `ConstantMassRate \| MassRateSchedule \| None` | `None` | Mass flow rate of the circuit (kg/s). Required whenever injection_mode is present. A number is one rate for the whole run; `{scheme: schedule, times: [...], values: [...]}` gives rates at times (s), linear between them, and each sync interval runs at their time average over it (see `tango_core.core.mass_rate`). |
 | `bc_checkpoint_idx` | `int \| None` | `None` | Required when injection_mode is present. |
 
 Filled in automatically, not set in this block: `target_extraction_pressure` from `sim_config.target_extraction_pressure`.
