@@ -1,10 +1,11 @@
 # Design point: opt_EGS_electric's Pareto pick (the design closest to the ideal corner),
-# design 18 of its outputs/pareto_results.csv (md5 db5ba14f43f29b5656d6c15848544a02),
-# run at commit 207ec2f with mass rate up to 120 kg/s, 0.15-0.2 m wells and at
+# design 19 of its outputs/pareto_results.csv (md5 3ceeafef4caaa9243726aca2057957eb),
+# run at commit abf6bab with mass rate up to 120 kg/s, 0.15-0.2 m wells and at
 # least 3 years before a shut-in (.agent/FINDINGS.md F37). Decision variables
-# rounded to 3 significant figures; the well and surface-pipe diameters are at
-# their lower or upper bounds. That run counted a well turning two-phase as a
-# failed design rather than a shut-in; re-run it with the current rule.
+# rounded to 3 significant figures, except mass_rate (99.74 kg/s): at 99.7 kg/s
+# year 9's net power stays just positive, the plant runs that year at little
+# output and full O&M, and its LCOE rises from 0.355 to 0.368. The well and
+# surface-pipe diameters are at their bounds.
 #
 # tango format — Enhanced Geothermal System (EGS), power extraction.
 #
@@ -21,7 +22,7 @@
 # plant, which works by boiling the brine at reduced pressure; with
 # realistic turbine/pump efficiencies the plant there barely stayed
 # net-positive (LCOE ~31). At 5000 m the brine reaches the surface plant at
-# ~178 degC for the first 4 years. At this config's 99.7 kg/s the rock between
+# ~178 degC for the first 4 years. At this config's 99.74 kg/s the rock between
 # the fractures (see the reservoir block) is then depleted: the brine reaches
 # the plant at 150 degC in year 7 and 135 degC in year 8, and in year 9 the
 # downhole pump and the condenser's cooling tower take more
@@ -85,7 +86,7 @@ sim_config:
                                           # any component declaring this field
                                           # (surface, pump-bearing production wells)
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 99.7               # kg/s
+  mass_rate: 99.74              # kg/s
   bc_checkpoint_idx: 4           # component_idx of the surface (below)
 
 economic:
@@ -162,7 +163,7 @@ components:
     component_idx: 4            # solved last, loops back to injection_well (next: 0)
     prev: 3
     next: 0
-    injection_pressure: 2_580_000    # Pa — the injection wellhead pressure the plant delivers
+    injection_pressure: 2_590_000    # Pa — the injection wellhead pressure the plant delivers
                                      # (injection_mode manual-fracking-check holds it fixed)
     pipe_diameter: 0.200              # m
     approach_temperature: 7.0         # K
@@ -182,7 +183,7 @@ components:
 
         flash_valve:
           type: Valve
-          p_out_megapascals: 0.134         # MPa (= 1.34 bar) — set by the opt_EGS_electric Pareto pick; must stay below H2O's saturation pressure at the produced brine's temperature to actually flash a meaningful vapor fraction, or the turbine starves
+          p_out_megapascals: 0.133         # MPa (= 1.33 bar) — set by the opt_EGS_electric Pareto pick; must stay below H2O's saturation pressure at the produced brine's temperature to actually flash a meaningful vapor fraction, or the turbine starves
 
         separator:
           type: DropletSeparator

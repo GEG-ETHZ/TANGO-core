@@ -1,12 +1,10 @@
 # Design point: opt_CO2_EGS_electric's Pareto pick (the design closest to the ideal
-# corner), design 14 of its outputs/pareto_results.csv (md5
-# 6cb4a58accfb3705f92010fb3f0cd886), run at commit 207ec2f with mass rate up to
+# corner), design 12 of its outputs/pareto_results.csv (md5
+# 58e8f8b3dfa3df3cb445e5d5eaf66ab5), run at commit abf6bab with mass rate up to
 # 150 kg/s, 0.15-0.2 m wells and at least 3 years before a shut-in
-# (.agent/FINDINGS.md F37). Decision variables rounded to 3 significant figures,
-# except mass_rate (113.2 kg/s): that run counted the cooled CO2 turning
-# two-phase in the production well as a failed design rather than a shut-in, so
-# its front only held designs whose net power went negative first, and at
-# 113.0 kg/s the well goes two-phase in year 18. Re-run it with the current rule.
+# (.agent/FINDINGS.md F37). Decision variables rounded to 3 significant figures;
+# the well diameters are at their upper bound, and injection_pressure and the
+# condensing pressure at the lower bound of the condensing pressure.
 #
 # tango format — Enhanced Geothermal System (EGS) with CO2 as the working
 # fluid, direct CO2 power extraction (no secondary loop).
@@ -25,13 +23,14 @@
 # thermosiphon strong and far from CO2's pseudo-critical density cliff --
 # the failure mode the ORC version needs its injection_cooler to avoid.
 #
-# injection_pressure is 6.40 MPa, above the 5.87 MPa condensing pressure
-# and below CO2's 7.38 MPa critical pressure: circulation_control pumps the
-# subcooled liquid CO2 up to it. At 113.2 kg/s the CO2 reaches the surface
-# plant at ~110 degC for the first 9 years, then cools as the rock between
-# the fractures is depleted, to 42 degC in year 17; in year 18 the
-# condenser's cooling tower takes more power than the plant makes, so it is
-# shut in after 17 of its 25 years (Workflow.shut_in). With a 200 kg/s cap and 0.6 m wells, every design on
+# injection_pressure is 5.87 MPa, the condensing pressure, so
+# circulation_control adds no pressure: the thermosiphon alone drives the
+# loop, and every design on the Pareto front injects at this pressure. At
+# 112 kg/s the CO2 reaches the surface plant at ~109 degC for the first 9
+# years, then cools as the rock between the fractures is depleted, to 42 degC
+# in year 17; in year 18 the cooled CO2 turns two-phase in the production
+# well, so the plant is shut in after 17 of its 25 years (Workflow.shut_in).
+# With a 200 kg/s cap and 0.6 m wells, every design on
 # opt_CO2_EGS_electric's Pareto front was shut in after 11 years
 # (.agent/FINDINGS.md F37).
 #
@@ -66,7 +65,7 @@ sim_config:
                                           # anything here (plain
                                           # production_well, no pump).
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 113.2              # kg/s — see header comment
+  mass_rate: 112.0              # kg/s — see header comment
   bc_checkpoint_idx: 4           # component_idx of the surface (below)
 
 economic:
@@ -142,10 +141,9 @@ components:
     component_idx: 4            # solved last, loops back to injection_well (next: 0)
     prev: 3
     next: 0
-    injection_pressure: 6_400_000     # Pa — above the 5.87 MPa condensing pressure and below
-                                     # CO2's 7.38 MPa critical pressure: circulation_control
-                                     # pumps the subcooled liquid up to it (see header comment).
-    pipe_diameter: 0.347              # m
+    injection_pressure: 5_870_000     # Pa — the 5.87 MPa condensing pressure: circulation_control
+                                     # adds no pressure (see header comment).
+    pipe_diameter: 0.391              # m
     approach_temperature: 7.0         # K
     pipe_roughness: 5.5e-5             # m
 
@@ -179,8 +177,8 @@ components:
           cooling_tower_mode: WET
 
         circulation_control:
-          type: PumpOrValve            # restores injection_pressure; here it pumps the
-                                         # condensate from 5.87 MPa up to it
+          type: PumpOrValve            # restores injection_pressure; at this design point that
+                                         # equals the 5.87 MPa condensing pressure, so it does no work
           role: net_electric
           efficiency: 0.75               # pump eta_s, DiPippo (2016) -- see docs/SOURCES.md#dipippo2016
 
