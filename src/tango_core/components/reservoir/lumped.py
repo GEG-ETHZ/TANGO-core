@@ -280,7 +280,7 @@ class LumpedReservoir(ReservoirComponent):
     well_eff_diameter: float = Field(default=0.41, frozen=True)
     """Effective well diameter for the impedance calculation (m): the mean
     of the injection and production well diameters. Derived from the config
-    (see ``tango_core.workflows.linked_quantities``); a config value that
+    (see ``tango_core.config.linked_quantities``); a config value that
     disagrees raises ``ConfigError``.
     """
     well_pattern: WellPattern | None = Field(frozen=True)

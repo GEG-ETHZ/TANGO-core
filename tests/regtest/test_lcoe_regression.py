@@ -115,7 +115,7 @@ def test_workflow_to_dict_reflects_source_yaml_inputs() -> None:
         dumped["components"]["reservoir"]["reservoir_depth"]
         == original["components"]["reservoir"]["reservoir_depth"]
     )
-    # Derived from reservoir_depth (see tango_core.workflows.linked_quantities),
+    # Derived from reservoir_depth (see tango_core.config.linked_quantities),
     # so present in to_dict() although the source file leaves it out.
     assert "well_length" not in original["components"]["injection_well"]
     assert (

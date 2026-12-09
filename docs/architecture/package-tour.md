@@ -6,6 +6,8 @@ The `README.md` next to each subpackage, collected on one page. On GitHub the sa
 
 --8<-- "src/tango_core/core/README.md"
 
+--8<-- "src/tango_core/config/README.md"
+
 --8<-- "src/tango_core/components/README.md"
 
 --8<-- "src/tango_core/orchestrators/README.md"

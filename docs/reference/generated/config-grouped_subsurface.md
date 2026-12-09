@@ -47,7 +47,7 @@ Nested blocks:
 | `well_length` | `float` | required | Segment length along the flow path (m). |
 | `diameter` | `float` | required | Inner diameter (m). |
 | `pipe_roughness` | `float` | required | Absolute wall roughness (m). |
-| `wellhead_depth` | `float` | `0.0` | True vertical depth (m) of the segment's shallow end; for the horizontal well, derived from the injection well's length (see `tango_core.workflows.linked_quantities`). |
+| `wellhead_depth` | `float` | `0.0` | True vertical depth (m) of the segment's shallow end; for the horizontal well, derived from the injection well's length (see `tango_core.config.linked_quantities`). |
 
 `RaftWrapper` (`raft:`):
 

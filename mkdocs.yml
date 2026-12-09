@@ -139,6 +139,7 @@ nav:
       - Components: reference/components.md
       - Orchestrators: reference/orchestrators.md
       - Workflow: reference/workflows.md
+      - Config tools: reference/config-tools.md
       - Optimization: reference/optimization.md
       - CLI and export: reference/cli.md
   - Project:

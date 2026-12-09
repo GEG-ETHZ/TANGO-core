@@ -85,7 +85,7 @@ class _WellDiameterApply:
 
     ``reservoir.well_eff_diameter``, the average of the injection and
     production well diameters, is derived from these
-    (``tango_core.workflows.linked_quantities``).
+    (``tango_core.config.linked_quantities``).
     """
 
     wells: tuple[str, ...]

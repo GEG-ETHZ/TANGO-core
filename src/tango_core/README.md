@@ -58,6 +58,7 @@ flowchart TB
 | Path | What it holds | Read it when |
 |---|---|---|
 | [`core/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/core/README.md) | Building blocks: `Component`, `Stream`, `LockedState`, the config schemas, the error types, fluid properties (CoolProp), the secant and Aitken solvers | You need to know what a component *is* or why a run raised an error |
+| [`config/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/config/README.md) | Logic that works on a config without a run, such as filling in linked values. Importing it loads no solver | A program reads or edits configs without simulating them |
 | [`components/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/components/README.md) | The physics and the economics: lumped and numerical wells, the lumped reservoir, the TESPy surface plant, the doublet economics, and the registry | You change a physical model or add one |
 | [`orchestrators/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/orchestrators/README.md) | The time loop (`SystemDirect`) and the iteration that closes the circuit (`SystemBCIteration`) | A run is slow or does not converge |
 | [`workflows/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/workflows/README.md) | `Workflow`: YAML in, validated objects and an orchestrator out | You add a config block or call `tango_core` from Python |
@@ -67,7 +68,7 @@ flowchart TB
 | `surrogate_api.py` | Samples many runs, trains ML surrogates on them, optimizes on the surrogate, then re-checks the best designs with real runs | Full runs are too slow to optimize directly |
 | `utils.py` | `print_datetime` for sweep logs | — |
 
-Each module imports only from modules below it in this order: `core` ← `components` ← `orchestrators` ← `workflows` ← the CLI and the optimization modules. `core` imports from nowhere else in `tango_core`. The one exception is `core/specs.py`, which uses the reservoir's well-pattern helper.
+Each module imports only from modules below it in this order: `core` ← `components` ← `orchestrators` ← `workflows` ← the CLI and the optimization modules. `core` imports from nowhere else in `tango_core`. `config` stands beside this chain: it imports only `core/constants.py` and `core/errors.py`, so that it loads no solver, and `workflows` imports from it. The one exception is `core/specs.py`, which uses the reservoir's well-pattern helper.
 
 ## Where to start reading
 
