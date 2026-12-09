@@ -56,12 +56,12 @@ _CONFIGS: list[tuple[str, float]] = [
     ("CO2_AGS_electric.yml", 1.6637379040849514),
     ("CO2_AGS_ORC_electric.yml", 4.042543604635028),
     ("CO2_EGS_direct_heat.yml", 0.14803893605357082),
-    ("CO2_EGS_electric.yml", 0.23967486414873726),
+    ("CO2_EGS_electric.yml", 0.3183439619195225),  # temporary starting design for re-optimization (F37)
     ("CO2_EGS_ORC_electric.yml", 0.770851617455195),
     ("CPG_direct_heat.yml", 0.059767427856666555),
     ("CPG_electric.yml", 0.3195770631245943),
     ("EGS_direct_heat.yml", 0.05510589006147014),
-    ("EGS_electric.yml", 0.34607075350361),
+    ("EGS_electric.yml", 0.3612911500048776),  # temporary starting design for re-optimization (F37)
     ("hydro_df_electric.yml", 0.2994071650774146),
     ("hydro_direct_heat.yml", 0.03601822426107131),
     ("hydro_ORC_electric.yml", 0.3318584885060791),

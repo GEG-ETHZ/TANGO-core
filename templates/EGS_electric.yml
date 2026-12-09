@@ -1,8 +1,9 @@
-# Design point: opt_EGS_electric's Pareto pick (the design closest to the ideal corner),
-# design 28 of its outputs/pareto_results.csv (md5 6ba7ed3ba4db4ffe0c634a84be8020e9),
-# run at commit 1374867 and recorded in its dvc.lock. Decision variables rounded
-# to 3 significant figures; injection_pressure is at its lower bound and
-# target_extraction_pressure at its own.
+# Design point: TEMPORARY starting design for opt_EGS_electric with its narrowed
+# bounds (mass rate up to 120 kg/s, well diameters 0.15-0.2 m, at least 3 years
+# before a shut-in; .agent/FINDINGS.md F37): 100 kg/s and 0.2 m wells, the rest
+# from its previous Pareto pick (design 28 of outputs/pareto_results.csv, md5
+# 6ba7ed3ba4db4ffe0c634a84be8020e9, run at commit 1374867). Replace it with the
+# Pareto pick of a run with those bounds.
 #
 # tango format — Enhanced Geothermal System (EGS), power extraction.
 #
@@ -19,15 +20,16 @@
 # plant, which works by boiling the brine at reduced pressure; with
 # realistic turbine/pump efficiencies the plant there barely stayed
 # net-positive (LCOE ~31). At 5000 m the brine reaches the surface plant at
-# ~178 degC in the first year. At this config's 168 kg/s the rock between the
-# fractures (see the reservoir block) is soon depleted: the brine reaches the
-# plant at 154 degC in year 4 and 134 degC in year 5, and in year 6, at
-# ~119 degC, the downhole pump and the condenser's cooling tower take more
-# power than the plant makes, so it is shut in after 5 of its 20 years
-# (Workflow.shut_in). The LCOE is an annuity over those 5 years. Every design
-# on opt_EGS_electric's Pareto front is shut in after 4 to 6 years: with the
-# LCOE over the years a plant runs, producing the heat fast and stopping
-# early costs least (.agent/FINDINGS.md F37).
+# ~178 degC for the first 4 years. At this config's 100 kg/s the rock between
+# the fractures (see the reservoir block) is then depleted: the brine reaches
+# the plant at 151 degC in year 7 and 136 degC in year 8, and in year 9, at
+# ~122 degC, the downhole pump and the condenser's cooling tower take more
+# power than the plant makes, so it is shut in after 8 of its 20 years
+# (Workflow.shut_in). The LCOE is an annuity over those 8 years. With a
+# 200 kg/s cap and 0.6 m wells, every design on opt_EGS_electric's Pareto
+# front was shut in after 4 to 6 years: with the LCOE over the years a plant
+# runs, producing the heat fast and stopping early costs least
+# (.agent/FINDINGS.md F37).
 #
 # Site parameters (Triemli-like, deepened):
 #   surface temperature : 11 degC (284.15 K)
@@ -82,7 +84,7 @@ sim_config:
                                           # any component declaring this field
                                           # (surface, pump-bearing production wells)
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 168.0              # kg/s
+  mass_rate: 100.0              # kg/s
   bc_checkpoint_idx: 4           # component_idx of the surface (below)
 
 economic:
@@ -100,7 +102,7 @@ components:
     prev: 4
     next: 1
     # well_length: derived: equals reservoir.reservoir_depth (see tango_core.workflows.linked_quantities)
-    diameter: 0.307             # m — set by the opt_EGS_electric Pareto pick; see header
+    diameter: 0.200             # m — see header
     pipe_roughness: 5.5e-5      # m
 
   reservoir:
@@ -136,7 +138,7 @@ components:
     prev: 1
     next: 3
     # well_length: derived: reservoir.reservoir_depth minus production_well_upper.well_length (see tango_core.workflows.linked_quantities)
-    diameter: 0.307              # m
+    diameter: 0.200              # m
     pipe_roughness: 5.5e-5       # m
     # wellhead_depth: derived: equals production_well_upper.well_length (see tango_core.workflows.linked_quantities)
 
@@ -147,7 +149,7 @@ components:
     prev: 2
     next: 4
     well_length: 1000.0         # m = 0.2 x reservoir_depth
-    diameter: 0.307              # m
+    diameter: 0.200              # m
     pipe_roughness: 5.5e-5       # m
     pump_efficiency: 0.55          # overall ESP string efficiency, van 't Spijker & Ungemach (2016) -- see docs/SOURCES.md#vantspijker2016
     # target_extraction_pressure is NOT set here — it's sourced from
@@ -159,7 +161,8 @@ components:
     component_idx: 4            # solved last, loops back to injection_well (next: 0)
     prev: 3
     next: 0
-    injection_pressure: 500_000      # Pa — initial guess for the BC-iteration solver
+    injection_pressure: 500_000      # Pa — the injection wellhead pressure the plant delivers
+                                     # (injection_mode manual-fracking-check holds it fixed)
     pipe_diameter: 0.201              # m
     approach_temperature: 7.0         # K
     pipe_roughness: 5.5e-5             # m

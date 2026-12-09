@@ -1,8 +1,10 @@
-# Design point: opt_CO2_EGS_electric's Pareto pick (the design closest to the ideal corner),
-# design 40 of its outputs/pareto_results.csv (md5 5f59e35f1e416afca03b31b93a040bf0),
-# run at commit 1374867 and recorded in its dvc.lock. Decision variables rounded
-# to 3 significant figures; mass_rate is at its upper bound and the condensing
-# pressure at its lower bound.
+# Design point: TEMPORARY starting design for opt_CO2_EGS_electric with its
+# narrowed bounds (mass rate up to 150 kg/s, well diameters 0.15-0.2 m, at least
+# 3 years before a shut-in; .agent/FINDINGS.md F37): 80 kg/s and 0.2 m wells,
+# the rest from its previous Pareto pick (design 40 of outputs/pareto_results.csv,
+# md5 5f59e35f1e416afca03b31b93a040bf0, run at commit 1374867). With 0.16-0.2 m
+# wells, 100-150 kg/s fails (the CO2 boils in the production well or its
+# pressure collapses). Replace it with the Pareto pick of a run with those bounds.
 #
 # tango format — Enhanced Geothermal System (EGS) with CO2 as the working
 # fluid, direct CO2 power extraction (no secondary loop).
@@ -23,14 +25,11 @@
 #
 # injection_pressure is 6.56 MPa, above the 5.87 MPa condensing pressure
 # and below CO2's 7.38 MPa critical pressure: circulation_control pumps the
-# subcooled liquid CO2 up to it. The design values are set by the
-# opt_CO2_EGS_electric Pareto pick (see the Design point header). At
-# 200 kg/s the CO2 reaches the surface plant at ~122 degC for the first
-# 5 years, then cools as the rock between the fractures is depleted, to
-# 38 degC in year 11; in year 12 the condenser's cooling tower takes more
-# power than the plant makes, so it is shut in after 11 of its 25 years
-# (Workflow.shut_in). The LCOE is an annuity over those 11 years. Every
-# design on opt_CO2_EGS_electric's Pareto front is shut in after 11 years
+# subcooled liquid CO2 up to it. At 80 kg/s the CO2 reaches the surface
+# plant at ~116-117 degC for the first 15 years, then cools as the rock
+# between the fractures is depleted, to 42 degC in year 25; the plant runs
+# all 25 years. With a 200 kg/s cap and 0.6 m wells, every design on
+# opt_CO2_EGS_electric's Pareto front was shut in after 11 years
 # (.agent/FINDINGS.md F37).
 #
 # Site parameters (Triemli, Zurich) — rock properties/gradient identical to
@@ -64,7 +63,7 @@ sim_config:
                                           # anything here (plain
                                           # production_well, no pump).
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 200.0              # kg/s — see header comment
+  mass_rate: 80.0               # kg/s — see header comment
   bc_checkpoint_idx: 4           # component_idx of the surface (below)
 
 economic:
@@ -84,7 +83,7 @@ components:
     prev: 4
     next: 1
     # well_length: derived: equals reservoir.reservoir_depth (see tango_core.workflows.linked_quantities)
-    diameter: 0.280             # m
+    diameter: 0.200             # m
     pipe_roughness: 5.5e-5      # m
 
   reservoir:
@@ -120,7 +119,7 @@ components:
     prev: 1
     next: 3
     # well_length: derived: reservoir.reservoir_depth minus production_well_upper.well_length (see tango_core.workflows.linked_quantities)
-    diameter: 0.365              # m
+    diameter: 0.200              # m
     pipe_roughness: 5.5e-5       # m
     # wellhead_depth: derived: equals production_well_upper.well_length (see tango_core.workflows.linked_quantities)
 
@@ -131,7 +130,7 @@ components:
     prev: 2
     next: 4
     well_length: 1000.0          # m = 0.2 x reservoir_depth
-    diameter: 0.365              # m
+    diameter: 0.200              # m
     pipe_roughness: 5.5e-5       # m
 
   surface:
