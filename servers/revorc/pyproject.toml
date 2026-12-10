@@ -24,6 +24,10 @@ dependencies = [
 [project.scripts]
 tango-revorc-serve = "tango_revorc_server.serve:main"
 
+# TANGO finds the module by this name, as it finds any installed module (tango_module_sdk.modules).
+[project.entry-points."tango.modules"]
+revorc = "tango_revorc_server.module:REVORC"
+
 [dependency-groups]
 dev = [
     "pytest>=8.0,<10.0",
