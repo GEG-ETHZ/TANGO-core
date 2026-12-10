@@ -6,32 +6,31 @@ readme = "README.md"
 requires-python = ">=3.11,<3.14"
 # TANGO's side: it needs tango-core. A module's server installs only tango-module-sdk.
 dependencies = [
-    "tango-module-sdk[server]",  # the server extra for serve_raft, until RAFT's server moves
+    "tango-module-sdk",
     "tango-core",
     "pydantic>=2.0,<3.0",
     "httpx>=0.27,<1.0",
-    # For serve_raft, until RAFT's server moves to servers/raft.
-    "fastapi>=0.115,<1.0",
-    "uvicorn>=0.30,<1.0",
 ]
 
-[project.scripts]
-tango-universal-connector-serve-raft = "tango_universal_connector.serve_raft:main"
-
 [dependency-groups]
-# RAFT itself, for the demo's server; its source, the release TANGO-core pins, is in the root pyproject.
-raft = ["geg-raft"]
+# The RAFT module with RAFT itself, for the RAFT demo's server.
+raft = ["tango-raft-module[raft]"]
 # Ruff and its configuration come from the repository root.
 dev = [
     "pytest>=8.0,<10.0",
+    # The tests serve models with the SDK's server on a real port, RAFT among them (on a fake RAFT).
+    "tango-module-sdk[server]",
+    "uvicorn>=0.30,<1.0",
+    "tango-raft-module",
     "mypy>=2.1,<3",  # the mypy TANGO-core's lock already holds; a lower cap would downgrade it
     "types-pyyaml>=6.0.12.20250915,<7",  # TANGO's test helpers read YAML
 ]
 
 [tool.uv.sources]
-# TANGO-core and the module SDK from this repository: all three are members of its uv workspace.
+# TANGO-core, the module SDK and the RAFT module from this repository: members of its uv workspace.
 tango-core = { workspace = true }
 tango-module-sdk = { workspace = true }
+tango-raft-module = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

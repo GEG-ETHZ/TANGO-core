@@ -71,13 +71,16 @@ dev = [
     "sphinx>=7.4,<8.0", # for generating documentation from inline doc strings
     "snakeviz>=2.2,<3.0", # cProfile visualisation (tools/run_tango_profile.py --profile)
     "ty>=1.0.0,<2", # type checker and language server, run alongside mypy (`just typecheck-ty`)
+    # The RAFT module (modules/raft, a workspace member), without RAFT itself: TANGO's tests of the
+    # `raft:` block run it on a fake RAFT. Never a dependency of the published package.
+    "tango-raft-module",
 ]
 # RAFT (GEG-ETHZ/RAFT): FEM wellbore + rock heat simulator behind the
-# `grouped_subsurface` component's `raft` variant, installed with
-# `uv sync --group raft`. A dependency group rather than an extra, so it stays
-# out of the published package until RAFT's PyPI name is settled. The source
-# is pinned in [tool.uv.sources] below.
-raft = ["geg-raft"]
+# `grouped_subsurface` component's `raft` variant: the RAFT module with RAFT
+# itself, installed with `uv sync --group raft`. A dependency group rather than
+# an extra, so it stays out of the published package. RAFT's source is pinned
+# in [tool.uv.sources] below.
+raft = ["tango-raft-module[raft]"]
 docs = [
     "zensical==0.0.68", # docs site generator (reads mkdocs.yml); `uv run --group docs zensical serve`
     "mkdocstrings-python==2.0.9", # API reference pages from the Google-style docstrings
@@ -305,12 +308,14 @@ style = { depends-on = ["fmt", "lint"] }
 # the `raft` group never fetches it.
 geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
 tango-module-sdk = { workspace = true }
+tango-raft-module = { workspace = true }
 
 [tool.uv.workspace]
 # Packages that live in this repository besides tango_core, each in packages/<name>/ with its own
-# dependencies; they share uv.lock. A plain `uv sync` installs tango-core with the one member it
-# depends on, tango-module-sdk (pydantic only); `uv sync --all-packages` installs the others too.
-members = ["packages/*"]
+# dependencies, and the modules that run in TANGO's environment (modules/raft); they share uv.lock.
+# A plain `uv sync` installs tango-core with the one member it depends on, tango-module-sdk
+# (pydantic only), and the RAFT module from the dev group; `uv sync --all-packages` installs the others too.
+members = ["packages/*", "modules/raft"]
 # A module whose pins must not reach TANGO's lock, which every workspace member shares, keeps its
 # own environment and lock: RevORC (its scikit-learn, pandas).
 exclude = ["modules/revorc"]
@@ -336,7 +341,7 @@ exclude = [
 
 [tool.ruff.lint.isort]
 # The packages of this repository: tango_core in src/, those in packages/, and the modules in modules/.
-known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector", "tango_revorc_module"]
+known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector", "tango_revorc_module", "tango_raft_module"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.format]

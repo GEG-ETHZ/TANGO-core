@@ -13,8 +13,7 @@ environment:
   TANGO-core; a module's server installs only the SDK, and TANGO-core depends on its contracts.
   See its README.
 - **TANGO's side** is this package, `packages/tango-universal-connector/`, with its own
-  dependencies (httpx, and FastAPI and uvicorn for the RAFT server), which a plain `uv sync` of
-  TANGO-core does not install. It uses TANGO-core only through `tango_core.external`:
+  dependencies (httpx), which a plain `uv sync` of TANGO-core does not install. It uses TANGO-core only through `tango_core.external`:
   `ExternalModelWrapper` and `ModelBackend`, onto which the same branch moves
   `RaftWrapper` with unchanged results, and the prototype-only `raft.server_url` setting
   described below.
@@ -53,7 +52,7 @@ tests and four of the HTTP tests here, so those tests do exercise the wire.
 TANGO's RAFT example (`templates/AGS_ORC_electric_raft.yml`), 3 simulated years with RAFT
 v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on the same
 machine: once with RAFT in TANGO's process, once with RAFT behind
-`tango-universal-connector-serve-raft`. The two configs differ in one line, `raft.server_url`.
+its server (then `tango-universal-connector-serve-raft`, now the RAFT module's `tango-raft-serve`). The two configs differ in one line, `raft.server_url`.
 Measured on 2026-12-01, when the connector was still a separate project (with `make demo`, now
 `just demo-connector`):
 
@@ -125,9 +124,9 @@ components:
 From the repository root:
 
 ```sh
-# Serve RAFT; the server reads its own copy of the template, with its mesh.
-uv run --package tango-universal-connector --group raft \
-    tango-universal-connector-serve-raft --template templates/raft/config_example_AGS_coupled_single.yaml
+# Serve RAFT (modules/raft); the server reads its own copy of the template, with its mesh.
+just setup-raft
+uv run tango-raft-serve --template templates/raft/config_example_AGS_coupled_single.yaml
 
 # Run TANGO with the connector installed, so raft.server_url can reach the server.
 uv run --package tango-universal-connector tango_core run my_config.yml --save-dir results/
@@ -142,10 +141,10 @@ warning and saves the rest as usual.
 
 On the same branch, in `src/tango_core/`:
 
-- **`RaftBackend.diagnostics()`:** RAFT's well profile and step statistics of a trial as the
-  subsurface-loop contract's `LoopTrialDiagnostics` (from `tango-module-sdk`). The backend
-  returns it in process; over HTTP it arrives as JSON and validates into the same message,
-  so both record the same values.
+- **The RAFT module** (`modules/raft`, not in `src/tango_core/`): `RaftBackend.diagnostics()`
+  reports RAFT's well profile and step statistics of a trial as the subsurface-loop contract's
+  `LoopTrialDiagnostics`. In process, TANGO reaches it through the loop adapter; over HTTP the
+  message arrives as JSON and validates into the same message, so both record the same values.
 - **`RaftWrapper.server_url`** (prototype only): with it set, the wrapper's backend is this
   package's `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
   without this package installed, the setting is a `ConfigError` when the workflow is built.
@@ -167,7 +166,6 @@ On the same branch, in `src/tango_core/`:
 | `../tango-module-sdk/` | The model's side: the envelope, the `subsurface-loop` and `surface-plant` contracts, the sessions and the server; no TANGO-core |
 | `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)`; the plumbing every client shares |
 | `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url)` |
-| `src/tango_universal_connector/serve_raft.py` | `tango-universal-connector-serve-raft`: serves RAFT |
 | `src/tango_universal_connector/errors.py` | Errors across the boundary, in both directions |
 | `src/tango_universal_connector/timing.py` | Each backend's call timings by route, with the server's part from the `Server-Timing` header |
 | `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
@@ -220,7 +218,7 @@ Every answer carries a `Server-Timing` header with the server's time for the req
 From the repository root:
 
 ```sh
-uv sync --all-packages --group raft   # TANGO-core, the module SDK, this package and RAFT (from GEG-ETHZ/RAFT on GitHub)
+uv sync --all-packages --group raft   # TANGO-core, the module SDK, this package, the RAFT module and RAFT (from GEG-ETHZ/RAFT on GitHub)
 just typecheck-sdk                    # the module SDK: mypy strict on sources and tests; ty on sources
 just test-sdk                         # the module SDK's own tests
 just typecheck-connector              # mypy strict on sources, tests and demo; ty on sources

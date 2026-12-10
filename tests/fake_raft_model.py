@@ -6,7 +6,7 @@
 ``FakeRaftModel`` honors RAFT's coupling contract (each ``solve`` starts
 from the last accepted time; ``get_fresh`` accepts the pending trial) with a
 trivial physics stand-in, so tests need neither RAFT nor its mesh.
-Installed by the ``fake_raft`` fixture in ``tests/conftest.py``.
+Installed by the ``fake_raft`` fixture in ``tests/conftest.py`` (and in ``modules/raft/tests/conftest.py``).
 """
 
 from __future__ import annotations
@@ -79,8 +79,8 @@ class FakeRaftModel:
     dt_min_proceeds: ClassVar[int] = 0
 
     def __init__(self, config_name: str, t_start: float, config_dir: Path, verbosity: str) -> None:
-        """Read the config tango wrote, as RAFT would."""
-        del verbosity
+        """Read the config tango wrote, as RAFT would, and keep the verbosity it was given."""
+        self.verbosity = verbosity
         self.config: dict[str, Any] = yaml.safe_load(
             (Path(config_dir) / config_name).read_text(encoding="utf-8"),
         )

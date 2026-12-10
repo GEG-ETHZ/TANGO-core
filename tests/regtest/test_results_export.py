@@ -14,8 +14,10 @@ import csv
 import dataclasses
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 from tango_core import results_export
 from tango_core.workflows.workflow import Workflow
@@ -25,13 +27,21 @@ _N_TSTEPS_FAST = 3
 
 
 def _run_fast(filename: str, request: pytest.FixtureRequest | None = None) -> Workflow:
-    """Run ``filename`` for ``_N_TSTEPS_FAST`` timesteps; a RAFT subsurface runs against the fake RAFT."""
+    """Run ``filename`` for ``_N_TSTEPS_FAST`` timesteps; a RAFT subsurface runs against the fake RAFT.
+
+    The fake is installed before the workflow is built, which loads the RAFT module, so a run
+    with RAFT is skipped, not failed, where the module is not installed.
+    """
+    raw: dict[str, Any] = yaml.safe_load((_TEMPLATES_DIR / filename).read_text(encoding="utf-8"))
+    uses_raft = any(component.get("variant") == "raft" for component in raw["components"].values())
+    if uses_raft:
+        assert request is not None, f"{filename} needs the fake_raft fixture"
+        request.getfixturevalue("fake_raft")
     cfg = Workflow.from_file(_TEMPLATES_DIR / filename).to_dict()
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
     for component in cfg["components"].values():
         if component.get("variant") == "raft":
-            assert request is not None, f"{filename} needs the fake_raft fixture"
-            request.getfixturevalue("fake_raft")
+            assert request is not None
             component["raft"]["template"] = str(request.getfixturevalue("raft_template"))
     wf = Workflow(cfg)
     wf.run()

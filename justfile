@@ -176,6 +176,18 @@ test-connector:
 demo-connector years="3":
     cd packages/tango-universal-connector && uv run --group raft python demo/run_raft_demo.py --years {{years}}
 
+# The RAFT module, modules/raft/ (experimental): RAFT behind the subsurface-loop contract. A workspace member,
+# so it runs in TANGO's environment (in process) and the dev group installs it, without RAFT itself.
+
+# Type-check the RAFT module: mypy strict on its sources and tests, ty on its sources
+typecheck-raft-module:
+    cd modules/raft && uv run mypy
+    uv run --package tango-raft-module ty check modules/raft/src/
+
+# Run the RAFT module's tests, on TANGO's fake RAFT
+test-raft-module:
+    cd modules/raft && uv run python -X warn_default_encoding -m pytest
+
 # The RevORC module, modules/revorc/ (experimental): its own uv project with RevORC's pinned versions, outside
 # the workspace, so `uv run` there builds RevORC's environment, not TANGO's. fmt and lint above cover it.
 
@@ -192,8 +204,8 @@ demo-revorc repeats="5":
     cd modules/revorc && uv sync --locked
     cd packages/tango-universal-connector && uv run python demo/run_revorc_demo.py --repeats {{repeats}}
 
-# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the module SDK's and the universal connector's
-check: fmt lint typecheck typecheck-ty test typecheck-sdk test-sdk typecheck-connector test-connector
+# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the module SDK's, the universal connector's and the RAFT module's
+check: fmt lint typecheck typecheck-ty test typecheck-sdk test-sdk typecheck-connector test-connector typecheck-raft-module test-raft-module
 
 # The gitleaks hook only checks each commit's staged changes; run this to scan the whole history, e.g. before pushing rewritten history.
 # prek builds the gitleaks version pinned in .pre-commit-config.yaml, so nothing else needs installing.

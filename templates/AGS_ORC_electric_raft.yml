@@ -1,10 +1,9 @@
 # tango format — Advanced Geothermal System (AGS), binary (ORC) power
 # extraction, with the subsurface loop (injection well, horizontal well,
 # production well and the surrounding rock) simulated by RAFT: the raft
-# variant of grouped_subsurface (see tango_core.external.raft_wrapper). Needs
-# RAFT installed: in your own project
-# `uv add "geg-raft @ git+https://github.com/GEG-ETHZ/RAFT@v0.2.1"`, in a source
-# checkout `just setup-raft`. Run it from the folder that holds templates/.
+# variant of grouped_subsurface (see tango_core.external.raft_wrapper), through
+# the RAFT module (modules/raft). Needs the RAFT module with RAFT installed: in a
+# source checkout `just setup-raft`. Run it from the folder that holds templates/.
 #
 # The same hypothetical site and plant as
 # AGS_ORC_electric_grouped_subsurface.yml (the numerical variant); only the
@@ -83,9 +82,9 @@ components:
     variant: raft
     raft:
       template: templates/raft/config_example_AGS_coupled_single.yaml  # relative to the working directory
-      # verbosity: lite  # RAFT's own console output: quiet (default), lite (one line
-      #                  # per internal RAFT timestep), or full (everything RAFT
-      #                  # prints, including each timestep's extrapolation error)
+      # RAFT's own console output follows the log level: `--log-level DEBUG` shows
+      # everything RAFT prints (each timestep's extrapolation error included),
+      # INFO one line per internal RAFT timestep, WARNING nothing.
     component_idx: 0           # circuit entry — where the solve pass begins each timestep
     prev: 1
     next: 1

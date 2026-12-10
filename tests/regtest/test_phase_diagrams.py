@@ -23,7 +23,6 @@ from fake_raft_model import FakeRaftModel
 from tango_core import phase_diagrams
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.core.errors import ConfigError
-from tango_core.external.raft_wrapper import RaftBackend
 from tango_core.workflows.workflow import Workflow
 from tango_module_sdk.contract.subsurface_loop import LoopTrialDiagnostics
 
@@ -396,6 +395,9 @@ def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(
 ) -> None:
     """A loop model that reports no profile is drawn from the surface plant's outlet straight to the loop's outlet."""
     del fake_raft
+    from tango_raft_module.backend import (
+        RaftBackend,  # noqa: PLC0415 -- the fake_raft fixture checked it is installed
+    )
 
     def no_profile(self: RaftBackend) -> LoopTrialDiagnostics:
         del self

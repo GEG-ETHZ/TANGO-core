@@ -35,7 +35,8 @@ def load_module(name: str, kind: type[ModuleT]) -> ModuleT:
     matches = installed.select(name=name)
     if not matches:
         raise ConfigError(
-            f"No installed module is named {name!r}; the installed modules are {sorted(installed.names)}.",
+            f"No installed module is named {name!r}; the installed modules are {sorted(installed.names)}. "
+            "Install the package that registers it under the tango.modules entry-point group.",
         )
     if len(matches) > 1:
         raise ConfigError(

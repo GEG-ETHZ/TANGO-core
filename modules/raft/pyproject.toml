@@ -1,0 +1,70 @@
+[project]
+name = "tango-raft-module"
+version = "0.1.0"
+description = "RAFT, a wellbore and rock simulator, as a subsurface-loop module of TANGO (experimental)."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+# The module SDK only, never tango-core. The server extra and uvicorn serve RAFT (serve.py).
+dependencies = [
+    "tango-module-sdk[server]",
+    "pyyaml>=6.0,<7.0",
+    "uvicorn>=0.30,<1.0",
+]
+
+[project.optional-dependencies]
+# RAFT itself. Optional so TANGO's checks can run this module on a fake RAFT without installing
+# RAFT; `just setup-raft` installs it. Its source, the release TANGO pins, is in the root pyproject.
+raft = ["geg-raft"]
+
+[project.scripts]
+tango-raft-serve = "tango_raft_module.serve:main"
+
+# TANGO finds the module by this name, as it finds any installed module (tango_module_sdk.modules).
+[project.entry-points."tango.modules"]
+raft = "tango_raft_module.module:RAFT"
+
+[dependency-groups]
+# Ruff and its configuration come from the repository root.
+dev = [
+    "pytest>=8.0,<10.0",
+    "mypy>=2.1,<3",  # the mypy TANGO-core's lock already holds; a lower cap would downgrade it
+    "types-pyyaml>=6.0.12.20250915,<7",
+    "httpx>=0.27,<1.0",  # the HTTP client of FastAPI's TestClient (tests/test_serve.py)
+]
+
+[tool.uv.sources]
+# A member of this repository's uv workspace; geg-raft's source comes from the workspace root.
+tango-module-sdk = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tango_raft_module"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src", "tests"]
+# As pytest's pythonpath below: the tests use TANGO's fake RAFT from the repository's tests/.
+mypy_path = "tests:../../tests"
+
+[[tool.mypy.overrides]]
+# The optional `raft` extra, absent unless `just setup-raft` ran.
+module = ["geg_raft", "geg_raft.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# TANGO's fake RAFT (fake_raft_model) and the example RAFT template live in the repository's tests/.
+pythonpath = ["tests", "../../tests"]
+# As TANGO-core's pytest.ini: under `-X warn_default_encoding` a text file opened without an
+# encoding fails in this package and its tests; the libraries' own are ignored.
+filterwarnings = [
+    "ignore::EncodingWarning",
+    "error::EncodingWarning:(tango|test_|conftest|fake_raft_model)",
+    # Starlette's test client still runs on httpx, which it now deprecates; the tests only drive the routes.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

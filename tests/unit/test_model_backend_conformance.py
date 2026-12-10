@@ -66,11 +66,14 @@ def stand_in_case() -> BackendCase:
 
 
 def raft_case(raft_template: Path) -> BackendCase:
-    """Return a fresh RAFT backend on ``FakeRaftModel``, reading the example template."""
-    from tango_core.external.raft_wrapper import RaftBackend  # noqa: PLC0415
+    """Return the RAFT module on ``FakeRaftModel``, reading the example template, as TANGO reaches it in process."""
+    from tango_core.external.in_process import InProcessLoopBackend  # noqa: PLC0415
+    from tango_raft_module.module import (
+        RAFT,  # noqa: PLC0415 -- the fake_raft fixture checked it is installed
+    )
 
     models_before = len(FakeRaftModel.instances)
-    backend = RaftBackend(template=str(raft_template))
+    backend = InProcessLoopBackend.from_module(RAFT, raft_template)
 
     def set_failing(failing: bool) -> None:
         FakeRaftModel.fail = failing

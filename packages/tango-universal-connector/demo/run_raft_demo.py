@@ -43,7 +43,7 @@ EXAMPLE_CONFIG = TANGO_ROOT / "templates" / "AGS_ORC_electric_raft.yml"
 RAFT_TEMPLATE = TANGO_ROOT / "templates" / "raft" / "config_example_AGS_coupled_single.yaml"
 """The RAFT template that example uses; the server reads its own copy of it."""
 VENV_BIN = Path(sys.executable).parent
-"""Where this environment's commands are: ``tango_core`` and ``tango-universal-connector-serve-raft``."""
+"""Where this environment's commands are: ``tango_core`` and the RAFT module's ``tango-raft-serve``."""
 CONFIG_DIFFERENCE = frozenset({"server_url"})
 """The one config setting the two runs differ in; results.yml echoes it, so the comparison leaves it out."""
 STEM = "raft_example"
@@ -92,7 +92,7 @@ def serving_raft(port: int, log_path: Path) -> Generator[str, None, None]:
             run; the over-HTTP run would otherwise talk to it instead of the server started here.
     """
     command = [
-        str(VENV_BIN / "tango-universal-connector-serve-raft"),
+        str(VENV_BIN / "tango-raft-serve"),
         "--template",
         str(RAFT_TEMPLATE),
         "--port",

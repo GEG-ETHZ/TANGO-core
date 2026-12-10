@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""The command that serves RAFT: ``tango-universal-connector-serve-raft``."""
+"""The command that serves RAFT: ``tango-raft-serve``."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tango_module_sdk.contract.routes import INFO
-from tango_universal_connector.serve_raft import main, raft_app
+from tango_raft_module.serve import main, raft_app
 
 
 def test_a_missing_template_is_refused_before_the_server_starts(
@@ -27,7 +27,7 @@ def test_a_missing_template_is_refused_before_the_server_starts(
 
 def test_the_raft_server_reports_raft_under_the_loop_contract(raft_template: Path) -> None:
     """The app serves RAFT under the subsurface-loop contract."""
-    info = TestClient(raft_app(raft_template, verbosity="quiet")).get(INFO.path).json()
+    info = TestClient(raft_app(raft_template)).get(INFO.path).json()
 
     assert info["model"] == "RAFT"
     assert info["contract"] == "subsurface-loop"

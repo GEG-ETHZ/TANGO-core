@@ -96,12 +96,13 @@ jobs:
       - run: uv run python -X warn_default_encoding -m pytest tests/regtest/test_raft_integration.py -v
 
   connector:
-    # The module SDK, packages/tango-module-sdk/, and the universal connector,
-    # packages/tango-universal-connector/ (both experimental): workspace packages
-    # with their own dependencies, so they are installed here with --all-packages.
+    # The module SDK, packages/tango-module-sdk/, the universal connector,
+    # packages/tango-universal-connector/, and the RAFT module, modules/raft/ (all
+    # experimental): workspace packages with their own dependencies, so they are
+    # installed here with --all-packages.
     # The connector's tests run TANGO-core's backend-contract and lifecycle tests
     # over HTTP, against a stand-in for RAFT. The lint job's ruff covers both.
-    name: module SDK and universal connector
+    name: module SDK, universal connector and RAFT module
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -120,4 +121,11 @@ jobs:
         run: uv run mypy
       - name: tests, universal connector
         working-directory: packages/tango-universal-connector
+        run: uv run python -X warn_default_encoding -m pytest -v
+      - run: uv run ty check modules/raft/src/
+      - name: mypy, RAFT module (sources and tests)
+        working-directory: modules/raft
+        run: uv run mypy
+      - name: tests, RAFT module (on a stand-in for RAFT)
+        working-directory: modules/raft
         run: uv run python -X warn_default_encoding -m pytest -v

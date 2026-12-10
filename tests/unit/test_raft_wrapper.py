@@ -6,14 +6,14 @@
 ``FakeRaftModel`` honors ``geg_raft.api.RaftModel``'s coupling contract (each
 ``solve`` starts from the last accepted time; ``get_fresh`` accepts the
 pending trial) with a trivial physics stand-in, so these tests need neither
-RAFT nor its mesh (stored with DVC). The real RAFT is exercised in
-``tests/regtest/test_raft_integration.py``.
+RAFT nor its mesh (stored with DVC), only the RAFT module (``modules/raft``),
+which the dev environment installs; without it they are skipped. The real RAFT
+is exercised in ``tests/regtest/test_raft_integration.py``.
 """
 
 from __future__ import annotations
 
 import copy
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,11 @@ import tango_core.external.raft_wrapper as raft_wrapper
 from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
 from tango_core.core.errors import ConfigError, ConvergenceError, SaturationError
 from tango_core.workflows.workflow import Workflow
+
+raft_backend = pytest.importorskip(
+    "tango_raft_module.backend",
+    reason="the RAFT module (modules/raft) is not installed",
+)
 
 _ROOT = Path(__file__).resolve().parents[2]
 _RAFT_CONFIG = _ROOT / "templates" / "AGS_ORC_electric_raft.yml"
@@ -135,7 +140,7 @@ def test_state_records_raft_step_stats_of_the_accepted_trial(config: dict[str, A
     assert statistics.values["accepted_steps"] == pytest.approx([1.0, 1.0])
     assert statistics.values["attempts"] == pytest.approx([1.0, 1.0])
     assert statistics.values["dt_min_proceeds"] == pytest.approx([0.0, 0.0])
-    assert statistics.units["accepted_steps"] == raft_wrapper.COUNT_UNIT
+    assert statistics.units["accepted_steps"] == raft_backend.COUNT_UNIT
 
 
 def test_state_records_the_accepted_well_profile(config: dict[str, Any]) -> None:
@@ -204,11 +209,23 @@ def test_segments_must_share_diameter(config: dict[str, Any]) -> None:
         Workflow(config)
 
 
-def test_unsupported_fluid_is_rejected(config: dict[str, Any]) -> None:
-    """Only fluids with a RAFT fluid_type mapping are accepted."""
-    common = Workflow(config)._common.model_copy(update={"fluid_name": "CO2"})  # noqa: SLF001
-    with pytest.raises(ConfigError, match="fluid_name"):
-        raft_wrapper._check_supported_fluid(common)  # noqa: SLF001
+def test_a_tango_fluid_other_than_the_templates_is_rejected(config: dict[str, Any]) -> None:
+    """A tango fluid that differs from the template's is a ConfigError naming the template key."""
+    config["common"]["fluid_name"] = "CO2"
+    with pytest.raises(ConfigError, match="material.fluid.fluid_type"):
+        Workflow(config)
+
+
+def test_a_template_fluid_the_raft_module_does_not_support_is_rejected(
+    config: dict[str, Any],
+    raft_template: Path,
+) -> None:
+    """The RAFT module refuses a template fluid it has no TANGO name for, as a ConfigError in TANGO."""
+    template = yaml.safe_load(raft_template.read_text(encoding="utf-8"))
+    template["material"]["fluid"]["fluid_type"] = "CarbonDioxide"
+    raft_template.write_text(yaml.safe_dump(template), encoding="utf-8")
+    with pytest.raises(ConfigError, match="CarbonDioxide"):
+        Workflow(config)
 
 
 def test_flow_lost_in_the_well_is_an_error(config: dict[str, Any]) -> None:
@@ -238,14 +255,6 @@ def test_missing_mesh_points_at_dvc(config: dict[str, Any], raft_template: Path)
     wf = Workflow(config)
     with pytest.raises(ConfigError, match="dvc pull"):
         wf.run()
-
-
-def test_missing_raft_gives_the_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without the optional `raft` group, starting RAFT says how to install it."""
-    monkeypatch.undo()
-    monkeypatch.setitem(sys.modules, "geg_raft.api", None)
-    with pytest.raises(ConfigError, match="setup-raft"):
-        raft_wrapper._raft_model_class()  # noqa: SLF001
 
 
 @pytest.mark.parametrize(

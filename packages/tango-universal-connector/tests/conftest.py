@@ -21,9 +21,7 @@ from fake_raft_model import FakeRaftModel
 from live_server import serving
 from served import ServedStandIn, serve_stand_in
 
-from tango_core.external.raft_wrapper import RaftBackend
-from tango_module_sdk.server import create_subsurface_loop_app
-from tango_universal_connector.errors import tango_error_kind
+from tango_raft_module.serve import raft_app
 
 
 def tango_test_fixtures() -> ModuleType:
@@ -52,12 +50,7 @@ def served_stand_in() -> ServedStandIn:
 
 @pytest.fixture
 def raft_server(fake_raft: type[FakeRaftModel], raft_template: Path) -> Iterator[str]:
-    """Serve RAFT, as ``FakeRaftModel``, from ``raft_template`` on a real local port; yield the base URL."""
+    """Serve the RAFT module, on ``FakeRaftModel``, from ``raft_template`` on a real local port; yield the base URL."""
     del fake_raft
-    app = create_subsurface_loop_app(
-        lambda: RaftBackend(template=str(raft_template)),
-        model_name="RAFT",
-        classify_error=tango_error_kind,
-    )
-    with serving(app) as url:
+    with serving(raft_app(raft_template)) as url:
         yield url
