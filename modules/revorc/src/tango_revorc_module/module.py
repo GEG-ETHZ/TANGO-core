@@ -9,7 +9,7 @@ builds its sessions from the same entry.
 from __future__ import annotations
 
 from tango_module_sdk.modules import SurfacePlantModule
-from tango_revorc_server.plant import MODEL_NAME, RevOrcPlant
+from tango_revorc_module.plant import MODEL_NAME, RevOrcPlant
 
 REVORC = SurfacePlantModule(name=MODEL_NAME, create=RevOrcPlant)
 """RevORC as a surface-plant module; ``create`` takes the folder of its module configs."""

@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Evaluate a representative year with RevORC in its own environment, in its process and over HTTP, and compare.
 
-RevORC runs in its own uv project (``servers/revorc``) with the versions it was tested with, so
+RevORC runs in its own uv project (``modules/revorc``) with the versions it was tested with, so
 TANGO's environment cannot import it. The demo evaluates the same points both ways: in RevORC's
-environment, ``servers/revorc/demo/evaluate_in_process.py`` evaluates them with the module the
+environment, ``modules/revorc/demo/evaluate_in_process.py`` evaluates them with the module the
 server serves; from TANGO's environment, ``HttpSurfacePlantBackend`` sends them to the RevORC
 server. The results must be exactly equal. The summary also gives each evaluation's time and the
 server's share of a round trip.
@@ -13,7 +13,7 @@ The 288 points are 12 months of 24 hours: the ORC (``power``) at one brine state
 declared ranges, with an ambient temperature that follows the seasons and the day around RevORC's
 reference mean of 9.7 °C. They illustrate a step's batch; they are not a site's data.
 
-Usage, after ``uv sync --locked`` in ``servers/revorc``, from this project:
+Usage, after ``uv sync --locked`` in ``modules/revorc``, from this project:
 ``uv run python demo/run_revorc_demo.py [--repeats 5] [--port 8766]`` (``just demo-revorc`` does both).
 """
 
@@ -50,7 +50,7 @@ DESCRIPTION = "Evaluate a representative year with RevORC in its process and ove
 """The command's description."""
 TANGO_ROOT = Path(tango_core.__file__).resolve().parents[2]
 """The TANGO-core checkout, which holds the RevORC server's project."""
-REVORC_PROJECT = TANGO_ROOT / "servers" / "revorc"
+REVORC_PROJECT = TANGO_ROOT / "modules" / "revorc"
 """The RevORC server's uv project, with RevORC's own environment."""
 REVORC_BIN = REVORC_PROJECT / ".venv" / ("Scripts" if os.name == "nt" else "bin")
 """Where RevORC's environment keeps its commands: ``python`` and ``tango-revorc-serve``."""

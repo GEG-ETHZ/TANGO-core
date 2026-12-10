@@ -15,8 +15,8 @@ from points import CONFIG, CONFIG_DIR, HEAT_POINT, OFF_POINT, POWER_POINT
 
 from tango_module_sdk.contract.routes import CREATE_SESSION, EVALUATE, INFO
 from tango_module_sdk.contract.surface_plant import OperatingPoints, PlantResults, PlantSetup
-from tango_revorc_server.plant import RevOrcPlant
-from tango_revorc_server.serve import main, revorc_app
+from tango_revorc_module.plant import RevOrcPlant
+from tango_revorc_module.serve import main, revorc_app
 
 BATCH = OperatingPoints(points=[POWER_POINT, HEAT_POINT, OFF_POINT])
 

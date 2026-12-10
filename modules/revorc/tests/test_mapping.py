@@ -11,7 +11,7 @@ from points import HEAT_POINT, OFF_POINT, POWER_POINT
 
 from tango_module_sdk.contract.envelope import ModelConfigurationError
 from tango_module_sdk.contract.surface_plant import InputRange, OperatingPoint, PlantMode
-from tango_revorc_server.mapping import (
+from tango_revorc_module.mapping import (
     celsius_to_kelvin,
     kelvin_to_celsius,
     pascal_to_bar,

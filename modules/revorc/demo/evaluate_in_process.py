@@ -6,7 +6,7 @@ The demo (``packages/tango-universal-connector/demo/run_revorc_demo.py``) runs t
 environment with the same points it sends over HTTP. It evaluates them ``--repeats`` times with
 the module the server serves, and writes the settings, the results and each evaluation's time.
 
-Usage, from ``servers/revorc``:
+Usage, from ``modules/revorc``:
 ``uv run python demo/evaluate_in_process.py --points points.json --out in_process.json``
 """
 
@@ -26,8 +26,8 @@ from tango_module_sdk.contract.surface_plant import (
     PlantSettings,
     PlantSetup,
 )
-from tango_revorc_server.plant import RevOrcPlant
-from tango_revorc_server.serve import DEFAULT_CONFIG_DIR
+from tango_revorc_module.plant import RevOrcPlant
+from tango_revorc_module.serve import DEFAULT_CONFIG_DIR
 
 DEFAULT_CONFIG = "revorc_module.yaml"
 """The module config the demo opens its session with."""

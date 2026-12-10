@@ -19,8 +19,8 @@ from tango_module_sdk.contract.surface_plant import (
     PlantSettings,
     PlantSetup,
 )
-from tango_revorc_server.mapping import celsius_to_kelvin, revorc_row
-from tango_revorc_server.plant import RevOrcPlant
+from tango_revorc_module.mapping import celsius_to_kelvin, revorc_row
+from tango_revorc_module.plant import RevOrcPlant
 
 BATCH = OperatingPoints(points=[POWER_POINT, HEAT_POINT, OFF_POINT])
 

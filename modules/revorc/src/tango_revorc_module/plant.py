@@ -24,8 +24,8 @@ from tango_module_sdk.contract.surface_plant import (
     PlantSettings,
     PlantSetup,
 )
-from tango_revorc_server.config import RevOrcConfig, read_config
-from tango_revorc_server.mapping import REQUIRED_INPUTS, point_result, revorc_row, validity_ranges
+from tango_revorc_module.config import RevOrcConfig, read_config
+from tango_revorc_module.mapping import REQUIRED_INPUTS, point_result, revorc_row, validity_ranges
 
 MODEL_NAME = "RevORCHP-SM"
 """The model, as the session reports it."""

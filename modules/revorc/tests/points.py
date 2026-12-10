@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tango_module_sdk.contract.surface_plant import OperatingPoint, PlantMode
-from tango_revorc_server.mapping import celsius_to_kelvin
+from tango_revorc_module.mapping import celsius_to_kelvin
 
 CONFIG_DIR = Path(__file__).parents[1] / "configs"
 """The module configs the server ships."""

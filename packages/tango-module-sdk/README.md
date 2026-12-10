@@ -43,7 +43,7 @@ uvicorn.run(create_surface_plant_app(MyPlant, model_name="My plant"), port=8766)
 class). A type checker checks that the class matches the contract (`modules.SurfacePlantModel`).
 A repeatable model, such as a reservoir loop, answers `describe`, `start`, `trial` and `commit`
 instead (`modules.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves it.
-`servers/revorc` is a complete example.
+`modules/revorc` is a complete example.
 
 ## Registering a module, so TANGO finds it by name
 
@@ -68,7 +68,7 @@ Once the package is installed, TANGO finds the entry by the name a config gives 
 checks it is of the kind the config plugs it into, and reaches the model through that kind's
 in-process adapter. The kind is the entry's type (`SurfacePlantModule`, `SubsurfaceLoopModule`),
 never a string. A server can build its sessions from the same entry, as RevORC's does
-(`servers/revorc/src/tango_revorc_server/module.py`).
+(`modules/revorc/src/tango_revorc_module/module.py`).
 
 ## Layout
 

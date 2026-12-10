@@ -311,9 +311,9 @@ tango-module-sdk = { workspace = true }
 # dependencies; they share uv.lock. A plain `uv sync` installs tango-core with the one member it
 # depends on, tango-module-sdk (pydantic only); `uv sync --all-packages` installs the others too.
 members = ["packages/*"]
-# Model servers keep their own environment and lock: their pins (RevORC's scikit-learn, pandas) must
-# not reach TANGO's lock, which every workspace member shares.
-exclude = ["servers/*"]
+# A module whose pins must not reach TANGO's lock, which every workspace member shares, keeps its
+# own environment and lock: RevORC (its scikit-learn, pandas).
+exclude = ["modules/revorc"]
 
 [tool.uv]
 # Common uv commands:
@@ -335,8 +335,8 @@ exclude = [
 ]
 
 [tool.ruff.lint.isort]
-# The packages of this repository: tango_core in src/, those in packages/, and the servers in servers/.
-known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector", "tango_revorc_server"]
+# The packages of this repository: tango_core in src/, those in packages/, and the modules in modules/.
+known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector", "tango_revorc_module"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.format]

@@ -11,7 +11,7 @@ from points import CONFIG, CONFIG_DIR, POWER_POINT
 from tango_module_sdk.contract.surface_plant import OperatingPoints, PlantSetup
 from tango_module_sdk.modules import MODULE_ENTRY_POINT_GROUP, SurfacePlantModule
 from tango_module_sdk.sessions import StatelessModel
-from tango_revorc_server.module import REVORC
+from tango_revorc_module.module import REVORC
 
 
 def test_the_installed_package_registers_revorc_as_a_surface_plant() -> None:

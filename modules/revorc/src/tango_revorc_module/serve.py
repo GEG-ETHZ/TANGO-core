@@ -18,7 +18,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from tango_module_sdk.server import create_surface_plant_app
-from tango_revorc_server.module import REVORC
+from tango_revorc_module.module import REVORC
 
 DEFAULT_CONFIG_DIR = Path("configs")
 """The module configs, relative to where the server starts."""

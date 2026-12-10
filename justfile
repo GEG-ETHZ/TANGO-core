@@ -176,20 +176,20 @@ test-connector:
 demo-connector years="3":
     cd packages/tango-universal-connector && uv run --group raft python demo/run_raft_demo.py --years {{years}}
 
-# The RevORC server, servers/revorc/ (experimental): its own uv project with RevORC's pinned versions, outside
+# The RevORC module, modules/revorc/ (experimental): its own uv project with RevORC's pinned versions, outside
 # the workspace, so `uv run` there builds RevORC's environment, not TANGO's. fmt and lint above cover it.
 
-# Type-check the RevORC server (mypy strict on its sources and tests) in RevORC's environment
+# Type-check the RevORC module (mypy strict on its sources and tests) in RevORC's environment
 typecheck-revorc:
-    cd servers/revorc && uv run mypy
+    cd modules/revorc && uv run mypy
 
-# Run the RevORC server's tests against RevORC itself, in RevORC's environment
+# Run the RevORC module's tests against RevORC itself, in RevORC's environment
 test-revorc:
-    cd servers/revorc && uv run python -X warn_default_encoding -m pytest
+    cd modules/revorc && uv run python -X warn_default_encoding -m pytest
 
 # Evaluate a representative year (288 hours) with RevORC in its process and over HTTP from TANGO's, and compare
 demo-revorc repeats="5":
-    cd servers/revorc && uv sync --locked
+    cd modules/revorc && uv sync --locked
     cd packages/tango-universal-connector && uv run python demo/run_revorc_demo.py --repeats {{repeats}}
 
 # Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the module SDK's and the universal connector's

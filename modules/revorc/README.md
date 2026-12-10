@@ -1,4 +1,4 @@
-# RevORC server: a surface-plant module in its own environment
+# RevORC module: a surface-plant module in its own environment
 
 RevORC, NTUA's reversible ORC / heat-pump module (the surrogate models of
 [RevORCHP-SM](https://github.com/trx09009/RevORCHP-SM-1.0.2), Apache-2.0), served over TANGO's
@@ -7,9 +7,10 @@ the exact versions RevORC was tested with (pandas 3.0.2, scikit-learn 1.8.0), wh
 its own (pandas below 3), so neither has to change for the other. This is the separate-process
 fallback of TANGO-core's RevORC design (PR #158, D2), built on the connector.
 
-The server installs only TANGO's module SDK (`packages/tango-module-sdk`: the contracts and the
-server), never tango-core. TANGO reaches it with `HttpSurfacePlantBackend` (`evaluate`, `bounds`),
-from TANGO's side of the connector.
+The module installs only TANGO's module SDK (`packages/tango-module-sdk`: the contracts and the
+server), never tango-core. It registers itself as `revorc` under the `tango.modules` entry-point
+group (`tango_revorc_module.module:REVORC`). Over REST, TANGO reaches its server with
+`HttpSurfacePlantBackend` (`evaluate`, `bounds`), from TANGO's side of the connector.
 
 ## Running it
 

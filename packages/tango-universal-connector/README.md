@@ -42,7 +42,7 @@ repository, so where the connector goes on `main` is still open.
    included, and both sides validate with the same rules.
 
 5. **A second module type uses the same SDK.** RevORC, served from its own environment
-   (`servers/revorc/`, with the versions it was tested with), gives exactly the same results
+   (`modules/revorc/`, with the versions it was tested with), gives exactly the same results
    over HTTP as in its own process (table below).
 
 A commit that never reaches the server, injected for a check, fails three of TANGO's own
@@ -183,7 +183,7 @@ On the same branch, in `src/tango_core/`:
 | `tests/test_surface_plant.py` | The surface-plant contract over real HTTP, with a stand-in plant |
 | `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The RAFT demo: its processes, its time breakdown, its comparison |
 | `tests/test_run_revorc_demo.py` | The RevORC demo: its year, its comparison, its timings |
-| `../../servers/revorc/` | The RevORC server, a uv project of its own: RevORC behind the surface-plant contract |
+| `../../modules/revorc/` | The RevORC server, a uv project of its own: RevORC behind the surface-plant contract |
 
 ## The REST API
 

@@ -14,7 +14,7 @@ Read before any change:
 |---|---|
 | Package | `tango_core` (distribution `tango-core`), Python 3.11 to 3.13 (developed on 3.11), in `src/tango_core/` |
 | Other packages | In `packages/<name>/`, members of the uv workspace with their own dependencies (experimental, on this branch): `tango_module_sdk`, the contracts and server a module's server installs, without tango-core (tango-core depends on its contracts); `tango_universal_connector`, TANGO's side; see their READMEs |
-| Model servers | In `servers/<name>/`, uv projects outside the workspace, each with its model's own pinned environment and lock: `servers/revorc/` (experimental, on this branch) serves RevORC with the module SDK, see its README |
+| Modules | In `modules/<name>/` (experimental, on this branch): a model behind its kind's contract, registered under the `tango.modules` entry-point group and served with the module SDK. `modules/revorc/` (`tango_revorc_module`) is a uv project outside the workspace, with RevORC's own pinned environment and lock; see its README |
 | Entry points | `tango_core` (`run`, `validate`, `init`), `tango_core.workflows.workflow.Workflow` |
 | Environment | `uv sync`; tasks in `justfile` |
 | Checks | `just check` = ruff format, ruff lint, mypy strict, ty, pytest, then the module SDK's and the universal connector's mypy, ty and tests |
