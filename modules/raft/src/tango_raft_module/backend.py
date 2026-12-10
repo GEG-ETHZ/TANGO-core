@@ -54,6 +54,7 @@ from tango_module_sdk.contract.subsurface_loop import (
     LoopTrialResult,
     LoopWellProfile,
     ModelStatistic,
+    SiteSetting,
     WellheadCondition,
     WellheadValues,
 )
@@ -66,15 +67,24 @@ logger = logging.getLogger(__name__)
 RAFT_FLUID_TYPES: dict[str, str] = {"H2O": "Water"}
 """TANGO's fluid name -> RAFT's ``material.fluid.fluid_type``, for the fluids this module supports."""
 
-RAFT_SETTING_NAMES: dict[str, str] = {
-    "fluid": "material.fluid.fluid_type",
-    "rock_density": "material.solid.density",
-    "rock_specific_heat": "material.solid.specific_heat",
-    "rock_thermal_conductivity": "material.solid.therm_cond",
-    "surface_temperature": "initial_conditions.T_ini",
-    "thermal_gradient": "initial_conditions.T_grad",
+RAFT_SETTING_SOURCES: dict[SiteSetting, str] = {
+    SiteSetting.FLUID: "material.fluid.fluid_type",
+    SiteSetting.ROCK_DENSITY: "material.solid.density",
+    SiteSetting.ROCK_SPECIFIC_HEAT: "material.solid.specific_heat",
+    SiteSetting.ROCK_THERMAL_CONDUCTIVITY: "material.solid.therm_cond",
+    SiteSetting.SURFACE_TEMPERATURE: "initial_conditions.T_ini",
+    SiteSetting.THERMAL_GRADIENT: "initial_conditions.T_grad",
 }
-"""``LoopSettings`` field -> the RAFT template key it comes from, so a mismatch names the key to change."""
+"""Each site setting -> the RAFT template key it comes from, so a mismatch names the key to change."""
+
+MASS_RATE_REL_TOL = 1e-3
+"""How closely RAFT conserves mass: its production (outlet) flow counts as the loop's mass rate,
+which TANGO sets at the inlet, within this relative tolerance.
+
+With no leak-off (``perforation_conductance: 0``) the two agree up to RAFT's solver tolerance
+(context: RAFT's finite element solution conserves mass over the whole well, not element by
+element, and its template's ``NR_tol`` sets how closely, so a smaller ``NR_tol`` tightens it; see
+RAFT's theory.md). Fluid actually lost to the rock would show up as far more than this."""
 
 REL_TOL = 1e-9
 """Relative tolerance for the values a template gives per rock region to count as one value."""
@@ -157,30 +167,37 @@ class RaftBackend:
         check_coupling_groups(inlet_bc, outlet_bc, template)
         return LoopSettings(
             fluid=tango_fluid_name(str(material["fluid"]["fluid_type"]), template),
-            rock_density=single_value(solid["density"], RAFT_SETTING_NAMES["rock_density"], template),
+            rock_density=single_value(
+                solid["density"],
+                RAFT_SETTING_SOURCES[SiteSetting.ROCK_DENSITY],
+                template,
+            ),
             rock_specific_heat=single_value(
                 solid["specific_heat"],
-                RAFT_SETTING_NAMES["rock_specific_heat"],
+                RAFT_SETTING_SOURCES[SiteSetting.ROCK_SPECIFIC_HEAT],
                 template,
             ),
             rock_thermal_conductivity=single_value(
                 solid["therm_cond"],
-                RAFT_SETTING_NAMES["rock_thermal_conductivity"],
+                RAFT_SETTING_SOURCES[SiteSetting.ROCK_THERMAL_CONDUCTIVITY],
                 template,
             ),
             surface_temperature=single_value(
                 initial["T_ini"],
-                RAFT_SETTING_NAMES["surface_temperature"],
+                RAFT_SETTING_SOURCES[SiteSetting.SURFACE_TEMPERATURE],
                 template,
             ),
             thermal_gradient=single_value(
                 initial["T_grad"],
-                RAFT_SETTING_NAMES["thermal_gradient"],
+                RAFT_SETTING_SOURCES[SiteSetting.THERMAL_GRADIENT],
                 template,
             ),
             segment_lengths=template_segment_lengths(config, template),
             injection_wellhead_conditions=group_conditions(inlet_bc),
             production_wellhead_conditions=group_conditions(outlet_bc),
+            mass_rate_rel_tol=MASS_RATE_REL_TOL,
+            liquid_only=True,  # RAFT's model is single-phase, and this module supports liquid water only
+            setting_sources=RAFT_SETTING_SOURCES,
         )
 
     def describe(self, setup: LoopGeometry) -> LoopSettings:
@@ -366,7 +383,7 @@ def tango_fluid_name(fluid_type: str, template: Path) -> str:
         if raft_name.lower() == fluid_type.lower():
             return tango_name
     raise ModelConfigurationError(
-        f"RAFT template {str(template)!r} sets {RAFT_SETTING_NAMES['fluid']} = {fluid_type!r}; the RAFT module "
+        f"RAFT template {str(template)!r} sets {RAFT_SETTING_SOURCES[SiteSetting.FLUID]} = {fluid_type!r}; the RAFT module "
         f"supports {sorted(RAFT_FLUID_TYPES.values())}.",
     )
 

@@ -67,8 +67,23 @@ class LoopGeometry(BaseModel):
         return (self.injection_length, self.horizontal_length, self.production_length)
 
 
+class SiteSetting(StrEnum):
+    """A setting of the site a loop model reports (a ``LoopSettings`` field), which TANGO compares with its config."""
+
+    FLUID = "fluid"
+    ROCK_DENSITY = "rock_density"
+    ROCK_SPECIFIC_HEAT = "rock_specific_heat"
+    ROCK_THERMAL_CONDUCTIVITY = "rock_thermal_conductivity"
+    SURFACE_TEMPERATURE = "surface_temperature"
+    THERMAL_GRADIENT = "thermal_gradient"
+
+
 class LoopSettings(BaseModel):
-    """What a loop model reports about its own setup, for TANGO to compare with its config."""
+    """What a loop model reports about its own setup, for TANGO to compare with its config.
+
+    The last three fields say how TANGO is to check the model: how closely it conserves mass,
+    whether it represents liquid only, and where in its own config each site setting comes from.
+    """
 
     model_config = MESSAGE_CONFIG
 
@@ -90,6 +105,16 @@ class LoopSettings(BaseModel):
     """What the model holds fixed at the injection wellhead."""
     production_wellhead_conditions: frozenset[WellheadCondition]
     """What the model holds fixed at the production wellhead."""
+    mass_rate_rel_tol: float = Field(gt=0, lt=1)
+    """How closely the model's solver conserves mass: TANGO accepts the mass rate the model returns
+    at either wellhead within this relative tolerance of the loop's, and refuses the trial otherwise."""
+    liquid_only: bool = False
+    """The model represents compressed liquid only: TANGO refuses an outlet at or above saturation,
+    or above the critical temperature, as a ``SaturationError``."""
+    setting_sources: dict[SiteSetting, str] = Field(default_factory=dict)
+    """Where in the model's own config each site setting comes from (RAFT: ``rock_density`` is
+    ``material.solid.density``), so a mismatch names the key to change; a setting left out is
+    named as itself."""
 
 
 class InjectionWellheadInputs(BaseModel):

@@ -20,8 +20,15 @@ from tango_module_sdk.contract.subsurface_loop import (
     LoopTrialDiagnostics,
     LoopTrialInputs,
     ProductionWellheadInputs,
+    SiteSetting,
 )
-from tango_raft_module.backend import COUNT_UNIT, RaftBackend, RaftVerbosity, raft_model_class
+from tango_raft_module.backend import (
+    COUNT_UNIT,
+    MASS_RATE_REL_TOL,
+    RaftBackend,
+    RaftVerbosity,
+    raft_model_class,
+)
 
 ONE_YEAR = 31_536_000.0
 """One trial's length (s)."""
@@ -57,6 +64,16 @@ def started_raft(template: Path, run_dir: Path) -> RaftBackend:
     run_dir.mkdir()
     backend.start(run_dir, None)
     return backend
+
+
+def test_raft_reports_how_tango_is_to_check_it(raft_template: Path) -> None:
+    """RAFT reports its mass tolerance, that it represents liquid only, and its template key for each site setting."""
+    settings = RaftBackend(raft_template).describe(GEOMETRY)
+
+    assert settings.mass_rate_rel_tol == MASS_RATE_REL_TOL
+    assert settings.liquid_only
+    assert set(settings.setting_sources) == set(SiteSetting)
+    assert settings.setting_sources[SiteSetting.ROCK_DENSITY] == "material.solid.density"
 
 
 def test_diagnostics_report_the_last_trials_statistics_and_well_profile(

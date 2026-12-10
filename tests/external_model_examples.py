@@ -35,6 +35,8 @@ INJECTION_PRESSURE_GUESS = 1.5e6
 """Pressure of the inlet stream (Pa), the example's starting guess for the injection pressure."""
 PRODUCTION_PRESSURE = 7.0e6
 """Pressure the loop delivers at the production wellhead (Pa), the example's ``target_extraction_pressure``."""
+MASS_RATE_REL_TOL = 1e-9
+"""How closely a model of the example conserves mass, as it reports it: float noise only."""
 
 
 def example_config() -> dict[str, Any]:
@@ -88,6 +90,7 @@ def example_settings() -> LoopSettings:
         ),
         injection_wellhead_conditions=frozenset({WellheadCondition.MASS_RATE, WellheadCondition.TEMPERATURE}),
         production_wellhead_conditions=frozenset({WellheadCondition.PRESSURE}),
+        mass_rate_rel_tol=MASS_RATE_REL_TOL,
     )
 
 

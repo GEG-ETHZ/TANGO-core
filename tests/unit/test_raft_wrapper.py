@@ -260,24 +260,6 @@ def test_missing_mesh_points_at_dvc(config: dict[str, Any], raft_template: Path)
         wf.run()
 
 
-@pytest.mark.parametrize(
-    ("P", "T", "is_liquid"),
-    [
-        (1.0e6, 400.0, True),  # compressed liquid below the critical pressure
-        (1.0e6, 500.0, False),  # boiling at 1 MPa (saturation ~453 K)
-        (3.0e7, 500.0, True),  # above the critical pressure, below the critical temperature: can't boil
-        (3.0e7, 700.0, False),  # supercritical
-    ],
-)
-def test_liquid_check_handles_pressures_above_critical(P: float, T: float, is_liquid: bool) -> None:
-    """Deep well nodes sit above water's critical pressure, where there is no saturation temperature."""
-    if is_liquid:
-        raft_wrapper._check_liquid("H2O", P, T, "HEOS")  # noqa: SLF001
-    else:
-        with pytest.raises(SaturationError):
-            raft_wrapper._check_liquid("H2O", P, T, "HEOS")  # noqa: SLF001
-
-
 def test_raft_is_quiet_by_default_whatever_tangos_log_level(
     config: dict[str, Any],
     caplog: pytest.LogCaptureFixture,

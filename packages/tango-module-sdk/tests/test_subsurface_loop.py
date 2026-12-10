@@ -11,13 +11,29 @@ from pydantic import ValidationError
 
 from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
+    LoopSettings,
     LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialResult,
     LoopWellProfile,
     ModelStatistic,
+    SiteSetting,
+    WellheadCondition,
     WellheadValues,
 )
+
+EXAMPLE_SETTINGS: dict[str, object] = {
+    "fluid": "H2O",
+    "rock_density": 2650.0,
+    "rock_specific_heat": 1000.0,
+    "rock_thermal_conductivity": 3.0,
+    "surface_temperature": 288.15,
+    "thermal_gradient": 0.03,
+    "segment_lengths": (2000.0, 3000.0, 2000.0),
+    "injection_wellhead_conditions": frozenset({WellheadCondition.MASS_RATE, WellheadCondition.TEMPERATURE}),
+    "production_wellhead_conditions": frozenset({WellheadCondition.PRESSURE}),
+}
+"""What a loop model reports about a site, without how TANGO is to check it."""
 
 
 def test_a_non_finite_value_is_rejected_when_a_message_is_built() -> None:
@@ -98,3 +114,39 @@ def test_a_statistic_carries_its_unit_and_a_name_that_fits_a_column() -> None:
         ModelStatistic(value=1.0, unit="")
     with pytest.raises(ValidationError):
         LoopTrialDiagnostics(statistics={"accepted steps [-]": ModelStatistic(value=12, unit="-")})
+
+
+def test_a_model_reports_how_closely_it_conserves_mass() -> None:
+    """The mass tolerance is the model's to report: required, and a fraction strictly between 0 and 1."""
+    with pytest.raises(ValidationError, match="mass_rate_rel_tol"):
+        LoopSettings.model_validate(EXAMPLE_SETTINGS)
+    for tolerance in (0.0, 1.0):
+        with pytest.raises(ValidationError, match="mass_rate_rel_tol"):
+            LoopSettings.model_validate({**EXAMPLE_SETTINGS, "mass_rate_rel_tol": tolerance})
+
+
+def test_a_model_is_taken_to_represent_any_phase_and_name_no_sources_unless_it_says_so() -> None:
+    """Without ``liquid_only`` and ``setting_sources``, TANGO judges no phase and names its own settings."""
+    settings = LoopSettings.model_validate({**EXAMPLE_SETTINGS, "mass_rate_rel_tol": 1e-3})
+
+    assert not settings.liquid_only
+    assert settings.setting_sources == {}
+
+
+def test_a_setting_source_names_a_site_setting() -> None:
+    """Sources are keyed by site setting, over REST as in process; another key is refused."""
+    settings = LoopSettings.model_validate_json(
+        LoopSettings.model_validate(
+            {
+                **EXAMPLE_SETTINGS,
+                "mass_rate_rel_tol": 1e-3,
+                "setting_sources": {SiteSetting.ROCK_DENSITY: "material.solid.density"},
+            },
+        ).model_dump_json(),
+    )
+    assert settings.setting_sources == {SiteSetting.ROCK_DENSITY: "material.solid.density"}
+
+    with pytest.raises(ValidationError, match="setting_sources"):
+        LoopSettings.model_validate(
+            {**EXAMPLE_SETTINGS, "mass_rate_rel_tol": 1e-3, "setting_sources": {"rock_colour": "x"}},
+        )

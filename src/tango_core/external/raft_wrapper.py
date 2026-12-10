@@ -8,9 +8,9 @@ checks, records) is ``ExternalLoopWrapper`` (``tango_core.external.loop_wrapper`
 is the RAFT module (package ``tango-raft-module``, ``modules/raft``), which TANGO finds by its
 registered name, ``raft``, and reaches through the subsurface loop's in-process adapter
 (``InProcessLoopBackend``), or on a server with ``server_url``. tango-core never imports it.
-This module is what stays on TANGO's side: the template the module reads, how to reach RAFT,
-RAFT's tolerance for mass conservation and its names for the site's settings, and the check that
-RAFT's outlet is a liquid.
+This module is what stays on TANGO's side: the template the module reads, and how to reach RAFT.
+RAFT reports its own tolerance for mass conservation, its template keys for the site's settings,
+and that it represents liquid only.
 
 tango converts between enthalpy and RAFT's temperatures with its own fluid
 properties, not with the equation of state RAFT itself uses, which the
@@ -40,36 +40,21 @@ instead of in this process. tango's conversions, checks and records stay in this
 
 from __future__ import annotations
 
-import functools
-from collections.abc import Mapping
 from pathlib import Path
 from typing import ClassVar
 
-from CoolProp import CoolProp as CP
 from pydantic import Field, PrivateAttr
 
-from tango_core.core.errors import ConfigError, SaturationError
-from tango_core.core.fluid_state import FluidState
+from tango_core.core.errors import ConfigError
 from tango_core.external.in_process import DEFAULT_MODULE_LOG_LEVEL, InProcessLoopBackend
 from tango_core.external.loop_wrapper import ExternalLoopWrapper, LoopModelBackend
 from tango_core.external.module_log_levels import requested_module_log_level
 from tango_core.external.modules import load_module
 from tango_module_sdk.contract.envelope import LogLevel
-from tango_module_sdk.contract.subsurface_loop import LoopTrialInputs, LoopTrialResult
 from tango_module_sdk.modules import SubsurfaceLoopModule
 
 RAFT_MODULE_NAME = "raft"
 """The name the RAFT module registers under the ``tango.modules`` entry-point group."""
-
-RAFT_SETTING_NAMES: dict[str, str] = {
-    "fluid": "material.fluid.fluid_type",
-    "rock_density": "material.solid.density",
-    "rock_specific_heat": "material.solid.specific_heat",
-    "rock_thermal_conductivity": "material.solid.therm_cond",
-    "surface_temperature": "initial_conditions.T_ini",
-    "thermal_gradient": "initial_conditions.T_grad",
-}
-"""``LoopSettings`` field -> the RAFT template key it comes from, so a mismatch names the key to change."""
 
 
 def _connector_backend(server_url: str, log_level: LogLevel | None) -> LoopModelBackend:
@@ -96,17 +81,6 @@ class RaftWrapper(ExternalLoopWrapper):
 
     model_name: ClassVar[str] = "RAFT"
     output_name: ClassVar[str] = "raft"
-    mass_rate_rel_tol: ClassVar[float] = 1e-3
-    """RAFT's production (outlet) flow counts as the loop's mass rate, which tango sets at the inlet,
-    within this relative tolerance.
-
-    With no leak-off (``perforation_conductance: 0``) the two agree up to
-    RAFT's solver tolerance (context: RAFT's finite element solution
-    conserves mass over the whole well, not element by element, and its
-    template's ``NR_tol`` sets how closely, so a smaller ``NR_tol`` tightens
-    it; see RAFT's theory.md). Fluid actually lost to the rock would show up
-    as far more than this."""
-    setting_names: ClassVar[Mapping[str, str]] = RAFT_SETTING_NAMES
 
     template: str = Field(frozen=True)
     """Path to the RAFT config template (absolute, or relative to the working
@@ -138,52 +112,3 @@ class RaftWrapper(ExternalLoopWrapper):
             else:
                 self._raft = _connector_backend(self.server_url, log_level)
         return self._raft
-
-    def _check_result(
-        self,
-        t_start: float,
-        t_end: float,
-        inputs: LoopTrialInputs,
-        result: LoopTrialResult,
-    ) -> None:
-        """Raise unless both wellheads carry the loop's mass rate and the outlet is liquid.
-
-        Raises:
-            ConfigError: A wellhead's mass rate strays from the loop's by more than ``mass_rate_rel_tol``.
-            SaturationError: The outlet is not a compressed liquid, which RAFT's single-phase model
-                can't represent.
-        """
-        super()._check_result(t_start, t_end, inputs, result)
-        common = self._shared_common()
-        production = result.production_wellhead
-        _check_liquid(common.fluid_name, production.pressure, production.temperature, common.coolprop_backend)
-
-
-@functools.cache
-def _critical_point(fluid: str, backend: str) -> tuple[float, float]:
-    """``fluid``'s critical pressure (Pa) and temperature (K)."""
-    state = CP.AbstractState(backend, fluid)
-    return state.trivial_keyed_output(CP.iP_critical), state.trivial_keyed_output(CP.iT_critical)
-
-
-def _check_liquid(fluid: str, P: float, T: float, backend: str) -> None:
-    """Raise ``SaturationError`` if (``P``, ``T``) is not a compressed liquid.
-
-    RAFT's model is single-phase, and the wrapper supports it for liquid
-    water only. Above the critical pressure the fluid can't boil, so it
-    counts as liquid while ``T`` is below the critical temperature.
-    """
-    P_critical, T_critical = _critical_point(fluid, backend)
-    if P_critical <= P:
-        if T_critical <= T:
-            raise SaturationError(
-                f"RAFT's well outlet at {P:.6g} Pa and {T:.6g} K is supercritical; the RAFT coupling "
-                "supports liquid water only.",
-            )
-        return
-    saturation_temperature = FluidState.with_PQ(fluid, P, 0.0, backend).T
-    if saturation_temperature <= T:
-        raise SaturationError(
-            f"RAFT's well outlet at {P:.6g} Pa and {T:.6g} K is at or above saturation "
-            f"({saturation_temperature:.6g} K); RAFT's single-phase model can't represent boiling.",
-        )

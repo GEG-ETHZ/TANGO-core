@@ -8,7 +8,6 @@ also show what TANGO records for a model that reports less than RAFT.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from typing import ClassVar
 
 import pytest
@@ -26,14 +25,25 @@ from external_model_examples import (
 from pydantic import PrivateAttr
 from stand_in_loop import StandInBackend
 
-from tango_core.core.errors import ConfigError
+from tango_core.core.errors import ConfigError, SaturationError
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.stream import Stream
 from tango_core.external.loop_wrapper import ExternalLoopResult, ExternalLoopWrapper
-from tango_module_sdk.contract.subsurface_loop import LoopSettings, LoopTrialDiagnostics, ModelStatistic
+from tango_module_sdk.contract.subsurface_loop import (
+    LoopSettings,
+    LoopTrialDiagnostics,
+    LoopTrialInputs,
+    LoopTrialResult,
+    ModelStatistic,
+    SiteSetting,
+)
 
 STEPS = ModelStatistic(value=7, unit="-")
 """A statistic the stand-in reports: a count."""
+LEAK = 1e-4
+"""The share of the loop's mass rate the leaky stand-in loses between the wellheads."""
+BOILING_PRESSURE = 1.0e4
+"""A production pressure (Pa) at which water boils below the example's injection temperature."""
 
 
 class ReportingStandIn(StandInBackend):
@@ -50,13 +60,27 @@ class ReportingStandIn(StandInBackend):
         return self.reported
 
 
+class LeakyStandIn(ReportingStandIn):
+    """The stand-in loop, delivering ``LEAK`` less mass at the production wellhead than it takes in."""
+
+    def trial(self, t_start: float, t_end: float, inputs: LoopTrialInputs) -> LoopTrialResult:
+        """Run the stand-in's trial, then take ``LEAK`` of the mass rate off the production wellhead."""
+        result = super().trial(t_start, t_end, inputs)
+        production = result.production_wellhead
+        leaked = production.model_copy(update={"mass_rate": production.mass_rate * (1.0 - LEAK)})
+        return result.model_copy(update={"production_wellhead": leaked})
+
+
+def reporting(settings_update: dict[str, object]) -> ReportingStandIn:
+    """Return the stand-in loop reporting the example's settings with ``settings_update`` applied."""
+    return ReportingStandIn(LoopTrialDiagnostics(), example_settings().model_copy(update=settings_update))
+
+
 class StandInLoopWrapper(ExternalLoopWrapper):
     """TANGO's side of the stand-in loop: only what a loop model's wrapper has to name."""
 
     model_name: ClassVar[str] = "stand-in loop"
     output_name: ClassVar[str] = "stand_in"
-    mass_rate_rel_tol: ClassVar[float] = 1e-9
-    setting_names: ClassVar[Mapping[str, str]] = {"rock_density": "rock.rho"}
 
     # The backend the tests hand in (see ``around``).
     _stand_in: ReportingStandIn | None = PrivateAttr(default=None)
@@ -138,8 +162,44 @@ def test_a_statistic_named_like_a_recorded_value_is_refused_and_leaves_nothing_t
 
 def test_settings_that_disagree_with_the_site_name_the_models_own_keys() -> None:
     """A model setting that disagrees with TANGO's site is a ConfigError naming the model's key for it."""
-    settings = example_settings().model_copy(update={"rock_density": 2000.0})
+    settings = example_settings().model_copy(
+        update={"rock_density": 2000.0, "setting_sources": {SiteSetting.ROCK_DENSITY: "rock.rho"}},
+    )
     wrapper = StandInLoopWrapper.around(ReportingStandIn(LoopTrialDiagnostics(), settings))
 
     with pytest.raises(ConfigError, match=r"rock\.rho = 2000"):
         wrapper.prepare(example_common(), example_geometry())
+
+
+@pytest.mark.parametrize(("tolerance", "accepted"), [(10 * LEAK, True), (LEAK / 10, False)])
+def test_mass_is_checked_within_the_tolerance_the_model_reports(tolerance: float, accepted: bool) -> None:
+    """A wellhead's mass rate counts as the loop's within the model's own tolerance, and not beyond it."""
+    leaky = LeakyStandIn(
+        LoopTrialDiagnostics(),
+        example_settings().model_copy(update={"mass_rate_rel_tol": tolerance}),
+    )
+    wrapper = StandInLoopWrapper.around(leaky)
+    wrapper.prepare(example_common(), example_geometry())
+
+    if accepted:
+        wrapper.solve(injection_stream(), ONE_YEAR, PRODUCTION_PRESSURE)
+    else:
+        with pytest.raises(ConfigError, match=rf"production wellhead.*relative {LEAK / 10:g}"):
+            wrapper.solve(injection_stream(), ONE_YEAR, PRODUCTION_PRESSURE)
+
+
+def test_a_boiling_outlet_is_refused_for_a_model_that_represents_liquid_only() -> None:
+    """A liquid-only model's outlet above saturation is a SaturationError naming the model."""
+    wrapper = StandInLoopWrapper.around(reporting({"liquid_only": True}))
+    wrapper.prepare(example_common(), example_geometry())
+
+    with pytest.raises(SaturationError, match="stand-in loop's well outlet.*at or above saturation"):
+        wrapper.solve(injection_stream(), ONE_YEAR, BOILING_PRESSURE)
+
+
+def test_a_boiling_outlet_is_left_to_a_model_that_does_not_represent_liquid_only() -> None:
+    """Without ``liquid_only`` TANGO does not judge the outlet's phase; the model is trusted with it."""
+    wrapper = StandInLoopWrapper.around(reporting({}))
+    wrapper.prepare(example_common(), example_geometry())
+
+    wrapper.solve(injection_stream(), ONE_YEAR, BOILING_PRESSURE)

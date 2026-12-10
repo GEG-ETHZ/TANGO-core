@@ -21,7 +21,8 @@ is here:
   model's settings against TANGO's config (site, segment lengths, wellhead
   conditions), and in each trial the mass rate at both wellheads against the
   loop's. Mass flow is constant around a sealed loop, up to the model's
-  solver tolerance (``mass_rate_rel_tol``).
+  solver tolerance, which the model reports (``LoopSettings.mass_rate_rel_tol``); and for a model
+  that represents liquid only (``LoopSettings.liquid_only``), that its outlet is liquid.
 - Records. ``state``/``history`` hold, per timestep, the values at both
   wellheads, how much work the timestep took (trial solves, wall time), the
   model's own statistics of the accepted trial (``ModelStatisticsHistory``),
@@ -29,8 +30,7 @@ is here:
   The profile is recorded, not checked: it is the model's interior.
 
 A model's wrapper subclasses ``ExternalLoopWrapper``: it names the model
-(``model_name``, ``output_name``), says how closely the model conserves mass
-(``mass_rate_rel_tol``), and returns the backend that reaches the model
+(``model_name``, ``output_name``) and returns the backend that reaches the model
 (``_backend``). It may add the model's own checks by extending
 ``_check_settings`` and ``_check_result``.
 """
@@ -46,13 +46,17 @@ from typing import ClassVar, Protocol
 
 from pydantic import Field, PrivateAttr
 
-from tango_core.core.errors import ConfigError
+from tango_core.core.errors import ConfigError, SaturationError
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.locked_state import LockedState
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
-from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_settings_mismatches
+from tango_core.external.loop_checks import (
+    loop_mass_rate_mismatches,
+    loop_settings_mismatches,
+    not_liquid_reason,
+)
 from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend
 from tango_module_sdk.contract.envelope import TrialMode
 from tango_module_sdk.contract.subsurface_loop import (
@@ -217,15 +221,12 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
     output_name: ClassVar[str]
     """The name of the model's records in TANGO's outputs: ``<component>.<output_name>_<value>``
     columns, and the folder its own output files go to."""
-    mass_rate_rel_tol: ClassVar[float]
-    """Relative tolerance for the model's mass rate at either wellhead to count as the loop's: how
-    closely the model's solver conserves mass."""
-    setting_names: ClassVar[Mapping[str, str]] = {}
-    """The model's own name for a ``LoopSettings`` field, so a mismatch names the key to change."""
 
     state: ExternalLoopState = Field(default_factory=ExternalLoopState)
     history: ExternalLoopHistory = Field(default_factory=ExternalLoopHistory)
 
+    # What the model reported about its setup, from prepare(); it says how to check each trial.
+    _settings: LoopSettings | None = PrivateAttr(default=None)
     # The profile along the well of the last successful trial, recorded when it is accepted.
     _pending_profile: LoopWellProfile | None = PrivateAttr(default=None)
 
@@ -239,7 +240,7 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
         Raises:
             ConfigError: The model's settings disagree with the tango config.
         """
-        self._open(common, geometry)
+        self._settings = self._open(common, geometry)
 
     def solve(self, inlet: Stream, dt_seconds: float, P_outlet: float) -> ExternalLoopResult:
         """Run one trial over the next ``dt_seconds`` from the model's accepted state; fill ``state``.
@@ -292,7 +293,7 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
         The site (fluid, rock, initial temperature), the segment lengths and
         the conditions each wellhead fixes must all agree.
         """
-        mismatches = loop_settings_mismatches(common, setup, settings, self.setting_names)
+        mismatches = loop_settings_mismatches(common, setup, settings)
         if mismatches:
             raise ConfigError(
                 f"{self.model_name}'s settings disagree with the tango config: {'; '.join(mismatches)}. "
@@ -306,16 +307,45 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
         inputs: LoopTrialInputs,
         result: LoopTrialResult,
     ) -> None:
-        """Raise ``ConfigError`` unless both wellheads carry the loop's mass rate, within ``mass_rate_rel_tol``."""
-        mismatches = loop_mass_rate_mismatches(inputs, result, self.mass_rate_rel_tol)
+        """Raise unless both wellheads carry the loop's mass rate, and the outlet is liquid if it has to be.
+
+        Both limits are the model's own (``LoopSettings``): how closely it conserves mass
+        (``mass_rate_rel_tol``), and whether it represents liquid only (``liquid_only``).
+
+        Raises:
+            ConfigError: A wellhead's mass rate strays from the loop's by more than ``mass_rate_rel_tol``.
+            SaturationError: The model represents liquid only, and its outlet is not a compressed liquid.
+        """
+        settings = self._prepared_settings()
+        mismatches = loop_mass_rate_mismatches(inputs, result, settings.mass_rate_rel_tol)
         if mismatches:
             found = "; ".join(f"{m.mass_rate!r} kg/s at the {m.wellhead} wellhead" for m in mismatches)
             raise ConfigError(
                 f"Between t = {t_start:.6g} s and {t_end:.6g} s, {self.model_name} returned {found}, but the "
                 f"loop's mass rate is {inputs.injection_wellhead.mass_rate!r} kg/s. Mass flow is constant "
                 f"along a sealed loop, up to {self.model_name}'s solver tolerance "
-                f"(relative {self.mass_rate_rel_tol:g}).",
+                f"(relative {settings.mass_rate_rel_tol:g}).",
             )
+        if settings.liquid_only:
+            common = self._shared_common()
+            production = result.production_wellhead
+            P, T = production.pressure, production.temperature
+            reason = not_liquid_reason(common.fluid_name, P, T, common.coolprop_backend)
+            if reason is not None:
+                raise SaturationError(
+                    f"{self.model_name}'s well outlet at {P:.6g} Pa and {T:.6g} K is {reason}; "
+                    f"{self.model_name} represents compressed liquid only.",
+                )
+
+    def _prepared_settings(self) -> LoopSettings:
+        """Return what the model reported in ``prepare``.
+
+        Raises:
+            RuntimeError: ``prepare`` has not run.
+        """
+        if self._settings is None:
+            raise RuntimeError(f"{type(self).__name__}: prepare() must run before the first trial.")
+        return self._settings
 
     def _record_trial(self, result: LoopTrialResult) -> None:
         """Write the values at both wellheads, and the model's statistics of this trial, into ``state``.
