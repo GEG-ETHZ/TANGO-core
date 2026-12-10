@@ -70,18 +70,25 @@ def loop_site_mismatches(
     return mismatches
 
 
-def loop_settings_mismatches(common: Common, geometry: LoopGeometry, settings: LoopSettings) -> list[str]:
+def loop_settings_mismatches(
+    common: Common,
+    geometry: LoopGeometry,
+    settings: LoopSettings,
+    setting_names: Mapping[str, str] | None = None,
+) -> list[str]:
     """Describe every way a loop model's settings disagree with TANGO's config; empty when they agree.
 
     Args:
         common: TANGO's shared site parameters.
         geometry: The loop TANGO described to the model.
         settings: What the model reported.
+        setting_names: The model's own names for ``LoopSettings`` fields (see
+            ``loop_site_mismatches``).
 
     Returns:
         One sentence fragment per disagreement, naming both values.
     """
-    mismatches = loop_site_mismatches(common, settings)
+    mismatches = loop_site_mismatches(common, settings, setting_names)
     if not all(
         math.isclose(given, expected, rel_tol=SETTINGS_REL_TOL)
         for given, expected in zip(settings.segment_lengths, geometry.segment_lengths, strict=True)

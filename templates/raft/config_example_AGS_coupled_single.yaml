@@ -20,7 +20,7 @@
 # off by up to ~NR_tol * 12,054 of the flow: ~1.2e-3 at 1e-7. With the loop's
 # pressure set at its outlet and its mass flow at its inlet, that error lands
 # on the production flow, which tango holds to 1e-3 of the injected rate
-# (raft_wrapper._MASS_RATE_REL_TOL); year 1 of the 25-year example reached
+# (RaftWrapper.mass_rate_rel_tol); year 1 of the 25-year example reached
 # 1.24e-3 at 1e-7. At 1e-8 the same years stay within ~1e-5, and the run was
 # no slower. Lowering NR_tol is RAFT's developer's recommended fix for a mass
 # error that's too large.

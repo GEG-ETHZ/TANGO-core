@@ -33,7 +33,7 @@ from tango_core.components.well.lumped import (
 from tango_core.components.well.numerical import NumericalWellHistory, NumericalWellState
 from tango_core.core.locked_state import LockedState
 from tango_core.core.stream import Stream, StreamHistory
-from tango_core.external.raft_wrapper import RaftWrapperHistory, RaftWrapperState
+from tango_core.external.loop_wrapper import ExternalLoopHistory, ExternalLoopState
 
 # Fields whose *State type isn't a plain scalar/list LockedState and has a
 # deliberately differently-shaped *History analog instead of a literal
@@ -53,7 +53,7 @@ _PAIRS: list[tuple[type, type]] = [
     (LumpedReservoirState, LumpedReservoirHistory),
     (GraphSurfaceState, GraphSurfaceHistory),
     (GroupedSubsurfaceState, GroupedSubsurfaceHistory),
-    (RaftWrapperState, RaftWrapperHistory),
+    (ExternalLoopState, ExternalLoopHistory),
 ]
 
 

@@ -191,9 +191,9 @@ def test_template_must_agree_with_the_site(
 
 
 def test_geometry_must_match_the_template_alignment(config: dict[str, Any]) -> None:
-    """Changing a well length away from the template's alignment asks for a new mesh."""
+    """Changing a well length away from the template's alignment is a ConfigError naming both lengths."""
     config["components"]["grouped_subsurface"]["injection_well"]["well_length"] = 5000.0
-    with pytest.raises(ConfigError, match="new mesh"):
+    with pytest.raises(ConfigError, match="segment lengths"):
         Workflow(config)
 
 
@@ -206,10 +206,9 @@ def test_segments_must_share_diameter(config: dict[str, Any]) -> None:
 
 def test_unsupported_fluid_is_rejected(config: dict[str, Any]) -> None:
     """Only fluids with a RAFT fluid_type mapping are accepted."""
-    template = yaml.safe_load(RAFT_TEMPLATE.read_text(encoding="utf-8"))
     common = Workflow(config)._common.model_copy(update={"fluid_name": "CO2"})  # noqa: SLF001
     with pytest.raises(ConfigError, match="fluid_name"):
-        raft_wrapper._check_site(template, common, str(RAFT_TEMPLATE))  # noqa: SLF001
+        raft_wrapper._check_supported_fluid(common)  # noqa: SLF001
 
 
 def test_flow_lost_in_the_well_is_an_error(config: dict[str, Any]) -> None:

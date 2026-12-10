@@ -36,12 +36,12 @@ Columns `<name>.production_well_<value>`: the outputs of `production_well` · `n
 
 | Column | Meaning |
 |---|---|
-| `<name>.raft_P_inlet` | Pressure (Pa) at the well inlet (injection wellhead), solved by RAFT. |
+| `<name>.raft_P_inlet` | Pressure (Pa) at the well inlet (injection wellhead), solved by the model. |
 | `<name>.raft_T_inlet` | Temperature (K) at the well inlet (set by tango). |
 | `<name>.raft_mass_rate_inlet` | Mass flow (kg/s) into the well inlet (set by tango: the loop's mass rate). |
 | `<name>.raft_P_outlet` | Pressure (Pa) at the well outlet (production wellhead; set by tango: `target_extraction_pressure`). |
-| `<name>.raft_T_outlet` | Temperature (K) at the well outlet, solved by RAFT. |
-| `<name>.raft_mass_rate_outlet` | Mass flow (kg/s) out of the well outlet, solved by RAFT. |
-| `<name>.raft_trial_solves` | RAFT solves this timestep took, one per tango injection-enthalpy iteration. |
-| `<name>.raft_solve_seconds` | Wall time (s) of all of this timestep's RAFT trials, including the backend's checks. |
-| `<name>.raft_<statistic>` | RAFT's own statistics of the accepted trial, its internal timestep counts, under RAFT's names (`accepted_steps`, `attempts`, `cut_extrapolation`, `cut_newton`, `constraint_switches`, `dt_min_proceeds`; each is explained in `RaftBackend.diagnostics`). |
+| `<name>.raft_T_outlet` | Temperature (K) at the well outlet, solved by the model. |
+| `<name>.raft_mass_rate_outlet` | Mass flow (kg/s) out of the well outlet, solved by the model. |
+| `<name>.raft_trial_solves` | Model solves this timestep took, one per tango injection-enthalpy iteration. |
+| `<name>.raft_solve_seconds` | Wall time (s) of all of this timestep's model trials, including the backend's checks. |
+| `<name>.raft_<statistic>` | The model's own statistics of the accepted trial, under the model's names and units. |

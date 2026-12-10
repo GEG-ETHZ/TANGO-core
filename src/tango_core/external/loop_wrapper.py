@@ -1,19 +1,71 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""TANGO's records of a loop model that do not depend on the model: its own statistics, by its names.
+"""``ExternalLoopWrapper``: TANGO's side of a subsurface-loop model, whatever the model.
 
-A loop model reports statistics about each trial under names it chooses, each with its unit
-(``tango_module_sdk.contract.subsurface_loop.LoopTrialDiagnostics``). TANGO records and exports
-them as given, without knowing what they mean.
+A loop model solves the wells and the rock around them through the
+subsurface-loop contract (``tango_module_sdk.contract.subsurface_loop``).
+TANGO sends the injection wellhead's mass rate and temperature and the
+production wellhead's pressure, and the model returns the injection
+pressure, the production temperature and the mass rate at both wellheads
+(see ``tango_core.components.well.grouped_subsurface``'s "Boundary
+conditions"). Everything on TANGO's side that does not depend on the model
+is here:
+
+- Conversion. TANGO's streams carry enthalpy and the contract carries
+  temperature; the wrapper converts with TANGO's own fluid properties
+  (``FluidState``, ``common.fluid_name``/``coolprop_backend``), not with the
+  model's equation of state. The inlet temperature is converted at the inlet
+  stream's pressure, the injection pressure of the previous pass;
+  ``SystemBCIteration`` iterates until that pressure stops changing.
+- TANGO's checks of what crosses (``tango_core.external.loop_checks``): the
+  model's settings against TANGO's config (site, segment lengths, wellhead
+  conditions), and in each trial the mass rate at both wellheads against the
+  loop's. Mass flow is constant around a sealed loop, up to the model's
+  solver tolerance (``mass_rate_rel_tol``).
+- Records. ``state``/``history`` hold, per timestep, the values at both
+  wellheads, how much work the timestep took (trial solves, wall time), the
+  model's own statistics of the accepted trial (``ModelStatisticsHistory``),
+  and the accepted trial's profile along the well when the model reports one.
+  The profile is recorded, not checked: it is the model's interior.
+
+A model's wrapper subclasses ``ExternalLoopWrapper``: it names the model
+(``model_name``, ``output_name``), says how closely the model conserves mass
+(``mass_rate_rel_tol``), and returns the backend that reaches the model
+(``_backend``). It may add the model's own checks by extending
+``_check_settings`` and ``_check_result``.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import math
+from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import ClassVar, Protocol
 
-from tango_module_sdk.contract.subsurface_loop import ModelStatistic
+from pydantic import Field, PrivateAttr
+
+from tango_core.core.errors import ConfigError
+from tango_core.core.fluid_state import FluidState
+from tango_core.core.locked_state import LockedState
+from tango_core.core.specs import Common
+from tango_core.core.state_methods import StateMethods
+from tango_core.core.stream import Stream
+from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_settings_mismatches
+from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend
+from tango_module_sdk.contract.envelope import TrialMode
+from tango_module_sdk.contract.subsurface_loop import (
+    InjectionWellheadInputs,
+    LoopGeometry,
+    LoopSettings,
+    LoopTrialDiagnostics,
+    LoopTrialInputs,
+    LoopTrialResult,
+    LoopWellProfile,
+    ModelStatistic,
+    ProductionWellheadInputs,
+)
 
 
 @dataclass
@@ -36,3 +88,282 @@ class ModelStatisticsHistory:
         for column in self.values.values():
             if len(column) < self.timesteps:
                 column.append(math.nan)
+
+
+def stale_nan() -> LockedState[float]:
+    """Return a stale ``LockedState`` holding NaN."""
+    locked: LockedState[float] = LockedState(math.nan)
+    locked.mark_stale()
+    return locked
+
+
+def stale_list() -> LockedState[list[float]]:
+    """Return a stale ``LockedState`` holding an empty list."""
+    locked: LockedState[list[float]] = LockedState([])
+    locked.mark_stale()
+    return locked
+
+
+def stale_statistics() -> LockedState[dict[str, ModelStatistic]]:
+    """Return a stale ``LockedState`` holding no statistics."""
+    locked: LockedState[dict[str, ModelStatistic]] = LockedState({})
+    locked.mark_stale()
+    return locked
+
+
+@dataclass(frozen=True)
+class ExternalLoopState(StateMethods):
+    """A loop model's values for one TANGO timestep, as the model reports them."""
+
+    P_inlet: LockedState[float] = field(default_factory=stale_nan)
+    """Pressure (Pa) at the well inlet (injection wellhead), solved by the model."""
+    T_inlet: LockedState[float] = field(default_factory=stale_nan)
+    """Temperature (K) at the well inlet (set by tango)."""
+    mass_rate_inlet: LockedState[float] = field(default_factory=stale_nan)
+    """Mass flow (kg/s) into the well inlet (set by tango: the loop's mass rate)."""
+    P_outlet: LockedState[float] = field(default_factory=stale_nan)
+    """Pressure (Pa) at the well outlet (production wellhead; set by tango:
+    ``target_extraction_pressure``)."""
+    T_outlet: LockedState[float] = field(default_factory=stale_nan)
+    """Temperature (K) at the well outlet, solved by the model."""
+    mass_rate_outlet: LockedState[float] = field(default_factory=stale_nan)
+    """Mass flow (kg/s) out of the well outlet, solved by the model."""
+    trial_solves: LockedState[float] = field(default_factory=stale_nan)
+    """Model solves this timestep took, one per tango injection-enthalpy iteration."""
+    solve_seconds: LockedState[float] = field(default_factory=stale_nan)
+    """Wall time (s) of all of this timestep's model trials, including the backend's checks."""
+    statistics: LockedState[dict[str, ModelStatistic]] = field(default_factory=stale_statistics)
+    """The model's own statistics of the accepted trial, under the model's names and units."""
+    s_nodes: LockedState[list[float]] = field(default_factory=stale_list)
+    """Distance (m) along the well of each node, from the inlet (injection wellhead) to the outlet
+    (production wellhead); empty if the model reports no profile."""
+    P_nodes: LockedState[list[float]] = field(default_factory=stale_list)
+    """Pressure (Pa) at each node."""
+    T_nodes: LockedState[list[float]] = field(default_factory=stale_list)
+    """Temperature (K) at each node."""
+    h_nodes: LockedState[list[float]] = field(default_factory=stale_list)
+    """Specific enthalpy (J/kg) at each node, from (``P_nodes``, ``T_nodes``) with tango's fluid properties,
+    not the model's own equation of state."""
+
+
+@dataclass
+class ExternalLoopHistory:
+    """Per-timestep history of ``ExternalLoopState``, one list per field."""
+
+    P_inlet: list[float] = field(default_factory=list)
+    T_inlet: list[float] = field(default_factory=list)
+    mass_rate_inlet: list[float] = field(default_factory=list)
+    P_outlet: list[float] = field(default_factory=list)
+    T_outlet: list[float] = field(default_factory=list)
+    mass_rate_outlet: list[float] = field(default_factory=list)
+    trial_solves: list[float] = field(default_factory=list)
+    solve_seconds: list[float] = field(default_factory=list)
+    statistics: ModelStatisticsHistory = field(default_factory=ModelStatisticsHistory)
+    s_nodes: list[list[float]] = field(default_factory=list)
+    P_nodes: list[list[float]] = field(default_factory=list)
+    T_nodes: list[list[float]] = field(default_factory=list)
+    h_nodes: list[list[float]] = field(default_factory=list)
+
+    def record(self, state: ExternalLoopState) -> None:
+        """Append ``state`` as one timestep entry."""
+        self.P_inlet.append(state.P_inlet.get_fresh())
+        self.T_inlet.append(state.T_inlet.get_fresh())
+        self.mass_rate_inlet.append(state.mass_rate_inlet.get_fresh())
+        self.P_outlet.append(state.P_outlet.get_fresh())
+        self.T_outlet.append(state.T_outlet.get_fresh())
+        self.mass_rate_outlet.append(state.mass_rate_outlet.get_fresh())
+        self.trial_solves.append(state.trial_solves.get_fresh())
+        self.solve_seconds.append(state.solve_seconds.get_fresh())
+        self.statistics.record(state.statistics.get_fresh())
+        self.s_nodes.append(list(state.s_nodes.get_fresh()))
+        self.P_nodes.append(list(state.P_nodes.get_fresh()))
+        self.T_nodes.append(list(state.T_nodes.get_fresh()))
+        self.h_nodes.append(list(state.h_nodes.get_fresh()))
+
+
+RESERVED_STATISTIC_NAMES = frozenset(f.name for f in dataclasses.fields(ExternalLoopHistory))
+"""Names a model's statistic may not take: TANGO's own records of the loop, whose summary columns
+a statistic of the same name would take."""
+
+
+@dataclass(frozen=True)
+class ExternalLoopResult:
+    """What one trial of a loop model gives the loop component, in tango's terms."""
+
+    T_inlet: float
+    """Inlet temperature (K) sent to the model."""
+    P_inlet: float
+    """Inlet (injection wellhead) pressure (Pa) the model solved for."""
+    P_outlet: float
+    """Outlet pressure (Pa)."""
+    T_outlet: float
+    """Outlet temperature (K)."""
+    h_outlet: float
+    """Outlet specific enthalpy (J/kg), from (``P_outlet``, ``T_outlet``) with tango's fluid properties."""
+
+
+class LoopModelBackend(ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult], Protocol):
+    """What ``ExternalLoopWrapper`` needs from a backend: the loop's four operations, and the diagnostics."""
+
+    def diagnostics(self) -> LoopTrialDiagnostics:
+        """Return the model's profile along the well and its own statistics of the last successful trial."""
+        ...
+
+
+class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]):
+    """TANGO's side of a subsurface-loop model. See the module docstring."""
+
+    trial_mode: ClassVar[TrialMode] = TrialMode.REPEATABLE
+    output_name: ClassVar[str]
+    """The name of the model's records in TANGO's outputs: ``<component>.<output_name>_<value>``
+    columns, and the folder its own output files go to."""
+    mass_rate_rel_tol: ClassVar[float]
+    """Relative tolerance for the model's mass rate at either wellhead to count as the loop's: how
+    closely the model's solver conserves mass."""
+    setting_names: ClassVar[Mapping[str, str]] = {}
+    """The model's own name for a ``LoopSettings`` field, so a mismatch names the key to change."""
+
+    state: ExternalLoopState = Field(default_factory=ExternalLoopState)
+    history: ExternalLoopHistory = Field(default_factory=ExternalLoopHistory)
+
+    # The profile along the well of the last successful trial, recorded when it is accepted.
+    _pending_profile: LoopWellProfile | None = PrivateAttr(default=None)
+
+    # ------------------------------------------------------------------
+    # Called by the loop component
+    # ------------------------------------------------------------------
+
+    def prepare(self, common: Common, geometry: LoopGeometry) -> None:
+        """Have the model describe itself for ``geometry``, and check its settings against TANGO's.
+
+        Raises:
+            ConfigError: The model's settings disagree with the tango config.
+        """
+        self._open(common, geometry)
+
+    def solve(self, inlet: Stream, dt_seconds: float, P_outlet: float) -> ExternalLoopResult:
+        """Run one trial over the next ``dt_seconds`` from the model's accepted state; fill ``state``.
+
+        The model gets the inlet's mass rate and temperature and the outlet
+        pressure ``P_outlet`` (Pa), and solves for the inlet pressure.
+        ``inlet.P`` only sets the pressure at which the inlet enthalpy is
+        converted to temperature.
+
+        Raises:
+            TangoError: The model failed, or its result broke TANGO's checks.
+        """
+        common = self._shared_common()
+        fluid, backend = common.fluid_name, common.coolprop_backend
+        T_inlet = FluidState.with_HP(fluid, inlet.h.get_fresh(), inlet.P.get_fresh(), backend).T
+        inputs = LoopTrialInputs(
+            injection_wellhead=InjectionWellheadInputs(
+                mass_rate=inlet.mass_rate.get_fresh(),
+                temperature=T_inlet,
+            ),
+            production_wellhead=ProductionWellheadInputs(pressure=P_outlet),
+        )
+        result = self._trial(inputs, dt_seconds)
+        production = result.production_wellhead
+        outlet_state = FluidState.with_PT(fluid, production.pressure, production.temperature, backend)
+        return ExternalLoopResult(
+            T_inlet=T_inlet,
+            P_inlet=result.injection_wellhead.pressure,
+            P_outlet=production.pressure,
+            T_outlet=production.temperature,
+            h_outlet=outlet_state.H,
+        )
+
+    def remote_url(self) -> str | None:
+        """Return the URL of the server the model runs on, or ``None`` when it runs in this process."""
+        return None
+
+    # ------------------------------------------------------------------
+    # Hooks of the base class
+    # ------------------------------------------------------------------
+
+    @abstractmethod
+    def _backend(self) -> LoopModelBackend:
+        """Return the backend that reaches the model."""
+        raise NotImplementedError
+
+    def _check_settings(self, common: Common, setup: LoopGeometry, settings: LoopSettings) -> None:
+        """Raise ``ConfigError`` if the model's settings disagree with the tango config.
+
+        The site (fluid, rock, initial temperature), the segment lengths and
+        the conditions each wellhead fixes must all agree.
+        """
+        mismatches = loop_settings_mismatches(common, setup, settings, self.setting_names)
+        if mismatches:
+            raise ConfigError(
+                f"{self.model_name}'s settings disagree with the tango config: {'; '.join(mismatches)}. "
+                "Both describe the same loop; make them agree.",
+            )
+
+    def _check_result(
+        self,
+        t_start: float,
+        t_end: float,
+        inputs: LoopTrialInputs,
+        result: LoopTrialResult,
+    ) -> None:
+        """Raise ``ConfigError`` unless both wellheads carry the loop's mass rate, within ``mass_rate_rel_tol``."""
+        mismatches = loop_mass_rate_mismatches(inputs, result, self.mass_rate_rel_tol)
+        if mismatches:
+            found = "; ".join(f"{m.mass_rate!r} kg/s at the {m.wellhead} wellhead" for m in mismatches)
+            raise ConfigError(
+                f"Between t = {t_start:.6g} s and {t_end:.6g} s, {self.model_name} returned {found}, but the "
+                f"loop's mass rate is {inputs.injection_wellhead.mass_rate!r} kg/s. Mass flow is constant "
+                f"along a sealed loop, up to {self.model_name}'s solver tolerance "
+                f"(relative {self.mass_rate_rel_tol:g}).",
+            )
+
+    def _record_trial(self, result: LoopTrialResult) -> None:
+        """Write the values at both wellheads, and the model's statistics of this trial, into ``state``.
+
+        The diagnostics are read and checked first, so a trial whose diagnostics
+        cannot be read or recorded changes no state. The trial's profile along
+        the well is kept, and recorded if the trial is accepted.
+
+        Raises:
+            ConfigError: A statistic takes the name of one of TANGO's own records.
+        """
+        diagnostics = self._backend().diagnostics()
+        clashes = sorted(RESERVED_STATISTIC_NAMES.intersection(diagnostics.statistics))
+        if clashes:
+            raise ConfigError(
+                f"{self.model_name} reports statistics named {clashes}, which TANGO already records "
+                "for every loop model; the model has to name them differently.",
+            )
+        injection, production = result.injection_wellhead, result.production_wellhead
+        s = self.state
+        s.P_inlet.update(injection.pressure)
+        s.T_inlet.update(injection.temperature)
+        s.mass_rate_inlet.update(injection.mass_rate)
+        s.P_outlet.update(production.pressure)
+        s.T_outlet.update(production.temperature)
+        s.mass_rate_outlet.update(production.mass_rate)
+        s.statistics.update(dict(diagnostics.statistics))
+        self._pending_profile = diagnostics.well_profile
+
+    def _record_accepted_trial(self) -> None:
+        """Write the pending trial's profile along the well into ``state``, before the model commits it.
+
+        Without a profile, the node lists are empty.
+        """
+        profile = self._pending_profile
+        s = self.state
+        if profile is None:
+            for nodes in (s.s_nodes, s.P_nodes, s.T_nodes, s.h_nodes):
+                nodes.update([])
+            return
+        common = self._shared_common()
+        fluid, backend = common.fluid_name, common.coolprop_backend
+        s.s_nodes.update(list(profile.distance))
+        s.P_nodes.update(list(profile.pressure))
+        s.T_nodes.update(list(profile.temperature))
+        s.h_nodes.update(
+            [
+                FluidState.with_PT(fluid, P, T, backend).H
+                for P, T in zip(profile.pressure, profile.temperature, strict=True)
+            ],
+        )

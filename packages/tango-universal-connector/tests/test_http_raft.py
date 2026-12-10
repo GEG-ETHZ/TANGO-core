@@ -23,7 +23,8 @@ from fake_raft_model import FakeRaftModel
 from test_model_wrapper_lifecycle import RaftWrapperDriver
 
 from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
-from tango_core.external.raft_wrapper import RaftWrapper, RaftWrapperHistory
+from tango_core.external.loop_wrapper import ExternalLoopHistory
+from tango_core.external.raft_wrapper import RaftWrapper
 from tango_core.results_export import keep_external_outputs
 from tango_core.workflows.workflow import Workflow
 from tango_module_sdk.contract.routes import INFO
@@ -83,7 +84,7 @@ def run_loop(config: dict[str, Any]) -> RaftGroupedSubsurface:
     return loop
 
 
-def recorded_values(history: RaftWrapperHistory) -> dict[str, Any]:
+def recorded_values(history: ExternalLoopHistory) -> dict[str, Any]:
     """Return every history field of the RAFT wrapper except wall time."""
     return {name: value for name, value in vars(history).items() if name not in WALL_TIME_FIELDS}
 
