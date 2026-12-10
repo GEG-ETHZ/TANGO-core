@@ -29,8 +29,9 @@ the tango config (they must agree; neither silently overrides the other).
 
 RAFT's own output files (VTKs, flow logs) are kept only when asked for
 with ``set_output_dir()`` (``tango_core run --save-dir`` does this). RAFT's
-console output follows the RAFT module's log level (``--log-level DEBUG``
-shows all of it).
+console output follows the RAFT module's log level, which TANGO sets apart from
+its own, in process and on a server: ``--module-log-level raft=DEBUG`` shows all
+of it, and RAFT is quiet unless asked.
 
 Prototype only: with ``server_url`` set, the wrapper reaches RAFT on a
 server of the TANGO universal connector (package ``tango-universal-connector``)
@@ -49,9 +50,11 @@ from pydantic import Field, PrivateAttr
 
 from tango_core.core.errors import ConfigError, SaturationError
 from tango_core.core.fluid_state import FluidState
-from tango_core.external.in_process import InProcessLoopBackend
+from tango_core.external.in_process import DEFAULT_MODULE_LOG_LEVEL, InProcessLoopBackend
 from tango_core.external.loop_wrapper import ExternalLoopWrapper, LoopModelBackend
+from tango_core.external.module_log_levels import requested_module_log_level
 from tango_core.external.modules import load_module
+from tango_module_sdk.contract.envelope import LogLevel
 from tango_module_sdk.contract.subsurface_loop import LoopTrialInputs, LoopTrialResult
 from tango_module_sdk.modules import SubsurfaceLoopModule
 
@@ -69,8 +72,10 @@ RAFT_SETTING_NAMES: dict[str, str] = {
 """``LoopSettings`` field -> the RAFT template key it comes from, so a mismatch names the key to change."""
 
 
-def _connector_backend(server_url: str) -> LoopModelBackend:
+def _connector_backend(server_url: str, log_level: LogLevel | None) -> LoopModelBackend:
     """Return the TANGO universal connector's backend to the RAFT server at ``server_url``.
+
+    Its session asks RAFT to log at ``log_level``; ``None``: the server's own level.
 
     Raises:
         ConfigError: The connector package is not installed.
@@ -82,7 +87,7 @@ def _connector_backend(server_url: str) -> LoopModelBackend:
             f"raft.server_url {server_url!r} needs the tango-universal-connector package, which is not "
             f"installed here ({exc}).",
         ) from exc
-    backend: LoopModelBackend = connect(server_url)
+    backend: LoopModelBackend = connect(server_url, log_level)
     return backend
 
 
@@ -122,11 +127,16 @@ class RaftWrapper(ExternalLoopWrapper):
     def _backend(self) -> LoopModelBackend:
         """Return the backend that reaches RAFT, built on first use: in process, or on ``server_url``."""
         if self._raft is None:
+            log_level = requested_module_log_level(RAFT_MODULE_NAME)
             if self.server_url is None:
                 module = load_module(RAFT_MODULE_NAME, SubsurfaceLoopModule)
-                self._raft = InProcessLoopBackend.from_module(module, Path(self.template))
+                self._raft = InProcessLoopBackend.from_module(
+                    module,
+                    Path(self.template),
+                    DEFAULT_MODULE_LOG_LEVEL if log_level is None else log_level,
+                )
             else:
-                self._raft = _connector_backend(self.server_url)
+                self._raft = _connector_backend(self.server_url, log_level)
         return self._raft
 
     def _check_result(

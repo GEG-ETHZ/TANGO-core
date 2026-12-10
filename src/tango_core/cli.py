@@ -39,7 +39,10 @@ from pathlib import Path
 
 from tango_core import __version__, phase_diagrams, results_export
 from tango_core.core.errors import ConfigError, TangoError
+from tango_core.external.in_process import DEFAULT_MODULE_LOG_LEVEL
+from tango_core.external.module_log_levels import request_module_log_levels
 from tango_core.workflows.workflow import Workflow
+from tango_module_sdk.contract.envelope import LogLevel
 
 _AVAILABLE_APPS = frozenset(
     {
@@ -167,6 +170,19 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Write nothing to disk (tests, quick checks). Either this or --save-dir is required.",
     )
     run_p.add_argument(
+        "--module-log-level",
+        action="append",
+        type=module_log_level_argument,
+        default=[],
+        metavar="MODULE=LEVEL",
+        help=(
+            "How much the module registered as MODULE logs, apart from --log-level: one of "
+            f"{', '.join(level.value for level in LogLevel)}, e.g. raft=DEBUG for all of RAFT's "
+            "output. Repeat for each module. It holds in tango's process and on a module's server. "
+            f"Default: {DEFAULT_MODULE_LOG_LEVEL.value} in process, the server's own level on a server."
+        ),
+    )
+    run_p.add_argument(
         "--phase-diagram-config",
         default=None,
         metavar="CONFIG",
@@ -250,6 +266,19 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def module_log_level_argument(text: str) -> tuple[str, LogLevel]:
+    """Return the module name and level of a ``--module-log-level`` value, ``MODULE=LEVEL``.
+
+    Raises:
+        argparse.ArgumentTypeError: ``text`` is not a name, ``=`` and a level.
+    """
+    name, separator, level = text.partition("=")
+    levels = [member.value for member in LogLevel]
+    if not separator or not name or level.upper() not in levels:
+        raise argparse.ArgumentTypeError(f"expected MODULE=LEVEL with LEVEL one of {levels}, got {text!r}")
+    return name, LogLevel(level.upper())
+
+
 def _configure_logging(level: str) -> None:
     """Configure root logger and third-party loggers with a timestamped format."""
     numeric_level = getattr(logging, level.upper())
@@ -288,6 +317,7 @@ def _cmd_run(args: argparse.Namespace, log_level: str) -> int:
             return 1
 
     try:
+        request_module_log_levels(dict(args.module_log_level))
         wf = Workflow.from_file(args.input_file)
     except ConfigError as exc:
         logger.error("Configuration error: %s", exc)

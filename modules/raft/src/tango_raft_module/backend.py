@@ -507,7 +507,7 @@ def check_dt_min_proceeds(
     raise ModelConvergenceError(
         f"Between t = {t_start:.6g} s and {t_end:.6g} s, RAFT accepted {stats.dt_min_proceeds} internal "
         f"timestep(s) at timestep_min = {controls.get('timestep_min')!r} s whose temperature extrapolation "
-        f"error was above rel_error_T = {controls.get('rel_error_T')!r}. Run with the log level DEBUG "
-        "(RAFT's verbosity 'full') to see the errors; a smaller timestep_min in the RAFT template lets "
+        f"error was above rel_error_T = {controls.get('rel_error_T')!r}. Set the RAFT module's log level to "
+        "DEBUG (RAFT's verbosity 'full'; in TANGO, --module-log-level raft=DEBUG) to see the errors; a smaller timestep_min in the RAFT template lets "
         "RAFT cut further.",
     )

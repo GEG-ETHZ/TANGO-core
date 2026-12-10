@@ -9,6 +9,9 @@ entry-point group (`tango_raft_module.module:RAFT`), so TANGO can run it in its 
 The module's own configuration is a RAFT template with its mesh, for example TANGO's
 `templates/raft/config_example_AGS_coupled_single.yaml`. RAFT's console output follows the
 package's log level: DEBUG gives RAFT's `full` output, INFO `lite`, WARNING and above `quiet`.
+TANGO sets that level apart from its own (`tango_core run --module-log-level raft=DEBUG`), in its
+process and on the server, where it travels with the session; a server's `--log-level` applies to
+sessions that ask for none.
 
 ## Running it
 

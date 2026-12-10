@@ -19,6 +19,11 @@ Errors follow what a module's server reports over REST, raised as the client rai
   ``TangoError``, so no optimizer mistakes a broken module for an infeasible design.
 - Any other exception propagates unchanged, with its traceback; over REST the server logs it
   and the client raises ``ExternalExecutionError`` instead.
+
+Each call into the module runs at the adapter's ``log_level``, set on the module's package logger
+for that call alone (``tango_module_sdk.module_logging``), as the SDK's server does for a session's
+calls. TANGO's own log level does not reach the module: unless asked otherwise, a module in
+TANGO's process logs at ``DEFAULT_MODULE_LOG_LEVEL``.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
-from tango_module_sdk.contract.envelope import ErrorKind, ModelError
+from tango_module_sdk.contract.envelope import ErrorKind, LogLevel, ModelError
 from tango_module_sdk.contract.subsurface_loop import (
     LoopGeometry,
     LoopSettings,
@@ -45,6 +50,7 @@ from tango_module_sdk.contract.surface_plant import (
     PlantSettings,
     PlantSetup,
 )
+from tango_module_sdk.module_logging import logging_at
 from tango_module_sdk.modules import (
     SubsurfaceLoopModel,
     SubsurfaceLoopModule,
@@ -54,6 +60,9 @@ from tango_module_sdk.modules import (
 from tango_module_sdk.sessions import RepeatableModel, ReportsDiagnostics, StatelessModel
 
 MessageT = TypeVar("MessageT")
+
+DEFAULT_MODULE_LOG_LEVEL = LogLevel.WARNING
+"""How much a module in TANGO's process logs unless TANGO is asked otherwise: only what may be wrong."""
 
 MODEL_ERROR_TYPES: dict[ErrorKind, type[TangoError]] = {
     ErrorKind.CONFIGURATION: ConfigError,
@@ -87,6 +96,13 @@ def tango_errors(model_name: str) -> Generator[None]:
         raise error_type(str(error)) from error
 
 
+@contextmanager
+def module_call(model_name: str, model: object, log_level: LogLevel) -> Generator[None]:
+    """Run one call into ``model`` at ``log_level``, raising its own errors as TANGO's (``tango_errors``)."""
+    with logging_at(model, log_level), tango_errors(model_name):
+        yield
+
+
 def expect_message(answer: object, message_type: type[MessageT], model_name: str, operation: str) -> MessageT:
     """Return ``answer`` if it is the ``message_type`` the contract prescribes for ``operation``.
 
@@ -112,15 +128,27 @@ def refuse_model(module_name: str, model: object, interface: type) -> ConfigErro
 class InProcessLoopBackend:
     """Reaches a subsurface-loop module in TANGO's process; implements ``LoopModelBackend``."""
 
-    def __init__(self, model_name: str, model: SubsurfaceLoopModel) -> None:
-        """Reach ``model``, naming it ``model_name`` in errors."""
+    def __init__(
+        self,
+        model_name: str,
+        model: SubsurfaceLoopModel,
+        log_level: LogLevel = DEFAULT_MODULE_LOG_LEVEL,
+    ) -> None:
+        """Reach ``model``, naming it ``model_name`` in errors; it logs at ``log_level`` during each call."""
         self.model_name = model_name
         """The module's name, as errors give it."""
+        self.log_level = log_level
+        """How much the module logs during each call, whatever TANGO's own level."""
         self._model = model
 
     @classmethod
-    def from_module(cls, module: SubsurfaceLoopModule, module_config: Path) -> InProcessLoopBackend:
-        """Build ``module``'s model from its config file ``module_config`` and reach it.
+    def from_module(
+        cls,
+        module: SubsurfaceLoopModule,
+        module_config: Path,
+        log_level: LogLevel = DEFAULT_MODULE_LOG_LEVEL,
+    ) -> InProcessLoopBackend:
+        """Build ``module``'s model from its config file ``module_config`` and reach it, logging at ``log_level``.
 
         Raises:
             ConfigError: The module cannot read ``module_config``, or its model is no ``RepeatableModel``.
@@ -129,35 +157,35 @@ class InProcessLoopBackend:
             model: object = module.create(module_config)
         if not isinstance(model, RepeatableModel):
             raise refuse_model(module.name, model, RepeatableModel)
-        return cls(module.name, model)
+        return cls(module.name, model, log_level)
 
     def describe(self, setup: LoopGeometry) -> LoopSettings:
         """Return the module's settings for ``setup``."""
-        with tango_errors(self.model_name):
+        with module_call(self.model_name, self._model, self.log_level):
             settings = self._model.describe(setup)
         return expect_message(settings, LoopSettings, self.model_name, "describe")
 
     def start(self, run_dir: Path, output_dir: Path | None) -> None:
         """Start the module in ``run_dir``, keeping its own output files in ``output_dir`` if one is given."""
-        with tango_errors(self.model_name):
+        with module_call(self.model_name, self._model, self.log_level):
             self._model.start(run_dir, output_dir)
 
     def trial(self, t_start: float, t_end: float, inputs: LoopTrialInputs) -> LoopTrialResult:
         """Run one trial from the committed state at ``t_start`` (s) to ``t_end`` (s)."""
-        with tango_errors(self.model_name):
+        with module_call(self.model_name, self._model, self.log_level):
             result = self._model.trial(t_start, t_end, inputs)
         return expect_message(result, LoopTrialResult, self.model_name, "trial")
 
     def commit(self) -> None:
         """Commit the last successful trial."""
-        with tango_errors(self.model_name):
+        with module_call(self.model_name, self._model, self.log_level):
             self._model.commit()
 
     def diagnostics(self) -> LoopTrialDiagnostics:
         """Return the module's diagnostics of its last successful trial; empty if it reports none."""
         if not isinstance(self._model, ReportsDiagnostics):
             return LoopTrialDiagnostics()
-        with tango_errors(self.model_name):
+        with module_call(self.model_name, self._model, self.log_level):
             diagnostics = self._model.diagnostics()
         return expect_message(diagnostics, LoopTrialDiagnostics, self.model_name, "diagnostics")
 
@@ -165,16 +193,28 @@ class InProcessLoopBackend:
 class InProcessSurfacePlantBackend:
     """Reaches a surface-plant module in TANGO's process, as ``HttpSurfacePlantBackend`` reaches one on a server."""
 
-    def __init__(self, model_name: str, model: SurfacePlantModel) -> None:
-        """Reach ``model``, naming it ``model_name`` in errors."""
+    def __init__(
+        self,
+        model_name: str,
+        model: SurfacePlantModel,
+        log_level: LogLevel = DEFAULT_MODULE_LOG_LEVEL,
+    ) -> None:
+        """Reach ``model``, naming it ``model_name`` in errors; it logs at ``log_level`` during each call."""
         self.model_name = model_name
         """The module's name, as errors give it."""
+        self.log_level = log_level
+        """How much the module logs during each call, whatever TANGO's own level."""
         self._model = model
         self._settings: PlantSettings | None = None
 
     @classmethod
-    def from_module(cls, module: SurfacePlantModule, module_config: Path) -> InProcessSurfacePlantBackend:
-        """Build ``module``'s model from its config file ``module_config`` and reach it.
+    def from_module(
+        cls,
+        module: SurfacePlantModule,
+        module_config: Path,
+        log_level: LogLevel = DEFAULT_MODULE_LOG_LEVEL,
+    ) -> InProcessSurfacePlantBackend:
+        """Build ``module``'s model from its config file ``module_config`` and reach it, logging at ``log_level``.
 
         Raises:
             ConfigError: The module cannot read ``module_config``, or its model is no ``StatelessModel``.
@@ -183,7 +223,7 @@ class InProcessSurfacePlantBackend:
             model: object = module.create(module_config)
         if not isinstance(model, StatelessModel):
             raise refuse_model(module.name, model, StatelessModel)
-        return cls(module.name, model)
+        return cls(module.name, model, log_level)
 
     def describe(self, setup: PlantSetup) -> PlantSettings:
         """Return the module's settings for ``setup``: modes, inputs, validity.
@@ -192,7 +232,7 @@ class InProcessSurfacePlantBackend:
         ``evaluate`` and ``bounds`` refuse, as over REST, where the failed call leaves no session.
         """
         self._settings = None
-        with tango_errors(self.model_name):
+        with module_call(self.model_name, self._model, self.log_level):
             answer = self._model.describe(setup)
         self._settings = expect_message(answer, PlantSettings, self.model_name, "describe")
         return self._settings
@@ -205,7 +245,7 @@ class InProcessSurfacePlantBackend:
             ModuleContractError: The module answered with anything but one result per point.
         """
         self._require_settings("evaluate")
-        with tango_errors(self.model_name):
+        with module_call(self.model_name, self._model, self.log_level):
             answer = self._model.evaluate(points)
         results = expect_message(answer, PlantResults, self.model_name, "evaluate")
         if len(results.points) != len(points.points):

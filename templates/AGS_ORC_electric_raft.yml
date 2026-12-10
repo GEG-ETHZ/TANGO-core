@@ -82,9 +82,10 @@ components:
     variant: raft
     raft:
       template: templates/raft/config_example_AGS_coupled_single.yaml  # relative to the working directory
-      # RAFT's own console output follows the log level: `--log-level DEBUG` shows
-      # everything RAFT prints (each timestep's extrapolation error included),
-      # INFO one line per internal RAFT timestep, WARNING nothing.
+      # RAFT's own console output is quiet unless asked, apart from tango's
+      # --log-level: `--module-log-level raft=DEBUG` shows everything RAFT prints
+      # (each timestep's extrapolation error included), raft=INFO one line per
+      # internal RAFT timestep.
     component_idx: 0           # circuit entry — where the solve pass begins each timestep
     prev: 1
     next: 1

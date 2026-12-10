@@ -14,6 +14,7 @@ is exercised in ``tests/regtest/test_raft_integration.py``.
 from __future__ import annotations
 
 import copy
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,9 @@ from fake_raft_model import (
 import tango_core.external.raft_wrapper as raft_wrapper
 from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
 from tango_core.core.errors import ConfigError, ConvergenceError, SaturationError
+from tango_core.external import module_log_levels
 from tango_core.workflows.workflow import Workflow
+from tango_module_sdk.contract.envelope import LogLevel
 
 raft_backend = pytest.importorskip(
     "tango_raft_module.backend",
@@ -273,6 +276,30 @@ def test_liquid_check_handles_pressures_above_critical(P: float, T: float, is_li
     else:
         with pytest.raises(SaturationError):
             raft_wrapper._check_liquid("H2O", P, T, "HEOS")  # noqa: SLF001
+
+
+def test_raft_is_quiet_by_default_whatever_tangos_log_level(
+    config: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """With TANGO logging at DEBUG and no level asked for RAFT, RAFT is built quiet."""
+    caplog.set_level(logging.DEBUG)
+    _run(config, num_tsteps=1)
+    assert FakeRaftModel.instances[0].verbosity == "quiet"
+
+
+def test_raft_logs_in_full_at_the_level_asked_for_it(
+    config: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``--module-log-level raft=DEBUG`` builds RAFT at its full verbosity."""
+    monkeypatch.setattr(
+        module_log_levels,
+        "requested_levels",
+        {raft_wrapper.RAFT_MODULE_NAME: LogLevel.DEBUG},
+    )
+    _run(config, num_tsteps=1)
+    assert FakeRaftModel.instances[0].verbosity == "full"
 
 
 def test_raft_writes_no_vtks_and_keeps_nothing_by_default(config: dict[str, Any]) -> None:
