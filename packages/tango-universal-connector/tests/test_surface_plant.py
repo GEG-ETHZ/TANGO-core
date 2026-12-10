@@ -54,9 +54,9 @@ class StandInPlant:
 
     def describe(self, setup: PlantSetup) -> PlantSettings:
         """Read the stand-in's config file and report what it supports."""
-        if setup.config != STAND_IN_CONFIG:
+        if setup.template != STAND_IN_CONFIG:
             raise ModelConfigurationError(
-                f"There is no config file {setup.config!r} in the stand-in's config folder.",
+                f"There is no config file {setup.template!r} in the stand-in's config folder.",
             )
         return PlantSettings(
             model="stand-in plant",
@@ -130,7 +130,7 @@ def plant() -> Generator[HttpSurfacePlantBackend, None, None]:
     app = create_surface_plant_app(StandInPlant, model_name="stand-in plant")
     with serving(app) as url:
         backend = connect_surface_plant(url)
-        backend.describe(PlantSetup(config=STAND_IN_CONFIG, fluid="H2O"))
+        backend.describe(PlantSetup(template=STAND_IN_CONFIG, fluid="H2O"))
         try:
             yield backend
         finally:
@@ -146,7 +146,7 @@ def test_over_http_the_results_equal_the_modules_own() -> None:
     app = create_surface_plant_app(StandInPlant, model_name="stand-in plant")
     with serving(app) as url:
         backend = connect_surface_plant(url)
-        backend.describe(PlantSetup(config=STAND_IN_CONFIG, fluid="H2O"))
+        backend.describe(PlantSetup(template=STAND_IN_CONFIG, fluid="H2O"))
 
         over_http = backend.evaluate(points)
 
@@ -182,7 +182,7 @@ def test_a_config_file_the_module_cannot_read_is_a_config_error() -> None:
         backend = connect_surface_plant(url)
 
         with pytest.raises(ConfigError, match="no config file 'missing.yaml'"):
-            backend.describe(PlantSetup(config="missing.yaml", fluid="H2O"))
+            backend.describe(PlantSetup(template="missing.yaml", fluid="H2O"))
 
 
 def test_a_point_missing_an_input_its_mode_needs_is_a_config_error(plant: HttpSurfacePlantBackend) -> None:
@@ -220,7 +220,7 @@ def test_a_server_of_another_module_type_is_refused() -> None:
         backend = connect_surface_plant(url)
 
         with pytest.raises(ConfigError, match="'subsurface-loop' contract"):
-            backend.describe(PlantSetup(config=STAND_IN_CONFIG, fluid="H2O"))
+            backend.describe(PlantSetup(template=STAND_IN_CONFIG, fluid="H2O"))
 
 
 def test_an_answer_with_the_wrong_number_of_results_breaks_the_protocol() -> None:
@@ -233,7 +233,7 @@ def test_an_answer_with_the_wrong_number_of_results_breaks_the_protocol() -> Non
     app = create_surface_plant_app(OneShortPlant, model_name="one short")
     with serving(app) as url:
         backend = connect_surface_plant(url)
-        backend.describe(PlantSetup(config=STAND_IN_CONFIG, fluid="H2O"))
+        backend.describe(PlantSetup(template=STAND_IN_CONFIG, fluid="H2O"))
 
         with pytest.raises(ExternalProtocolError, match="1 results for 2 operating points"):
             backend.evaluate(OperatingPoints(points=[power_point(375.0), power_point(380.0)]))

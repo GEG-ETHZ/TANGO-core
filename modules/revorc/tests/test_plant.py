@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import revorchp_sm
-from points import CONFIG, CONFIG_DIR, HEAT_POINT, OFF_POINT, POWER_POINT
+from points import HEAT_POINT, OFF_POINT, POWER_POINT, TEMPLATE, TEMPLATE_DIR
 from revorchp_sm.api import predict_batch
 
 from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelPhysicsError
@@ -27,9 +27,9 @@ BATCH = OperatingPoints(points=[POWER_POINT, HEAT_POINT, OFF_POINT])
 
 @pytest.fixture
 def plant() -> RevOrcPlant:
-    """A RevORC module described with the shipped config."""
-    module = RevOrcPlant(CONFIG_DIR)
-    module.describe(PlantSetup(config=CONFIG, fluid="H2O"))
+    """A RevORC module described with the shipped template."""
+    module = RevOrcPlant(TEMPLATE_DIR)
+    module.describe(PlantSetup(template=TEMPLATE, fluid="H2O"))
     return module
 
 
@@ -40,7 +40,7 @@ def ranges(settings: PlantSettings, mode: PlantMode) -> dict[str, InputRange]:
 
 def test_settings_name_the_model_its_modes_and_inputs() -> None:
     """A session reports RevORC, its installed version, its three modes and the inputs each needs."""
-    settings = RevOrcPlant(CONFIG_DIR).describe(PlantSetup(config=CONFIG, fluid="H2O"))
+    settings = RevOrcPlant(TEMPLATE_DIR).describe(PlantSetup(template=TEMPLATE, fluid="H2O"))
 
     assert (settings.model, settings.model_version) == ("RevORCHP-SM", revorchp_sm.__version__)
     assert settings.modes == [PlantMode.POWER, PlantMode.HEAT, PlantMode.OFF]
@@ -54,7 +54,7 @@ def test_settings_name_the_model_its_modes_and_inputs() -> None:
 
 def test_settings_give_revorc_declared_ranges_in_si() -> None:
     """A session reports RevORC's declared ranges in K and Pa."""
-    settings = RevOrcPlant(CONFIG_DIR).describe(PlantSetup(config=CONFIG, fluid="water"))
+    settings = RevOrcPlant(TEMPLATE_DIR).describe(PlantSetup(template=TEMPLATE, fluid="water"))
     power, heat = ranges(settings, PlantMode.POWER), ranges(settings, PlantMode.HEAT)
 
     brine_inlet = power["brine_inlet_temperature"]
@@ -72,7 +72,7 @@ def test_two_stage_design_reports_the_two_stage_ranges(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    settings = RevOrcPlant(tmp_path).describe(PlantSetup(config="two_stage.yaml", fluid="H2O"))
+    settings = RevOrcPlant(tmp_path).describe(PlantSetup(template="two_stage.yaml", fluid="H2O"))
 
     assert "two-stage expander" in settings.unit
     assert ranges(settings, PlantMode.POWER)["ambient_temperature"].minimum == pytest.approx(
@@ -83,7 +83,7 @@ def test_two_stage_design_reports_the_two_stage_ranges(tmp_path: Path) -> None:
 def test_brine_other_than_water_is_refused() -> None:
     """RevORC is fitted for water, so a session with another brine is refused."""
     with pytest.raises(ModelConfigurationError, match="TANGO's brine is 'CO2'"):
-        RevOrcPlant(CONFIG_DIR).describe(PlantSetup(config=CONFIG, fluid="CO2"))
+        RevOrcPlant(TEMPLATE_DIR).describe(PlantSetup(template=TEMPLATE, fluid="CO2"))
 
 
 def test_results_are_revorc_answers_in_si(plant: RevOrcPlant) -> None:
@@ -151,4 +151,4 @@ def test_point_revorc_cannot_run_is_a_physics_error(plant: RevOrcPlant) -> None:
 def test_evaluate_before_describe_is_a_programming_error() -> None:
     """Evaluating before a session is described is a programming error, not a model error."""
     with pytest.raises(RuntimeError, match="before describe"):
-        RevOrcPlant(CONFIG_DIR).evaluate(BATCH)
+        RevOrcPlant(TEMPLATE_DIR).evaluate(BATCH)

@@ -28,7 +28,7 @@ def fake_raft(monkeypatch: pytest.MonkeyPatch) -> type[FakeRaftModel]:
 
 @pytest.fixture
 def raft_template(tmp_path: Path) -> Path:
-    """A copy of TANGO's example RAFT template pointing at a stand-in mesh file."""
+    """A copy of TANGO's example RAFT template pointing at a stand-in mesh file, alone in its template folder."""
     template = yaml.safe_load(RAFT_TEMPLATE.read_text(encoding="utf-8"))
     (tmp_path / "mesh.msh").write_text("stand-in mesh: FakeRaftModel never reads it\n", encoding="utf-8")
     template["mesh"]["file"] = "mesh.msh"

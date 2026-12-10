@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from external_model_examples import ONE_YEAR, example_geometry, example_settings, example_trial_inputs
+from external_model_examples import ONE_YEAR, example_settings, example_setup, example_trial_inputs
 from fastapi.testclient import TestClient
 from served import STAND_IN_NAME, ServedStandIn
 
@@ -38,7 +38,7 @@ SERVER_URL = "http://testserver"
 def started_backend(served: ServedStandIn, tmp_path: Path) -> HttpBackend:
     """Return an HTTP backend with a session for the example loop, ready for its first trial."""
     backend = served.backend()
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
     backend.start(tmp_path, None)
     return backend
 
@@ -62,7 +62,14 @@ def test_the_api_description_is_built_from_tangos_message_models(served_stand_in
     """The OpenAPI document names TANGO's loop messages and carries their field docstrings."""
     schemas = served_stand_in.client().get("/openapi.json").json()["components"]["schemas"]
 
-    for name in ("LoopGeometry", "LoopSettings", "LoopTrialInputs", "LoopTrialResult", "ErrorResponse"):
+    for name in (
+        "LoopSetup",
+        "LoopGeometry",
+        "LoopSettings",
+        "LoopTrialInputs",
+        "LoopTrialResult",
+        "ErrorResponse",
+    ):
         assert name in schemas, name
     assert set(schemas["LoopTrialInputs"]["properties"]) == {"injection_wellhead", "production_wellhead"}
     mass_rate = schemas["InjectionWellheadInputs"]["properties"]["mass_rate"]
@@ -99,7 +106,7 @@ def test_a_server_for_another_contract_is_refused_with_a_config_error() -> None:
 
     backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(answer), base_url=SERVER_URL))
     with pytest.raises(ConfigError, match="surface-plant"):
-        backend.describe(example_geometry())
+        backend.describe(example_setup())
     assert sessions_opened == []
 
 
@@ -222,7 +229,7 @@ def test_an_unreachable_server_is_an_execution_error_not_a_tango_error() -> None
 
     backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(refuse), base_url=SERVER_URL))
     with pytest.raises(ExternalExecutionError, match="Connection refused") as raised:
-        backend.describe(example_geometry())
+        backend.describe(example_setup())
     assert not isinstance(raised.value, TangoError)
 
 
@@ -238,7 +245,7 @@ def test_a_commit_whose_response_was_lost_is_resolved_through_the_status(
         raise httpx.ReadTimeout("The commit's response did not arrive.", request=request)
 
     backend = HttpBackend(forwarding_client(server, commit_then_time_out))
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
     backend.start(tmp_path, None)
     backend.trial(0.0, ONE_YEAR, example_trial_inputs())
 
@@ -260,7 +267,7 @@ def test_a_commit_that_never_reached_the_model_raises_an_execution_error(
         raise httpx.ConnectTimeout("The commit did not reach the server.", request=request)
 
     backend = HttpBackend(forwarding_client(server, time_out))
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
     backend.start(tmp_path, None)
     backend.trial(0.0, ONE_YEAR, example_trial_inputs())
 
@@ -272,7 +279,7 @@ def test_a_commit_that_never_reached_the_model_raises_an_execution_error(
 def test_an_output_directory_on_the_client_is_refused(served_stand_in: ServedStandIn, tmp_path: Path) -> None:
     """A model reached over HTTP keeps its files on its server; a local output directory is a config error."""
     backend = served_stand_in.backend()
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
 
     with pytest.raises(ConfigError, match="output"):
         backend.start(tmp_path / "run", tmp_path / "out")
@@ -299,7 +306,7 @@ def test_describe_opens_a_new_session_after_the_server_forgot_the_old_one(
     forgotten = backend.session_id
     served_stand_in.client().delete(DELETE_SESSION.path_for(forgotten))
 
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
 
     assert backend.session_id not in (None, forgotten)
     assert not backend.status().started
@@ -369,7 +376,7 @@ def test_an_answer_that_cannot_be_decoded_is_an_execution_error() -> None:
 
     backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(garbled), base_url=SERVER_URL))
     with pytest.raises(ExternalExecutionError, match="DecodingError"):
-        backend.describe(example_geometry())
+        backend.describe(example_setup())
 
 
 def test_a_model_that_reports_no_diagnostics_answers_empty_ones(
@@ -402,7 +409,7 @@ def test_close_is_safe_without_a_session_and_twice(served_stand_in: ServedStandI
     """Closing never raises for a session that is not there, so it can sit in a finally block."""
     backend = served_stand_in.backend()
     backend.close()
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
 
     backend.close()
     backend.close()
@@ -428,7 +435,7 @@ def test_a_release_the_server_cannot_answer_is_logged_not_raised(caplog: pytest.
         return httpx.Response(201, json=created)
 
     backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(answer), base_url=SERVER_URL))
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
 
     with caplog.at_level(logging.WARNING):
         backend.close()

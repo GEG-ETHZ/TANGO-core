@@ -54,8 +54,10 @@ REVORC_PROJECT = TANGO_ROOT / "modules" / "revorc"
 """The RevORC server's uv project, with RevORC's own environment."""
 REVORC_BIN = REVORC_PROJECT / ".venv" / ("Scripts" if os.name == "nt" else "bin")
 """Where RevORC's environment keeps its commands: ``python`` and ``tango-revorc-serve``."""
-SETUP = PlantSetup(config="revorc_module.yaml", fluid="H2O")
-"""The module config and the brine, the same for both ways."""
+REVORC_TEMPLATE_DIR = REVORC_PROJECT / "templates"
+"""RevORC's template folder, which both ways read the template from."""
+SETUP = PlantSetup(template="revorc_module.yaml", fluid="H2O")
+"""The template and the brine, the same for both ways."""
 """The route the backend times each evaluation under."""
 
 MONTHS = 12
@@ -136,10 +138,10 @@ def in_process(points_file: Path, out_dir: Path, repeats: int) -> Evaluations:
         str(run_file),
         "--repeats",
         str(repeats),
-        "--config-dir",
-        str(REVORC_PROJECT / "configs"),
-        "--config",
-        SETUP.config,
+        "--template-dir",
+        str(REVORC_TEMPLATE_DIR),
+        "--template",
+        SETUP.template,
     ]
     run_timed(command, out_dir / "in_process.log", REVORC_PROJECT)
     run = json.loads(run_file.read_text(encoding="utf-8"))
@@ -155,8 +157,8 @@ def over_http(points: OperatingPoints, out_dir: Path, port: int, repeats: int) -
     """Serve RevORC from its environment and evaluate the points from TANGO's, through the backend."""
     command = [
         str(REVORC_BIN / "tango-revorc-serve"),
-        "--config-dir",
-        str(REVORC_PROJECT / "configs"),
+        "--template-dir",
+        str(REVORC_TEMPLATE_DIR),
         "--port",
         str(port),
     ]

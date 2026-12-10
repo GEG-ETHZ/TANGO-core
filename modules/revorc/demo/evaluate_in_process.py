@@ -27,10 +27,10 @@ from tango_module_sdk.contract.surface_plant import (
     PlantSetup,
 )
 from tango_revorc_module.plant import RevOrcPlant
-from tango_revorc_module.serve import DEFAULT_CONFIG_DIR
+from tango_revorc_module.serve import DEFAULT_TEMPLATE_DIR
 
-DEFAULT_CONFIG = "revorc_module.yaml"
-"""The module config the demo opens its session with."""
+DEFAULT_TEMPLATE = "revorc_module.yaml"
+"""The template the demo opens its session with."""
 DEFAULT_FLUID = "H2O"
 """TANGO's name for the brine in its examples."""
 
@@ -51,13 +51,13 @@ class InProcessRun(BaseModel):
 
 
 def evaluate_in_process(
-    config_dir: Path,
+    template_dir: Path,
     setup: PlantSetup,
     points: OperatingPoints,
     repeats: int,
 ) -> InProcessRun:
     """Describe the module with ``setup``, then evaluate ``points`` ``repeats`` times and time each one."""
-    plant = RevOrcPlant(config_dir)
+    plant = RevOrcPlant(template_dir)
     settings = plant.describe(setup)
     timed = [timed_evaluation(plant, points) for _ in range(repeats)]
     first = timed[0][0]
@@ -82,18 +82,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--points", type=Path, required=True, help="The operating points, as JSON.")
     parser.add_argument("--out", type=Path, required=True, help="Where the run goes, as JSON.")
     parser.add_argument("--repeats", type=int, default=5, help="Evaluations of the same points (default 5).")
-    parser.add_argument("--config-dir", type=Path, default=DEFAULT_CONFIG_DIR, help="The module configs.")
+    parser.add_argument("--template-dir", type=Path, default=DEFAULT_TEMPLATE_DIR, help="The templates.")
     parser.add_argument(
-        "--config",
-        default=DEFAULT_CONFIG,
-        help=f"The module config (default {DEFAULT_CONFIG}).",
+        "--template",
+        default=DEFAULT_TEMPLATE,
+        help=f"The template (default {DEFAULT_TEMPLATE}).",
     )
     arguments = parser.parse_args(argv)
     if arguments.repeats < 1:
         parser.error("--repeats must be at least 1.")
     points = OperatingPoints.model_validate_json(arguments.points.read_text(encoding="utf-8"))
-    setup = PlantSetup(config=arguments.config, fluid=DEFAULT_FLUID)
-    run = evaluate_in_process(arguments.config_dir.resolve(), setup, points, arguments.repeats)
+    setup = PlantSetup(template=arguments.template, fluid=DEFAULT_FLUID)
+    run = evaluate_in_process(arguments.template_dir.resolve(), setup, points, arguments.repeats)
     arguments.out.write_text(run.model_dump_json(indent=1), encoding="utf-8")
     return 0
 

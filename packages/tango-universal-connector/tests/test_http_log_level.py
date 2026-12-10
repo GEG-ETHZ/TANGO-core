@@ -10,7 +10,7 @@ from http import HTTPStatus
 from pathlib import Path
 
 import pytest
-from external_model_examples import ONE_YEAR, example_geometry, example_trial_inputs
+from external_model_examples import ONE_YEAR, example_setup, example_trial_inputs
 from fake_raft_model import FakeRaftModel
 from fastapi.testclient import TestClient
 from live_server import serving
@@ -29,7 +29,7 @@ from tango_module_sdk.server import create_surface_plant_app
 from tango_universal_connector.client import connect
 from tango_universal_connector.plant_client import connect_surface_plant
 
-SETUP = PlantSetup(config="plant.yaml", fluid="H2O")
+SETUP = PlantSetup(template="plant.yaml", fluid="H2O")
 """What the tests open a plant session with."""
 NO_POINTS = OperatingPoints(points=[])
 """An evaluation with nothing to evaluate."""
@@ -97,7 +97,7 @@ def test_tango_sets_rafts_verbosity_on_its_server(raft_server: str, fake_raft: t
     """The RAFT module turns the level TANGO asked for into RAFT's verbosity when RAFT starts."""
     backend = connect(raft_server, LogLevel.DEBUG)
 
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
     backend.start(Path("unused: the server starts RAFT in its own run directory"), None)
     backend.trial(0.0, ONE_YEAR, example_trial_inputs())
     backend.close()

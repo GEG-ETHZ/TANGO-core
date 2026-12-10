@@ -24,8 +24,8 @@ from tango_core.core.errors import ConfigError
 from tango_core.external import module_servers
 from tango_core.external.loop_connection import Connection
 from tango_core.external.module_servers import (
-    MODULE_CONFIG_PLACEHOLDER,
     PORT_PLACEHOLDER,
+    TEMPLATE_DIR_PLACEHOLDER,
     ModuleServer,
     ModulesFile,
     serving_modules,
@@ -52,8 +52,8 @@ def stand_in_server(port: int) -> ModuleServer:
         command=(
             sys.executable,
             str(SERVE_STAND_IN),
-            "--module-config",
-            MODULE_CONFIG_PLACEHOLDER,
+            "--template-dir",
+            TEMPLATE_DIR_PLACEHOLDER,
             "--port",
             PORT_PLACEHOLDER,
         ),
@@ -69,7 +69,7 @@ def modules() -> ModulesFile:
 
 @pytest.fixture
 def module_config(tmp_path: Path) -> Path:
-    """A config file for the stand-in loop, which only checks that it exists."""
+    """A template for the stand-in loop, whose server only checks that the template folder exists."""
     path = tmp_path / "stand_in.yaml"
     path.write_text("stand-in loop: nothing to read\n", encoding="utf-8")
     return path
@@ -98,11 +98,11 @@ def stand_in_over_rest(module_config: Path) -> dict[str, Any]:
     return config
 
 
-def test_the_command_gets_the_module_config_and_the_port() -> None:
+def test_the_command_gets_the_template_folder_and_the_port() -> None:
     """Each placeholder is replaced, as a whole argument or inside one; nothing else changes."""
-    server = ModuleServer(command=("serve", "--template={module_config}", "{port}", "{other}"), port=8765)
+    server = ModuleServer(command=("serve", "--template-dir={template_dir}", "{port}", "{other}"), port=8765)
 
-    assert server.arguments(Path("raft.yaml")) == ["serve", "--template=raft.yaml", "8765", "{other}"]
+    assert server.arguments(Path("templates")) == ["serve", "--template-dir=templates", "8765", "{other}"]
     assert server.url == "http://127.0.0.1:8765"
 
 
@@ -186,12 +186,12 @@ def test_a_server_that_stops_before_answering_is_refused_with_its_log(
     modules: ModulesFile,
     tmp_path: Path,
 ) -> None:
-    """A server that exits (here: its config is missing) is a ConfigError quoting the end of its log."""
+    """A server that exits (here: its template folder is missing) is a ConfigError quoting the end of its log."""
     with (
         serving_modules(modules),
         pytest.raises(ConfigError, match=r"(?s)stopped with exit code 3.*not found"),
     ):
-        Workflow(stand_in_over_rest(tmp_path / "missing.yaml"))
+        Workflow(stand_in_over_rest(tmp_path / "missing" / "stand_in.yaml"))
 
 
 @pytest.mark.usefixtures("no_run_in_progress")

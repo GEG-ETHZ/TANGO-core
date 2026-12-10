@@ -49,8 +49,8 @@ from tango_module_sdk.contract.routes import (
 )
 from tango_module_sdk.contract.subsurface_loop import (
     SUBSURFACE_LOOP,
-    LoopGeometry,
     LoopSessionCreated,
+    LoopSetup,
     LoopTrialDiagnostics,
     LoopTrialRequest,
     LoopTrialResponse,
@@ -250,7 +250,7 @@ def create_subsurface_loop_app(
     sessions = SessionRegistry(model_factory, SUBSURFACE_LOOP)
     app = module_app(SUBSURFACE_LOOP, model_name, sessions, classify_error)
 
-    def create_session(setup: LoopGeometry, log_level: SessionLogLevel = None) -> LoopSessionCreated:
+    def create_session(setup: LoopSetup, log_level: SessionLogLevel = None) -> LoopSessionCreated:
         """Open a session and report the model's effective settings; nothing is started."""
         return sessions.create(setup, log_level)
 

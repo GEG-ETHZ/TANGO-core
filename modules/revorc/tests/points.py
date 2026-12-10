@@ -9,10 +9,10 @@ from pathlib import Path
 from tango_module_sdk.contract.surface_plant import OperatingPoint, PlantMode
 from tango_revorc_module.mapping import celsius_to_kelvin
 
-CONFIG_DIR = Path(__file__).parents[1] / "configs"
-"""The module configs the server ships."""
-CONFIG = "revorc_module.yaml"
-"""The module config the tests open sessions with."""
+TEMPLATE_DIR = Path(__file__).parents[1] / "templates"
+"""The templates the server ships."""
+TEMPLATE = "revorc_module.yaml"
+"""The template the tests open sessions with."""
 
 POWER_POINT = OperatingPoint(
     mode=PlantMode.POWER,

@@ -17,8 +17,9 @@ group), and returns the inlet pressure, the outlet temperature and the outlet ma
 RAFT's own template sets the well up, and it keeps the injected mass rate under TANGO's control if
 RAFT later loses fluid to storage or leak-off: a loss then shows up as a lower outlet flow.
 
-The template names a RAFT config file, made by hand together with its mesh (meshes are never
-generated here). The template's well groups must already give the inlet group a flux and a
+A template is a RAFT config file in the module's template folder (``modules/raft/templates/``),
+made by hand together with its mesh (meshes are never generated here); TANGO names it in
+``LoopSetup.template``. The template's well groups must already give the inlet group a flux and a
 temperature condition and the outlet group a pressure condition, all with ``function: external``
 (RAFT's own example template does); this module never switches them (``check_coupling_groups``).
 ``describe`` then writes the well diameter and roughness TANGO owns into the template.
@@ -47,8 +48,8 @@ from pydantic import ValidationError
 
 from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelConvergenceError
 from tango_module_sdk.contract.subsurface_loop import (
-    LoopGeometry,
     LoopSettings,
+    LoopSetup,
     LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialResult,
@@ -58,6 +59,7 @@ from tango_module_sdk.contract.subsurface_loop import (
     WellheadCondition,
     WellheadValues,
 )
+from tango_module_sdk.templates import template_file
 
 RaftVerbosity = Literal["quiet", "lite", "full"]
 """RAFT's own console output."""
@@ -136,10 +138,12 @@ def raft_timestep_error() -> type[Exception]:
 class RaftBackend:
     """Reaches RAFT in process with the subsurface loop's messages; implements ``LoopModelBackend``."""
 
-    def __init__(self, template: Path) -> None:
-        """Hold the RAFT template's path; nothing is read until ``describe``."""
-        self.template = template
-        """Path to the RAFT config template (absolute, or relative to the working directory)."""
+    def __init__(self, template_dir: Path) -> None:
+        """Hold RAFT's template folder; nothing is read until ``describe``."""
+        self.template_dir = template_dir
+        """The folder of the RAFT config templates TANGO may name."""
+        # The template TANGO named, as named (for messages); set by describe().
+        self._template = Path()
         # The template with what TANGO owns written into it (well size); set by describe().
         self._config: dict[str, Any] | None = None
         # The template's mesh file, resolved relative to the template; set by describe().
@@ -200,31 +204,28 @@ class RaftBackend:
             setting_sources=RAFT_SETTING_SOURCES,
         )
 
-    def describe(self, setup: LoopGeometry) -> LoopSettings:
-        """Read RAFT's template, write the well size TANGO owns into it, report its settings; starts nothing.
+    def describe(self, setup: LoopSetup) -> LoopSettings:
+        """Read the template ``setup`` names, write the well size TANGO owns into it, report its settings.
+
+        Starts nothing.
 
         Raises:
-            ModelConfigurationError: The template is missing or malformed, or its well groups
-                aren't set up for the coupling (see ``check_coupling_groups``).
+            ModelConfigurationError: The template is not in the template folder or is malformed,
+                or its well groups aren't set up for the coupling (see ``check_coupling_groups``).
         """
-        template_path = self.template
-        if not template_path.is_file():
-            raise ModelConfigurationError(
-                f"RAFT template {str(template_path)!r} not found (absolute, or relative to the working "
-                f"directory {Path.cwd()}).",
-            )
+        template_path = template_file(self.template_dir, setup.template)
+        template = Path(setup.template)
         config: dict[str, Any] = yaml.safe_load(template_path.read_text(encoding="utf-8"))
         try:
-            settings = self.settings_from_template(config, self.template)
+            settings = self.settings_from_template(config, template)
             mesh_path = (template_path.parent / config["mesh"]["file"]).resolve()
             wells = config["material"]["wells"]
-            inlet_bc, outlet_bc = well_end_groups(config, self.template)
+            inlet_bc, outlet_bc = well_end_groups(config, template)
         except KeyError as exc:
-            raise ModelConfigurationError(
-                f"RAFT template {str(self.template)!r} has no {exc} entry.",
-            ) from exc
-        wells["diameter"] = [setup.diameter]
-        wells["roughness"] = [setup.pipe_roughness]
+            raise ModelConfigurationError(f"RAFT template {setup.template!r} has no {exc} entry.") from exc
+        wells["diameter"] = [setup.geometry.diameter]
+        wells["roughness"] = [setup.geometry.pipe_roughness]
+        self._template = template
         self._config = config
         self._mesh_path = mesh_path
         self._inlet_label = inlet_bc["label"]
@@ -246,7 +247,7 @@ class RaftBackend:
             raise RuntimeError("RaftBackend.start() called before describe().")
         if not self._mesh_path.is_file():
             raise ModelConfigurationError(
-                f"RAFT mesh {self._mesh_path} (from RAFT template {str(self.template)!r}) not found. If it's "
+                f"RAFT mesh {self._mesh_path} (from RAFT template {str(self._template)!r}) not found. If it's "
                 "stored with DVC, run `dvc pull <mesh>.dvc`.",
             )
         config = copy.deepcopy(self._config)

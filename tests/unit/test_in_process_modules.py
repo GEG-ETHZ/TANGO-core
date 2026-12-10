@@ -12,14 +12,14 @@ from importlib.metadata import EntryPoint, EntryPoints
 from pathlib import Path
 
 import pytest
-from external_model_examples import ONE_YEAR, example_geometry, example_settings, example_trial_inputs
+from external_model_examples import ONE_YEAR, example_settings, example_setup, example_trial_inputs
 from stand_in_modules import (
     FAILING_LOOP,
     FIXED_NET_POWER_W,
     FIXED_PLANT,
     FIXED_PLANT_RANGE,
     MISCOUNTING_PLANT,
-    MISSING_CONFIG,
+    MISSING_TEMPLATE,
 )
 
 from tango_core.core.errors import ConfigError, ConvergenceError
@@ -41,7 +41,7 @@ REGISTERED = {
 }
 """The entry points the tests register: name -> what it names, as in a ``pyproject.toml``."""
 
-PLANT_SETUP = PlantSetup(config="plant.yaml", fluid="H2O")
+PLANT_SETUP = PlantSetup(template="plant.yaml", fluid="H2O")
 """What TANGO tells the fixed plant when it opens."""
 
 
@@ -96,7 +96,7 @@ def test_the_loop_adapter_runs_a_module_through_the_loop_contract(tmp_path: Path
     """Describe, start, trial, commit, and empty diagnostics for a model that reports none."""
     backend = InProcessLoopBackend.from_module(load_module("stand_in", SubsurfaceLoopModule), tmp_path)
 
-    assert backend.describe(example_geometry()) == example_settings()
+    assert backend.describe(example_setup()) == example_settings()
     backend.start(tmp_path, None)
     result = backend.trial(0.0, ONE_YEAR, example_trial_inputs())
     assert backend.diagnostics() == LoopTrialDiagnostics()
@@ -107,7 +107,7 @@ def test_the_loop_adapter_runs_a_module_through_the_loop_contract(tmp_path: Path
 def test_a_modules_own_error_becomes_the_matching_tango_error(tmp_path: Path) -> None:
     """A module's convergence failure reaches TANGO as ConvergenceError, with its message as over REST."""
     backend = InProcessLoopBackend.from_module(FAILING_LOOP, tmp_path)
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
     backend.start(tmp_path, None)
 
     with pytest.raises(ConvergenceError, match="^no convergence between"):
@@ -151,8 +151,8 @@ def test_a_failed_describe_forgets_the_earlier_settings(tmp_path: Path) -> None:
     backend = InProcessSurfacePlantBackend.from_module(FIXED_PLANT, tmp_path)
     backend.describe(PLANT_SETUP)
 
-    with pytest.raises(ConfigError, match=MISSING_CONFIG):
-        backend.describe(PlantSetup(config=MISSING_CONFIG, fluid="H2O"))
+    with pytest.raises(ConfigError, match=MISSING_TEMPLATE):
+        backend.describe(PlantSetup(template=MISSING_TEMPLATE, fluid="H2O"))
     with pytest.raises(RuntimeError, match="before describe"):
         backend.evaluate(power_points(1))
 

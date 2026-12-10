@@ -69,7 +69,7 @@ CI runs `tests/unit/` only; the regression tier exceeds the runner's time limit.
 
 Store meshes and other large binary inputs with DVC, not git: `dvc add <file>`, commit the `.dvc` file, and run `dvc push`. The `check-added-large-files` hook rejects files over 500 KB.
 
-The one exception is `templates/raft/AGS_single.msh` (1.1 MB), the mesh of the RAFT example. It's committed to git, and excluded from `check-added-large-files`, so CI can run RAFT without DVC credentials.
+The one exception is `modules/raft/templates/AGS_single.msh` (1.1 MB), the mesh of the RAFT example. It's committed to git, and excluded from `check-added-large-files`, so CI can run RAFT without DVC credentials.
 
 ## License headers
 

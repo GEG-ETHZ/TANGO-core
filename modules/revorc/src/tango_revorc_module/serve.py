@@ -3,7 +3,7 @@
 """``tango-revorc-serve``: serve RevORC as a surface-plant module over the universal connector's REST API.
 
 Each session gets its own plant, built by RevORC's module entry (``REVORC``), reading the
-module config TANGO names from the config folder. The server listens on the local machine only
+template TANGO names from the template folder. The server listens on the local machine only
 by default and has no authentication.
 """
 
@@ -20,8 +20,8 @@ from fastapi import FastAPI
 from tango_module_sdk.server import create_surface_plant_app
 from tango_revorc_module.module import REVORC
 
-DEFAULT_CONFIG_DIR = Path("configs")
-"""The module configs, relative to where the server starts."""
+DEFAULT_TEMPLATE_DIR = Path("templates")
+"""The templates, relative to where the server starts."""
 DEFAULT_HOST = "127.0.0.1"
 """Listen on the local machine only."""
 DEFAULT_PORT = 8766
@@ -30,9 +30,9 @@ DEFAULT_PORT = 8766
 logger = logging.getLogger(__name__)
 
 
-def revorc_app(config_dir: Path) -> FastAPI:
-    """Return the server for RevORC reading module configs from ``config_dir``; each session gets its own."""
-    return create_surface_plant_app(lambda: REVORC.create(config_dir), model_name=REVORC.name)
+def revorc_app(template_dir: Path) -> FastAPI:
+    """Return the server for RevORC reading templates from ``template_dir``; each session gets its own."""
+    return create_surface_plant_app(lambda: REVORC.create(template_dir), model_name=REVORC.name)
 
 
 def argument_parser() -> argparse.ArgumentParser:
@@ -42,10 +42,10 @@ def argument_parser() -> argparse.ArgumentParser:
         description="Serve RevORC as a surface-plant module over TANGO's universal connector.",
     )
     parser.add_argument(
-        "--config-dir",
+        "--template-dir",
         type=Path,
-        default=DEFAULT_CONFIG_DIR,
-        help=f"Folder of the module configs TANGO may name (default {DEFAULT_CONFIG_DIR}).",
+        default=DEFAULT_TEMPLATE_DIR,
+        help=f"Folder of the templates TANGO may name (default {DEFAULT_TEMPLATE_DIR}).",
     )
     parser.add_argument(
         "--host",
@@ -57,17 +57,17 @@ def argument_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Check the config folder, then serve RevORC until interrupted."""
+    """Check the template folder, then serve RevORC until interrupted."""
     parser = argument_parser()
     arguments = parser.parse_args(argv)
-    config_dir = Path(arguments.config_dir).resolve()
-    if not config_dir.is_dir():
-        parser.error(f"Config folder {config_dir} not found.")
+    template_dir = Path(arguments.template_dir).resolve()
+    if not template_dir.is_dir():
+        parser.error(f"Template folder {template_dir} not found.")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-8s %(name)s  %(message)s")
     logger.info(
-        "Serving RevORC with configs from %s on http://%s:%d",
-        config_dir,
+        "Serving RevORC with templates from %s on http://%s:%d",
+        template_dir,
         arguments.host,
         arguments.port,
     )
-    uvicorn.run(revorc_app(config_dir), host=arguments.host, port=arguments.port, log_level="info")
+    uvicorn.run(revorc_app(template_dir), host=arguments.host, port=arguments.port, log_level="info")

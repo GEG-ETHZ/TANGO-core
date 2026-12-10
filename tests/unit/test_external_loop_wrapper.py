@@ -16,8 +16,8 @@ from external_model_examples import (
     ONE_YEAR,
     PRODUCTION_PRESSURE,
     example_common,
-    example_geometry,
     example_settings,
+    example_setup,
     initial_rock_temperature,
 )
 from stand_in_loop import StandInBackend
@@ -98,7 +98,7 @@ def injection_stream() -> Stream:
 
 def one_accepted_step(wrapper: ExternalLoopWrapper) -> ExternalLoopResult:
     """Prepare ``wrapper``, run and accept one one-year trial, and record it; return the trial's result."""
-    wrapper.prepare(example_common(), example_geometry())
+    wrapper.prepare(example_common(), example_setup())
     result = wrapper.solve(injection_stream(), ONE_YEAR, PRODUCTION_PRESSURE)
     wrapper.accept()
     wrapper.history.record(wrapper.state)
@@ -135,7 +135,7 @@ def test_a_models_statistics_are_recorded_under_its_names_and_units() -> None:
 def test_a_statistic_named_like_a_recorded_value_is_refused_and_leaves_nothing_to_accept() -> None:
     """A statistic that would take the column of one of TANGO's own records is a ConfigError."""
     wrapper = around(ReportingStandIn(LoopTrialDiagnostics(statistics={"P_inlet": STEPS})))
-    wrapper.prepare(example_common(), example_geometry())
+    wrapper.prepare(example_common(), example_setup())
 
     with pytest.raises(ConfigError, match="P_inlet"):
         wrapper.solve(injection_stream(), ONE_YEAR, PRODUCTION_PRESSURE)
@@ -151,7 +151,7 @@ def test_settings_that_disagree_with_the_site_name_the_models_own_keys() -> None
     wrapper = around(ReportingStandIn(LoopTrialDiagnostics(), settings))
 
     with pytest.raises(ConfigError, match=r"rock\.rho = 2000"):
-        wrapper.prepare(example_common(), example_geometry())
+        wrapper.prepare(example_common(), example_setup())
 
 
 @pytest.mark.parametrize(("tolerance", "accepted"), [(10 * LEAK, True), (LEAK / 10, False)])
@@ -162,7 +162,7 @@ def test_mass_is_checked_within_the_tolerance_the_model_reports(tolerance: float
         example_settings().model_copy(update={"mass_rate_rel_tol": tolerance}),
     )
     wrapper = around(leaky)
-    wrapper.prepare(example_common(), example_geometry())
+    wrapper.prepare(example_common(), example_setup())
 
     if accepted:
         wrapper.solve(injection_stream(), ONE_YEAR, PRODUCTION_PRESSURE)
@@ -174,7 +174,7 @@ def test_mass_is_checked_within_the_tolerance_the_model_reports(tolerance: float
 def test_a_boiling_outlet_is_refused_for_a_model_that_represents_liquid_only() -> None:
     """A liquid-only model's outlet above saturation is a SaturationError naming the model."""
     wrapper = around(reporting({"liquid_only": True}))
-    wrapper.prepare(example_common(), example_geometry())
+    wrapper.prepare(example_common(), example_setup())
 
     with pytest.raises(SaturationError, match="stand-in loop's well outlet.*at or above saturation"):
         wrapper.solve(injection_stream(), ONE_YEAR, BOILING_PRESSURE)
@@ -183,6 +183,6 @@ def test_a_boiling_outlet_is_refused_for_a_model_that_represents_liquid_only() -
 def test_a_boiling_outlet_is_left_to_a_model_that_does_not_represent_liquid_only() -> None:
     """Without ``liquid_only`` TANGO does not judge the outlet's phase; the model is trusted with it."""
     wrapper = around(reporting({}))
-    wrapper.prepare(example_common(), example_geometry())
+    wrapper.prepare(example_common(), example_setup())
 
     wrapper.solve(injection_stream(), ONE_YEAR, BOILING_PRESSURE)

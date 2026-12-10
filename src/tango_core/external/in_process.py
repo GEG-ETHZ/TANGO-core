@@ -36,8 +36,8 @@ from typing import TypeVar
 from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
 from tango_module_sdk.contract.envelope import ErrorKind, LogLevel, ModelError
 from tango_module_sdk.contract.subsurface_loop import (
-    LoopGeometry,
     LoopSettings,
+    LoopSetup,
     LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialResult,
@@ -145,21 +145,21 @@ class InProcessLoopBackend:
     def from_module(
         cls,
         module: SubsurfaceLoopModule,
-        module_config: Path,
+        template_dir: Path,
         log_level: LogLevel = DEFAULT_MODULE_LOG_LEVEL,
     ) -> InProcessLoopBackend:
-        """Build ``module``'s model from its config file ``module_config`` and reach it, logging at ``log_level``.
+        """Build ``module``'s model on its template folder ``template_dir``; reach it, logging at ``log_level``.
 
         Raises:
-            ConfigError: The module cannot read ``module_config``, or its model is no ``RepeatableModel``.
+            ConfigError: The module refuses ``template_dir``, or its model is no ``RepeatableModel``.
         """
         with tango_errors(module.name):
-            model: object = module.create(module_config)
+            model: object = module.create(template_dir)
         if not isinstance(model, RepeatableModel):
             raise refuse_model(module.name, model, RepeatableModel)
         return cls(module.name, model, log_level)
 
-    def describe(self, setup: LoopGeometry) -> LoopSettings:
+    def describe(self, setup: LoopSetup) -> LoopSettings:
         """Return the module's settings for ``setup``."""
         with module_call(self.model_name, self._model, self.log_level):
             settings = self._model.describe(setup)
@@ -211,16 +211,16 @@ class InProcessSurfacePlantBackend:
     def from_module(
         cls,
         module: SurfacePlantModule,
-        module_config: Path,
+        template_dir: Path,
         log_level: LogLevel = DEFAULT_MODULE_LOG_LEVEL,
     ) -> InProcessSurfacePlantBackend:
-        """Build ``module``'s model from its config file ``module_config`` and reach it, logging at ``log_level``.
+        """Build ``module``'s model on its template folder ``template_dir``; reach it, logging at ``log_level``.
 
         Raises:
-            ConfigError: The module cannot read ``module_config``, or its model is no ``StatelessModel``.
+            ConfigError: The module refuses ``template_dir``, or its model is no ``StatelessModel``.
         """
         with tango_errors(module.name):
-            model: object = module.create(module_config)
+            model: object = module.create(template_dir)
         if not isinstance(model, StatelessModel):
             raise refuse_model(module.name, model, StatelessModel)
         return cls(module.name, model, log_level)

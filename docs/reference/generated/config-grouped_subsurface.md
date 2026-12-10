@@ -9,9 +9,9 @@
 | `prev` | `int` | required | Circuit index of the upstream component (the surface). |
 | `next` | `int` | required | Circuit index of the downstream component (the surface). |
 | `module` | `str` | required | The module, by the name its package registers under the `tango.modules` entry-point group (`raft` for the RAFT module). It also names the model's records: `<component>.<module>_<value>`. |
-| `module_config` | `str \| None` | `None` | The module's own config file (absolute, or relative to the working directory), which the module reads (RAFT: its config template). In process, the module runs from it. Over REST, TANGO starts the module's server with it, from the modules file; left out with `url`, since a running server runs the module from the config it was started with. |
+| `module_config` | `str` | required | The module's template file (absolute, or relative to the working directory): the module is built on the file's folder, and each session names the file. Over REST with `url`, the running server reads the file of that name from the template folder it was started with. |
 | `connection` | `Connection` | `<Connection.IN_PROCESS: 'in_process'>` | How TANGO reaches the module: `in_process` (in TANGO's process) or `rest` (on its server). |
-| `url` | `str \| None` | `None` | The URL of the module's running server; `connection: rest` only, and then without `module_config`. |
+| `url` | `str \| None` | `None` | The URL of the module's running server; `connection: rest` only. Left out over REST, TANGO starts the server from the modules file. |
 
 Filled in automatically, not set in this block: `common` from the `common:` block, `target_extraction_pressure` from `sim_config.target_extraction_pressure`.
 

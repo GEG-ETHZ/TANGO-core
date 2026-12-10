@@ -12,4 +12,4 @@ from tango_module_sdk.modules import SurfacePlantModule
 from tango_revorc_module.plant import MODEL_NAME, RevOrcPlant
 
 REVORC = SurfacePlantModule(name=MODEL_NAME, create=RevOrcPlant)
-"""RevORC as a surface-plant module; ``create`` takes the folder of its module configs."""
+"""RevORC as a surface-plant module; ``create`` takes its template folder."""

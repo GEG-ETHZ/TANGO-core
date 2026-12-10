@@ -20,8 +20,8 @@ from external_model_examples import (
     INJECTION_TEMPERATURE,
     ONE_YEAR,
     PRODUCTION_PRESSURE,
-    example_geometry,
     example_settings,
+    example_setup,
     example_trial_inputs,
     initial_rock_temperature,
 )
@@ -32,13 +32,13 @@ from tango_core.core.errors import TangoError
 if TYPE_CHECKING:
     from tango_core.external.model_wrapper import ModelBackend
     from tango_module_sdk.contract.subsurface_loop import (
-        LoopGeometry,
         LoopSettings,
+        LoopSetup,
         LoopTrialInputs,
         LoopTrialResult,
     )
 
-    LoopBackend = ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]
+    LoopBackend = ModelBackend[LoopSetup, LoopSettings, LoopTrialInputs, LoopTrialResult]
 
 
 @dataclass
@@ -73,7 +73,7 @@ def raft_case(raft_template: Path) -> BackendCase:
     )
 
     models_before = len(FakeRaftModel.instances)
-    backend = InProcessLoopBackend.from_module(RAFT, raft_template)
+    backend = InProcessLoopBackend.from_module(RAFT, raft_template.parent)
 
     def set_failing(failing: bool) -> None:
         FakeRaftModel.fail = failing
@@ -100,7 +100,7 @@ def make_case(
 def started(case: BackendCase, run_dir: Path) -> LoopBackend:
     """Describe the example loop to the case's backend, start it in ``run_dir``, and return the backend."""
     run_dir.mkdir()
-    case.backend.describe(example_geometry())
+    case.backend.describe(example_setup())
     case.backend.start(run_dir, None)
     return case.backend
 
@@ -124,7 +124,7 @@ def assert_same_settings(actual: LoopSettings, expected: LoopSettings) -> None:
 def test_describe_reports_the_model_settings_and_starts_nothing(make_case: Callable[[], BackendCase]) -> None:
     """At build time a backend reports what its model is set up for, without starting it."""
     case = make_case()
-    settings = case.backend.describe(example_geometry())
+    settings = case.backend.describe(example_setup())
     assert_same_settings(settings, example_settings())
     assert not case.started()
 

@@ -18,7 +18,7 @@ import httpx
 import pytest
 import test_model_wrapper_lifecycle as lifecycle
 import yaml
-from external_model_examples import EXAMPLE_CONFIG, example_geometry
+from external_model_examples import EXAMPLE_CONFIG, example_setup
 from fake_raft_model import RAFT_MODULE_NAME, FakeRaftModel
 from test_model_wrapper_lifecycle import RaftWrapperDriver
 
@@ -53,7 +53,7 @@ class RaftOverHttpDriver(RaftWrapperDriver):
     """TANGO's RAFT driver over REST: the wrapper reaches the RAFT module on its server."""
 
     def __init__(self, template: Path, server_url: str) -> None:
-        """Build the loop wrapper reaching the RAFT module at ``server_url``, which reads ``template``."""
+        """Build the loop wrapper reaching the RAFT module at ``server_url``, started on ``template``'s folder."""
         super().__init__(template)
         self.wrapper = ExternalLoopWrapper()
         self.wrapper.connect(RAFT_MODULE_NAME, rest_loop_backend(RAFT_MODULE_NAME, server_url), server_url)
@@ -68,15 +68,13 @@ def driver(raft_template: Path, raft_server: str) -> RaftOverHttpDriver:
 def raft_config(template: Path, num_tsteps: int, server_url: str | None) -> dict[str, Any]:
     """Return TANGO's RAFT example for ``num_tsteps`` steps: in process with ``template``, or on ``server_url``.
 
-    The server at ``server_url`` was started with ``template``.
+    The server at ``server_url`` was started on ``template``'s folder.
     """
     config: dict[str, Any] = yaml.safe_load(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     config["sim_config"]["num_tsteps"] = num_tsteps
     loop = config["components"]["grouped_subsurface"]
-    if server_url is None:
-        loop["module_config"] = str(template)
-    else:
-        del loop["module_config"]
+    loop["module_config"] = str(template)
+    if server_url is not None:
         loop["connection"] = Connection.REST.value
         loop["url"] = server_url
     return config
@@ -131,7 +129,7 @@ def test_raft_on_a_server_keeps_its_own_files_there(
 def test_diagnostics_before_any_trial_are_a_protocol_error(raft_server: str) -> None:
     """RAFT's diagnostics belong to a trial; before the first one the server refuses."""
     backend = connect(raft_server)
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
 
     with pytest.raises(ExternalProtocolError, match="no trial"):
         backend.diagnostics()

@@ -1,5 +1,5 @@
-# RevORC module config. TANGO names this file when it opens a session; the server reads it
-# from its config folder. Every key is required.
+# RevORC template. TANGO names this file when it opens a session; the module reads it
+# from its template folder. Every key is required.
 
 # Which of RevORC's model files to evaluate: "joblib" (the scikit-learn bundles RevORC
 # installs) or "portable" (its exported models, without scikit-learn's pickles).

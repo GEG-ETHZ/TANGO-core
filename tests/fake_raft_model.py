@@ -19,8 +19,12 @@ from typing import Any, ClassVar
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[1]
-RAFT_TEMPLATE = _ROOT / "templates" / "raft" / "config_example_AGS_coupled_single.yaml"
-"""The RAFT example's config template."""
+RAFT_TEMPLATE_DIR = _ROOT / "modules" / "raft" / "templates"
+"""The RAFT module's template folder."""
+RAFT_TEMPLATE_NAME = "config_example_AGS_coupled_single.yaml"
+"""The RAFT example's template, as a scenario names it."""
+RAFT_TEMPLATE = RAFT_TEMPLATE_DIR / RAFT_TEMPLATE_NAME
+"""The RAFT example's template file."""
 RAFT_MODULE_NAME = "raft"
 """The name the RAFT module registers under the ``tango.modules`` entry-point group."""
 

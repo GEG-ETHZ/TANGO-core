@@ -25,6 +25,7 @@ from tango_module_sdk.contract.envelope import (
     MESSAGE_CONFIG,
     ContractSpec,
     SessionCreated,
+    TemplateName,
     TrialMode,
     TrialRequest,
     TrialResponse,
@@ -65,6 +66,18 @@ class LoopGeometry(BaseModel):
     def segment_lengths(self) -> tuple[float, float, float]:
         """The three segment lengths (m), in flow order."""
         return (self.injection_length, self.horizontal_length, self.production_length)
+
+
+class LoopSetup(BaseModel):
+    """What TANGO tells a loop model when a session opens: the template to run, and the loop's geometry."""
+
+    model_config = MESSAGE_CONFIG
+
+    template: TemplateName
+    """The module's template, a file in its template folder (RAFT: its config template, which
+    names its mesh); TANGO names it, the module reads it."""
+    geometry: LoopGeometry
+    """The loop TANGO simulates; the model checks its template against it."""
 
 
 class SiteSetting(StrEnum):
@@ -229,9 +242,9 @@ class LoopTrialDiagnostics(BaseModel):
 
 SUBSURFACE_LOOP = ContractSpec(
     name="subsurface-loop",
-    version="1",
+    version="2",
     trial_mode=TrialMode.REPEATABLE,
-    setup=LoopGeometry,
+    setup=LoopSetup,
     settings=LoopSettings,
     inputs=LoopTrialInputs,
     result=LoopTrialResult,

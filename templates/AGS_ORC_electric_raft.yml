@@ -8,7 +8,7 @@
 # The same hypothetical site and plant as
 # AGS_ORC_electric_grouped_subsurface.yml (the numerical variant); only the
 # subsurface model differs, so the two can be compared directly. RAFT's own
-# config template and mesh live in templates/raft/ (made by hand with
+# config template and mesh live in modules/raft/templates/ (made by hand with
 # RAFT's developer); the wrapper checks that the template's rock
 # properties, initial temperatures and well alignment agree with this file.
 #
@@ -80,7 +80,7 @@ components:
     type: grouped_subsurface
     variant: external
     module: raft               # the name the RAFT module (tango-raft-module) registers
-    module_config: templates/raft/config_example_AGS_coupled_single.yaml  # RAFT's template, relative to the working directory
+    module_config: modules/raft/templates/config_example_AGS_coupled_single.yaml  # RAFT's template, relative to the working directory
     connection: in_process     # or rest: with url, a running server (tango-raft-serve); without, tango_core run --modules modules/modules.yml starts it
     # RAFT's own console output is quiet unless asked, apart from tango's
     # --log-level: `--module-log-level raft=DEBUG` shows everything RAFT prints

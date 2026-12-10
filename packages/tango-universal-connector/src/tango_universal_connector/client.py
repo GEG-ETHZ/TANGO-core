@@ -57,9 +57,9 @@ from tango_module_sdk.contract.routes import (
 )
 from tango_module_sdk.contract.subsurface_loop import (
     SUBSURFACE_LOOP,
-    LoopGeometry,
     LoopSessionCreated,
     LoopSettings,
+    LoopSetup,
     LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialRequest,
@@ -249,7 +249,7 @@ class HttpBackend(SessionClient):
         self._next_trial_id = 1
         self._pending_trial_id: int | None = None
 
-    def describe(self, setup: LoopGeometry) -> LoopSettings:
+    def describe(self, setup: LoopSetup) -> LoopSettings:
         """Open a session on the server for ``setup`` and return the model's effective settings.
 
         A session this backend already holds is released first. Nothing is started.

@@ -26,7 +26,7 @@ def test_the_installed_package_registers_raft_as_a_subsurface_loop() -> None:
 
 def test_the_entry_builds_a_repeatable_model_that_reports_diagnostics(raft_template: Path) -> None:
     """``create`` builds RAFT with its kind's interface; it reads nothing until ``describe``."""
-    model = RAFT.create(raft_template)
+    model = RAFT.create(raft_template.parent)
 
     assert isinstance(model, RepeatableModel)
     assert isinstance(model, ReportsDiagnostics)

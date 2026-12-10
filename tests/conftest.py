@@ -14,7 +14,7 @@ from pathlib import Path
 import matplotlib
 import pytest
 import yaml
-from fake_raft_model import RAFT_TEMPLATE, FakeRaftModel, FakeTimestepError
+from fake_raft_model import RAFT_TEMPLATE, RAFT_TEMPLATE_NAME, FakeRaftModel, FakeTimestepError
 
 # Tests only write figures to files. A non-interactive backend avoids
 # opening a GUI toolkit, which fails on runners without a working Tk
@@ -45,10 +45,10 @@ def fake_raft(monkeypatch: pytest.MonkeyPatch) -> type[FakeRaftModel]:
 
 @pytest.fixture
 def raft_template(tmp_path: Path) -> Path:
-    """A copy of the example's RAFT template pointing at a stand-in mesh file."""
+    """A copy of the example's RAFT template, under its own name, pointing at a stand-in mesh file."""
     template = yaml.safe_load(RAFT_TEMPLATE.read_text(encoding="utf-8"))
     (tmp_path / "mesh.msh").write_text("stand-in mesh: FakeRaftModel never reads it\n", encoding="utf-8")
     template["mesh"]["file"] = "mesh.msh"
-    path = tmp_path / "template.yaml"
+    path = tmp_path / RAFT_TEMPLATE_NAME
     path.write_text(yaml.safe_dump(template), encoding="utf-8")
     return path

@@ -36,9 +36,8 @@ def _application_left_out(path: str) -> bool:
 def _template_left_out(path: str) -> bool:
     """Whether a tracked ``templates/`` file stays out of the wheel: none do.
 
-    The RAFT example (``AGS_ORC_electric_raft.yml``, ``templates/raft/``) ships
-    too, so ``tango_core init`` copies a runnable RAFT case; RAFT itself is
-    installed separately.
+    The RAFT example's scenario (``AGS_ORC_electric_raft.yml``) ships too; RAFT's
+    own template and mesh are the RAFT module's (``modules/raft/templates/``).
     """
     del path
     return False

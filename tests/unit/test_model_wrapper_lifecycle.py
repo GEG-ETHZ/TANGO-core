@@ -21,9 +21,8 @@ from external_model_examples import (
     ONE_YEAR,
     PRODUCTION_PRESSURE,
     example_common,
-    example_geometry,
-    example_geometry_kwargs,
     example_settings,
+    example_setup,
     example_trial_inputs,
     initial_rock_temperature,
 )
@@ -35,7 +34,6 @@ from tango_core.core.specs import Common
 from tango_core.core.stream import Stream
 from tango_core.external.loop_connection import in_process_loop_backend
 from tango_core.external.loop_wrapper import ExternalLoopWrapper
-from tango_module_sdk.contract.subsurface_loop import LoopGeometry
 
 
 class WrapperDriver(Protocol):
@@ -70,15 +68,15 @@ class RaftWrapperDriver:
     """Drives the loop wrapper around the RAFT module, in process on ``FakeRaftModel``, through its own signatures."""
 
     def __init__(self, template: Path) -> None:
-        """Build a wrapper reaching the RAFT module in process, reading ``template``."""
+        """Build a wrapper reaching the RAFT module in process, on ``template``'s folder."""
         self.wrapper = ExternalLoopWrapper()
-        self.wrapper.connect(RAFT_MODULE_NAME, in_process_loop_backend(RAFT_MODULE_NAME, template))
+        self.wrapper.connect(RAFT_MODULE_NAME, in_process_loop_backend(RAFT_MODULE_NAME, template.parent))
         self.common: Common | None = None
 
     def prepare(self, common: Common) -> None:
         """Prepare RAFT for the example loop."""
         self.common = common
-        self.wrapper.prepare(common, LoopGeometry(**example_geometry_kwargs()))
+        self.wrapper.prepare(common, example_setup())
 
     def trial(self) -> None:
         """Solve one year from an inlet stream at the example's injection temperature."""
@@ -134,7 +132,7 @@ class StandInWrapperDriver:
 
     def prepare(self, common: Common) -> None:
         """Prepare the stand-in for the example loop."""
-        self.wrapper.prepare(common, example_geometry())
+        self.wrapper.prepare(common, example_setup())
 
     def trial(self) -> None:
         """Solve one year with the example inputs."""

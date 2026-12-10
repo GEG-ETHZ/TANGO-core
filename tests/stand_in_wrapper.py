@@ -23,8 +23,8 @@ from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_sett
 from tango_core.external.model_wrapper import ExternalModelWrapper
 from tango_module_sdk.contract.envelope import TrialMode
 from tango_module_sdk.contract.subsurface_loop import (
-    LoopGeometry,
     LoopSettings,
+    LoopSetup,
     LoopTrialInputs,
     LoopTrialResult,
 )
@@ -67,7 +67,7 @@ class StandInHistory:
         self.production_temperature.append(state.production_temperature.get_fresh())
 
 
-class StandInWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]):
+class StandInWrapper(ExternalModelWrapper[LoopSetup, LoopSettings, LoopTrialInputs, LoopTrialResult]):
     """Wraps ``StandInBackend``; its signatures are already in the loop's messages."""
 
     trial_mode: ClassVar[TrialMode] = TrialMode.REPEATABLE
@@ -90,9 +90,9 @@ class StandInWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialI
         wrapper._stand_in = backend
         return wrapper
 
-    def prepare(self, common: Common, geometry: LoopGeometry) -> None:
-        """Check the stand-in's settings against ``common`` and ``geometry``."""
-        self._open(common, geometry)
+    def prepare(self, common: Common, setup: LoopSetup) -> None:
+        """Check the stand-in's settings against ``common`` and ``setup``'s geometry."""
+        self._open(common, setup)
 
     def solve(self, inputs: LoopTrialInputs, dt_seconds: float) -> LoopTrialResult:
         """Run one trial over the next ``dt_seconds``."""
@@ -104,9 +104,9 @@ class StandInWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialI
             raise RuntimeError("StandInWrapper has no backend; build it with StandInWrapper.around().")
         return self._stand_in
 
-    def _check_settings(self, common: Common, geometry: LoopGeometry, settings: LoopSettings) -> None:
+    def _check_settings(self, common: Common, setup: LoopSetup, settings: LoopSettings) -> None:
         """Raise ``ConfigError`` if the stand-in's settings disagree with TANGO's."""
-        mismatches = loop_settings_mismatches(common, geometry, settings)
+        mismatches = loop_settings_mismatches(common, setup.geometry, settings)
         if mismatches:
             raise ConfigError(f"The stand-in loop disagrees with the tango config: {'; '.join(mismatches)}.")
 

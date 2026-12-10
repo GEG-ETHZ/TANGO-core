@@ -60,8 +60,8 @@ from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend
 from tango_module_sdk.contract.envelope import TrialMode
 from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
-    LoopGeometry,
     LoopSettings,
+    LoopSetup,
     LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialResult,
@@ -205,7 +205,7 @@ class ExternalLoopResult:
     """Outlet specific enthalpy (J/kg), from (``P_outlet``, ``T_outlet``) with tango's fluid properties."""
 
 
-class LoopModelBackend(ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult], Protocol):
+class LoopModelBackend(ModelBackend[LoopSetup, LoopSettings, LoopTrialInputs, LoopTrialResult], Protocol):
     """What ``ExternalLoopWrapper`` needs from a backend: the loop's four operations, and the diagnostics."""
 
     def diagnostics(self) -> LoopTrialDiagnostics:
@@ -213,7 +213,7 @@ class LoopModelBackend(ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs,
         ...
 
 
-class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]):
+class ExternalLoopWrapper(ExternalModelWrapper[LoopSetup, LoopSettings, LoopTrialInputs, LoopTrialResult]):
     """TANGO's side of a subsurface-loop model. See the module docstring."""
 
     trial_mode: ClassVar[TrialMode] = TrialMode.REPEATABLE
@@ -262,13 +262,13 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
         """
         return self.model_name
 
-    def prepare(self, common: Common, geometry: LoopGeometry) -> None:
-        """Have the model describe itself for ``geometry``, and check its settings against TANGO's.
+    def prepare(self, common: Common, setup: LoopSetup) -> None:
+        """Have the model describe itself for ``setup`` (its template and the loop's geometry), and check its settings against TANGO's.
 
         Raises:
             ConfigError: The model's settings disagree with the tango config.
         """
-        self._settings = self._open(common, geometry)
+        self._settings = self._open(common, setup)
 
     def solve(self, inlet: Stream, dt_seconds: float, P_outlet: float) -> ExternalLoopResult:
         """Run one trial over the next ``dt_seconds`` from the model's accepted state; fill ``state``.
@@ -320,13 +320,13 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
             raise RuntimeError(f"{type(self).__name__}: connect() must run before prepare().")
         return self._loop_backend
 
-    def _check_settings(self, common: Common, setup: LoopGeometry, settings: LoopSettings) -> None:
+    def _check_settings(self, common: Common, setup: LoopSetup, settings: LoopSettings) -> None:
         """Raise ``ConfigError`` if the model's settings disagree with the tango config.
 
         The site (fluid, rock, initial temperature), the segment lengths and
         the conditions each wellhead fixes must all agree.
         """
-        mismatches = loop_settings_mismatches(common, setup, settings)
+        mismatches = loop_settings_mismatches(common, setup.geometry, settings)
         if mismatches:
             raise ConfigError(
                 f"{self.model_name}'s settings disagree with the tango config: {'; '.join(mismatches)}. "

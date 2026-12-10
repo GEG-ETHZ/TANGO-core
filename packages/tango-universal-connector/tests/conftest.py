@@ -52,5 +52,5 @@ def served_stand_in() -> ServedStandIn:
 def raft_server(fake_raft: type[FakeRaftModel], raft_template: Path) -> Iterator[str]:
     """Serve the RAFT module, on ``FakeRaftModel``, from ``raft_template`` on a real local port; yield the base URL."""
     del fake_raft
-    with serving(raft_app(raft_template)) as url:
+    with serving(raft_app(raft_template.parent)) as url:
         yield url

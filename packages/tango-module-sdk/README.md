@@ -15,6 +15,8 @@ A class with the methods of its kind's trial mode, and one call that builds the 
 stateless model, such as a plant at the surface, answers `describe` and `evaluate`:
 
 ```python
+from pathlib import Path
+
 import uvicorn
 
 from tango_module_sdk.contract.surface_plant import (
@@ -24,11 +26,15 @@ from tango_module_sdk.contract.surface_plant import (
     PlantSetup,
 )
 from tango_module_sdk.server import create_surface_plant_app
+from tango_module_sdk.templates import template_file
 
 
 class MyPlant:
+    def __init__(self, template_dir: Path) -> None:
+        self.template_dir = template_dir
+
     def describe(self, setup: PlantSetup) -> PlantSettings:
-        """Read the module's own config file, setup.config, and report its modes and ranges in SI."""
+        """Read the template TANGO names (template_file(self.template_dir, setup.template)); report modes and ranges in SI."""
         ...
 
     def evaluate(self, points: OperatingPoints) -> PlantResults:
@@ -36,11 +42,13 @@ class MyPlant:
         ...
 
 
-uvicorn.run(create_surface_plant_app(MyPlant, model_name="My plant"), port=8766)
+uvicorn.run(create_surface_plant_app(lambda: MyPlant(Path("templates")), model_name="My plant"), port=8766)
 ```
 
-`create_surface_plant_app` builds one model per session with the factory it is given (here the
-class). A type checker checks that the class matches the contract (`modules.SurfacePlantModel`).
+`create_surface_plant_app` builds one model per session with the factory it is given. A module
+is built on its template folder, and each session names one file in it (`PlantSetup.template`,
+`LoopSetup.template`); `template_file` finds that file and refuses any name leading outside the
+folder. A type checker checks that the class matches the contract (`modules.SurfacePlantModel`).
 A repeatable model, such as a reservoir loop, answers `describe`, `start`, `trial` and `commit`
 instead (`modules.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves it.
 `modules/revorc` is a complete example.
@@ -48,13 +56,13 @@ instead (`modules.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves
 ## Registering a module, so TANGO finds it by name
 
 To run in TANGO's own process as well, a module's package declares one entry: its kind's entry
-type, its name, and how to build its model from its own configuration (a file or a folder):
+type, its name, and how to build its model on its template folder:
 
 ```python
 # my_plant/module.py
 from tango_module_sdk.modules import SurfacePlantModule
 
-MY_PLANT = SurfacePlantModule(name="My plant", create=MyPlant)
+MY_PLANT = SurfacePlantModule(name="My plant", create=MyPlant)  # create(template_dir)
 ```
 
 and registers it in its `pyproject.toml` under the `tango.modules` entry-point group:

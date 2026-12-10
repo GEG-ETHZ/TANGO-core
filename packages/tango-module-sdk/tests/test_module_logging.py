@@ -21,7 +21,7 @@ from tango_module_sdk.contract.surface_plant import (
 from tango_module_sdk.module_logging import logging_at, module_logger
 from tango_module_sdk.sessions import SessionRegistry
 
-SETUP = PlantSetup(config="plant.yaml", fluid="H2O")
+SETUP = PlantSetup(template="plant.yaml", fluid="H2O")
 """What the tests open a session with."""
 
 

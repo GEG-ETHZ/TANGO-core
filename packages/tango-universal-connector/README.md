@@ -34,7 +34,7 @@ repository, so where the connector goes on `main` is still open.
 3. **The HTTP path keeps the same contract as the in-process one.** TANGO's backend
    conformance tests (`tests/unit/test_model_backend_conformance.py`) pass, unchanged,
    against the stand-in loop behind the server.
-4. **The API is TANGO's message models.** Request and answer bodies are `LoopGeometry`,
+4. **The API is TANGO's message models.** Request and answer bodies are `LoopSetup`,
    `LoopSettings`, `LoopTrialInputs` and `LoopTrialResult` inside a small envelope, so the
    OpenAPI document (`/openapi.json`, `/docs`) is generated from them, field docstrings
    included, and both sides validate with the same rules.
@@ -110,8 +110,8 @@ and from TANGO's process through `HttpSurfacePlantBackend` to `tango-revorc-serv
 ## Running RAFT over HTTP
 
 A TANGO config reaches the RAFT module on a server with `connection: rest` and the server's
-`url`. The server runs RAFT from the template it was started with, so the config leaves
-`module_config` out:
+`url`. The server reads RAFT's templates from the folder it was started with; each session names
+one, by the file name of `module_config`:
 
 ```yaml
 components:
@@ -119,6 +119,7 @@ components:
     type: grouped_subsurface
     variant: external
     module: raft
+    module_config: modules/raft/templates/config_example_AGS_coupled_single.yaml
     connection: rest
     url: http://127.0.0.1:8765
 ```
@@ -126,16 +127,16 @@ components:
 From the repository root:
 
 ```sh
-# Serve RAFT (modules/raft); the server reads its own copy of the template, with its mesh.
+# Serve RAFT (modules/raft); the server reads the templates in its template folder, with their meshes.
 just setup-raft
-uv run tango-raft-serve --template templates/raft/config_example_AGS_coupled_single.yaml
+uv run tango-raft-serve --template-dir modules/raft/templates
 
 # Run TANGO with the connector installed, so connection: rest can reach the server.
 uv run --package tango-universal-connector tango_core run my_config.yml --save-dir results/
 ```
 
-TANGO can also start the server itself. Leave `url` out, give `module_config` (the template the
-server runs RAFT from), and pass the modules file, which says how to start each module's server;
+TANGO can also start the server itself, on the folder of `module_config`. Leave `url` out and
+pass the modules file, which says how to start each module's server;
 TANGO stops it when the run ends:
 
 ```sh
@@ -198,7 +199,7 @@ On the same branch, in `src/tango_core/`:
 
 | `ModelBackend` | HTTP |
 |---|---|
-| `describe(setup)` | `GET /v1/info` (contract `subsurface-loop`, version `1`), then `POST /v1/sessions` with `LoopGeometry`; answers `LoopSettings` |
+| `describe(setup)` | `GET /v1/info` (contract `subsurface-loop`, version `2`), then `POST /v1/sessions` with `LoopSetup` (the template's name and the loop's geometry); answers `LoopSettings` |
 | `start(run_dir, output_dir)` | nothing on the wire: the server starts the model on the session's first trial |
 | `trial(t_start, t_end, inputs)` | `POST /v1/sessions/{session_id}/trial` with a new trial id and `LoopTrialInputs`; answers `LoopTrialResult` |
 | `commit()` | `POST /v1/sessions/{session_id}/commit` naming that trial id |

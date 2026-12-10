@@ -22,9 +22,9 @@ from tango_module_sdk.sessions import RepeatableModel, StatelessModel
 class OffPlant:
     """A plant that is always off: the least a surface-plant model implements."""
 
-    def __init__(self, module_config: Path) -> None:
-        """Keep nothing from ``module_config``; the plant has no settings to read."""
-        del module_config
+    def __init__(self, template_dir: Path) -> None:
+        """Keep nothing from ``template_dir``; the plant has no templates to read."""
+        del template_dir
 
     def describe(self, setup: PlantSetup) -> PlantSettings:
         """Report a plant that supports only ``off``."""

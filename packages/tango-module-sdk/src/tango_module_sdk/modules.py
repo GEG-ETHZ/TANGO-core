@@ -10,8 +10,9 @@ in its ``pyproject.toml``, naming a ``SubsurfaceLoopModule`` or a ``SurfacePlant
 
 TANGO finds the entry by the name a config gives (``revorc``) and checks that its type is the
 kind the config plugs it into; the kind is the entry's type, never a string. The entry's
-``create`` builds the model from the module's own configuration, a file or a folder as the
-module documents it. The same model then runs in TANGO's process or behind the SDK's server.
+``create`` builds the model with the module's template folder; each session then names the
+template to read from it (``tango_module_sdk.templates``). The same model runs in TANGO's
+process or behind the SDK's server.
 """
 
 from __future__ import annotations
@@ -24,8 +25,8 @@ from typing import ClassVar
 from tango_module_sdk.contract.envelope import ContractSpec
 from tango_module_sdk.contract.subsurface_loop import (
     SUBSURFACE_LOOP,
-    LoopGeometry,
     LoopSettings,
+    LoopSetup,
     LoopTrialInputs,
     LoopTrialResult,
 )
@@ -43,7 +44,7 @@ MODULE_ENTRY_POINT_GROUP = "tango.modules"
 
 SurfacePlantModel = StatelessModel[PlantSetup, PlantSettings, OperatingPoints, PlantResults]
 """What a surface-plant module implements: ``describe`` and ``evaluate``, with the contract's messages."""
-SubsurfaceLoopModel = RepeatableModel[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]
+SubsurfaceLoopModel = RepeatableModel[LoopSetup, LoopSettings, LoopTrialInputs, LoopTrialResult]
 """What a subsurface-loop module implements: ``describe``, ``start``, ``trial`` and ``commit``."""
 
 
@@ -57,7 +58,7 @@ class SubsurfaceLoopModule:
     name: str
     """The model's name in TANGO's messages, for example ``"RAFT"``."""
     create: Callable[[Path], SubsurfaceLoopModel]
-    """Build the model from the module's own configuration (a file or a folder)."""
+    """Build the model with the module's template folder, from which each session reads its template."""
 
 
 @dataclass(frozen=True)
@@ -70,4 +71,4 @@ class SurfacePlantModule:
     name: str
     """The model's name in TANGO's messages, for example ``"RevORC"``."""
     create: Callable[[Path], SurfacePlantModel]
-    """Build the model from the module's own configuration (a file or a folder)."""
+    """Build the model with the module's template folder, from which each session reads its template."""

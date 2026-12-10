@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from importlib.metadata import entry_points
 
-from points import CONFIG, CONFIG_DIR, POWER_POINT
+from points import POWER_POINT, TEMPLATE, TEMPLATE_DIR
 
 from tango_module_sdk.contract.surface_plant import OperatingPoints, PlantSetup
 from tango_module_sdk.modules import MODULE_ENTRY_POINT_GROUP, SurfacePlantModule
@@ -24,9 +24,9 @@ def test_the_installed_package_registers_revorc_as_a_surface_plant() -> None:
 
 def test_the_entry_builds_a_plant_that_evaluates_in_process() -> None:
     """``create`` builds the same plant the server serves, usable without the server."""
-    plant = REVORC.create(CONFIG_DIR)
+    plant = REVORC.create(TEMPLATE_DIR)
 
     assert isinstance(plant, StatelessModel)
-    plant.describe(PlantSetup(config=CONFIG, fluid="H2O"))
+    plant.describe(PlantSetup(template=TEMPLATE, fluid="H2O"))
     results = plant.evaluate(OperatingPoints(points=[POWER_POINT]))
     assert len(results.points) == 1

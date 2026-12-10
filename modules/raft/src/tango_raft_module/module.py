@@ -15,4 +15,4 @@ MODEL_NAME = "RAFT"
 """The model's name in TANGO's messages."""
 
 RAFT = SubsurfaceLoopModule(name=MODEL_NAME, create=RaftBackend)
-"""RAFT as a subsurface-loop module; ``create`` takes the path of a RAFT template."""
+"""RAFT as a subsurface-loop module; ``create`` takes its template folder."""

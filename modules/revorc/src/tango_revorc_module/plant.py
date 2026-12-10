@@ -42,24 +42,24 @@ MODES = (PlantMode.POWER, PlantMode.HEAT, PlantMode.OFF)
 
 
 class RevOrcPlant:
-    """One session's RevORC module, configured by the module config TANGO names."""
+    """One session's RevORC module, configured by the template TANGO names."""
 
-    def __init__(self, config_dir: Path) -> None:
-        """Serve the module configs in ``config_dir``."""
-        self._config_dir = config_dir
+    def __init__(self, template_dir: Path) -> None:
+        """Serve the templates in ``template_dir``."""
+        self._template_dir = template_dir
         self._config: RevOrcConfig | None = None
 
     def describe(self, setup: PlantSetup) -> PlantSettings:
-        """Read the module config ``setup`` names and report RevORC's modes, inputs and ranges.
+        """Read the template ``setup`` names and report RevORC's modes, inputs and ranges.
 
         Raises:
-            ModelConfigurationError: the brine is not water, or the config is missing or invalid.
+            ModelConfigurationError: the brine is not water, or the template is missing or invalid.
         """
         if setup.fluid.lower() not in WATER_NAMES:
             raise ModelConfigurationError(
                 f"RevORC's models are fitted for water as the brine; TANGO's brine is {setup.fluid!r}.",
             )
-        config = read_config(self._config_dir, setup.config)
+        config = read_config(self._template_dir, setup.template)
         self._config = config
         return plant_settings(config)
 

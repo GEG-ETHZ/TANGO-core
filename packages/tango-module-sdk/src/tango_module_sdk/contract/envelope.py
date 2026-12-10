@@ -12,14 +12,38 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Generic, Self, TypeVar
+from pathlib import PurePosixPath
+from typing import Annotated, Generic, Self, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 MESSAGE_CONFIG = ConfigDict(frozen=True, allow_inf_nan=False, extra="forbid", use_attribute_docstrings=True)
 """Shared by every message: frozen, finite, no unknown fields, field docstrings in the schema."""
 TIME_REL_TOL = 1e-12
 """Relative tolerance for two times (s) to count as the same, as in RAFT's coupling API."""
+
+PARENT_FOLDER = ".."
+"""The path part that would climb out of a module's template folder."""
+
+
+def inside_template_folder(name: str) -> str:
+    """Return ``name`` if it names a file inside a template folder: relative, ``/``-separated, no ``..``.
+
+    Raises:
+        ValueError: ``name`` is absolute, uses a backslash, or climbs out of the folder.
+    """
+    path = PurePosixPath(name)
+    if path.is_absolute() or "\\" in name or PARENT_FOLDER in path.parts:
+        raise ValueError(
+            f"a template is named relative to the module's template folder, with '/' and without "
+            f"{PARENT_FOLDER!r}; got {name!r}",
+        )
+    return name
+
+
+TemplateName = Annotated[str, Field(min_length=1), AfterValidator(inside_template_folder)]
+"""A file in a module's template folder, which TANGO names and the module reads; for example
+``config_example_AGS_coupled_single.yaml``, or ``ags/config.yaml`` in a subfolder."""
 
 SettingsT = TypeVar("SettingsT", bound=BaseModel)
 InputsT = TypeVar("InputsT", bound=BaseModel)

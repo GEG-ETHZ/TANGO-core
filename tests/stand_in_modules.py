@@ -16,8 +16,8 @@ from stand_in_loop import StandInBackend
 
 from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelConvergenceError
 from tango_module_sdk.contract.subsurface_loop import (
-    LoopGeometry,
     LoopSettings,
+    LoopSetup,
     LoopTrialInputs,
     LoopTrialResult,
 )
@@ -36,27 +36,27 @@ FIXED_NET_POWER_W = 1.0e6
 """The net electric power (W) the fixed plant answers every point with."""
 FIXED_PLANT_RANGE = InputRange(input="brine_inlet_temperature", minimum=350.0, maximum=450.0)
 """The one range the fixed plant declares for ``power``."""
-MISSING_CONFIG = "missing.yaml"
-"""A module config the fixed plant cannot find."""
+MISSING_TEMPLATE = "missing.yaml"
+"""A template the fixed plant cannot find."""
 
 
-def stand_in_loop(module_config: Path) -> StandInBackend:
-    """Build the stand-in loop for the example site; it reads nothing from ``module_config``."""
-    del module_config
+def stand_in_loop(template_dir: Path) -> StandInBackend:
+    """Build the stand-in loop for the example site; it reads nothing from ``template_dir``."""
+    del template_dir
     return StandInBackend(example_settings(), initial_rock_temperature())
 
 
 class FixedPlant:
     """A plant that answers every operating point with the same result."""
 
-    def __init__(self, module_config: Path) -> None:
-        """Read nothing from ``module_config``."""
-        del module_config
+    def __init__(self, template_dir: Path) -> None:
+        """Read nothing from ``template_dir``."""
+        del template_dir
 
     def describe(self, setup: PlantSetup) -> PlantSettings:
-        """Report a plant that makes electricity within ``FIXED_PLANT_RANGE``; refuse ``MISSING_CONFIG``."""
-        if setup.config == MISSING_CONFIG:
-            raise ModelConfigurationError(f"Module config {setup.config} not found.")
+        """Report a plant that makes electricity within ``FIXED_PLANT_RANGE``; refuse ``MISSING_TEMPLATE``."""
+        if setup.template == MISSING_TEMPLATE:
+            raise ModelConfigurationError(f"Template {setup.template} not found.")
         return PlantSettings(
             model="fixed plant",
             model_version="1",
@@ -100,11 +100,11 @@ class MiscountingPlant(FixedPlant):
 class FailingLoop:
     """A loop whose solver never converges, as a module outside TANGO reports it."""
 
-    def __init__(self, module_config: Path) -> None:
-        """Read nothing from ``module_config``."""
-        del module_config
+    def __init__(self, template_dir: Path) -> None:
+        """Read nothing from ``template_dir``."""
+        del template_dir
 
-    def describe(self, setup: LoopGeometry) -> LoopSettings:
+    def describe(self, setup: LoopSetup) -> LoopSettings:
         """Report the example site."""
         del setup
         return example_settings()

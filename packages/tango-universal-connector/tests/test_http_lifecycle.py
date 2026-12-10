@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 import test_model_wrapper_lifecycle as lifecycle
-from external_model_examples import ONE_YEAR, example_geometry, example_trial_inputs
+from external_model_examples import ONE_YEAR, example_setup, example_trial_inputs
 from served import ServedStandIn
 from stand_in_loop import StandInBackend
 from stand_in_wrapper import StandInWrapper
@@ -51,7 +51,7 @@ class StandInOverHttpDriver:
 
     def prepare(self, common: Common) -> None:
         """Prepare the stand-in for the example loop, over HTTP."""
-        self.wrapper.prepare(common, example_geometry())
+        self.wrapper.prepare(common, example_setup())
 
     def trial(self) -> None:
         """Solve one year with the example inputs, over HTTP."""

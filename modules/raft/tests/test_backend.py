@@ -17,6 +17,8 @@ from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelCon
 from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
     LoopGeometry,
+    LoopSettings,
+    LoopSetup,
     LoopTrialDiagnostics,
     LoopTrialInputs,
     ProductionWellheadInputs,
@@ -57,10 +59,15 @@ def package_log_level() -> Iterator[None]:
     PACKAGE_LOGGER.setLevel(level)
 
 
+def described_raft(template: Path) -> tuple[RaftBackend, LoopSettings]:
+    """Return RAFT reading ``template``'s folder, described with ``template`` and the example loop, and its settings."""
+    backend = RaftBackend(template.parent)
+    return backend, backend.describe(LoopSetup(template=template.name, geometry=GEOMETRY))
+
+
 def started_raft(template: Path, run_dir: Path) -> RaftBackend:
     """Return RAFT on the fake for the example loop, started in ``run_dir``."""
-    backend = RaftBackend(template)
-    backend.describe(GEOMETRY)
+    backend, _ = described_raft(template)
     run_dir.mkdir()
     backend.start(run_dir, None)
     return backend
@@ -68,7 +75,7 @@ def started_raft(template: Path, run_dir: Path) -> RaftBackend:
 
 def test_raft_reports_how_tango_is_to_check_it(raft_template: Path) -> None:
     """RAFT reports its mass tolerance, that it represents liquid only, and its template key for each site setting."""
-    settings = RaftBackend(raft_template).describe(GEOMETRY)
+    _, settings = described_raft(raft_template)
 
     assert settings.mass_rate_rel_tol == MASS_RATE_REL_TOL
     assert settings.liquid_only
@@ -129,9 +136,9 @@ def test_a_trial_raft_cannot_solve_is_the_sdks_convergence_error(
 
 
 def test_a_missing_template_is_the_sdks_configuration_error(tmp_path: Path) -> None:
-    """A template that is not there is refused at ``describe``, naming it."""
+    """A template that is not in the template folder is refused at ``describe``, naming it."""
     with pytest.raises(ModelConfigurationError, match="missing.yaml"):
-        RaftBackend(tmp_path / "missing.yaml").describe(GEOMETRY)
+        described_raft(tmp_path / "missing.yaml")
 
 
 def test_a_template_fluid_without_a_tango_name_is_refused(raft_template: Path) -> None:
@@ -141,7 +148,7 @@ def test_a_template_fluid_without_a_tango_name_is_refused(raft_template: Path) -
     raft_template.write_text(yaml.safe_dump(template), encoding="utf-8")
 
     with pytest.raises(ModelConfigurationError, match="CarbonDioxide"):
-        RaftBackend(raft_template).describe(GEOMETRY)
+        described_raft(raft_template)
 
 
 def test_missing_raft_gives_the_install_hint(monkeypatch: pytest.MonkeyPatch) -> None:

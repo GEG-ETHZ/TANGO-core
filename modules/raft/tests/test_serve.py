@@ -13,21 +13,21 @@ from tango_module_sdk.contract.routes import INFO
 from tango_raft_module.serve import main, raft_app
 
 
-def test_a_missing_template_is_refused_before_the_server_starts(
+def test_a_missing_template_folder_is_refused_before_the_server_starts(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """The server checks its RAFT template when it starts, not on the first session."""
+    """The server checks its template folder when it starts, not on the first session."""
     with pytest.raises(SystemExit) as exited:
-        main(["--template", str(tmp_path / "missing.yaml")])
+        main(["--template-dir", str(tmp_path / "missing")])
 
     assert exited.value.code == 2
-    assert "missing.yaml" in capsys.readouterr().err
+    assert "missing" in capsys.readouterr().err
 
 
 def test_the_raft_server_reports_raft_under_the_loop_contract(raft_template: Path) -> None:
     """The app serves RAFT under the subsurface-loop contract."""
-    info = TestClient(raft_app(raft_template)).get(INFO.path).json()
+    info = TestClient(raft_app(raft_template.parent)).get(INFO.path).json()
 
     assert info["model"] == "RAFT"
     assert info["contract"] == "subsurface-loop"

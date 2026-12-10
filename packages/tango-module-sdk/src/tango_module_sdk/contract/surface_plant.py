@@ -28,6 +28,7 @@ from tango_module_sdk.contract.envelope import (
     EvaluateRequest,
     EvaluateResponse,
     SessionCreated,
+    TemplateName,
     TrialMode,
 )
 
@@ -48,8 +49,8 @@ class PlantSetup(BaseModel):
 
     model_config = MESSAGE_CONFIG
 
-    config: str = Field(min_length=1)
-    """The name of the module's own config file, in the module's config folder; TANGO names it, the module reads it."""
+    template: TemplateName
+    """The module's template, a file in its template folder; TANGO names it, the module reads it."""
     fluid: str = Field(min_length=1)
     """The brine, by TANGO's fluid name (``common.fluid_name``), for example ``"H2O"``."""
 
@@ -172,7 +173,7 @@ class PlantResults(BaseModel):
 
 SURFACE_PLANT = ContractSpec(
     name="surface-plant",
-    version="1",
+    version="2",
     trial_mode=TrialMode.STATELESS,
     setup=PlantSetup,
     settings=PlantSettings,

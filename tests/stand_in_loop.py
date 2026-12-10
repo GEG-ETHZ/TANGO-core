@@ -17,8 +17,8 @@ from pathlib import Path
 
 from tango_core.core.errors import ConvergenceError
 from tango_module_sdk.contract.subsurface_loop import (
-    LoopGeometry,
     LoopSettings,
+    LoopSetup,
     LoopTrialInputs,
     LoopTrialResult,
     WellheadValues,
@@ -57,7 +57,7 @@ class StandInBackend:
         """Rock temperature (K) of the committed state."""
         self.committed_time = 0.0
         """Time (s) of the committed state."""
-        self.geometry: LoopGeometry | None = None
+        self.setup: LoopSetup | None = None
         """The setup ``describe`` received."""
         self.run_dir: Path | None = None
         """The run directory ``start`` received."""
@@ -70,9 +70,9 @@ class StandInBackend:
         self.pending: PendingTrial | None = None
         """The last successful trial, until it is committed or replaced."""
 
-    def describe(self, setup: LoopGeometry) -> LoopSettings:
+    def describe(self, setup: LoopSetup) -> LoopSettings:
         """Report the stand-in's settings; starts nothing."""
-        self.geometry = setup
+        self.setup = setup
         return self.settings
 
     def start(self, run_dir: Path, output_dir: Path | None) -> None:

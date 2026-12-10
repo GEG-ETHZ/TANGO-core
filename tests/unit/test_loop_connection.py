@@ -35,23 +35,19 @@ def external_loop(**fields: Any) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("fields", "message"),
     [
-        ({"connection": Connection.IN_PROCESS.value}, "in_process needs module_config"),
+        ({"connection": Connection.IN_PROCESS.value}, "module_config"),
+        ({"connection": Connection.REST.value, "url": SERVER_URL}, "module_config"),
         (
             {"connection": Connection.IN_PROCESS.value, "module_config": "raft.yaml", "url": SERVER_URL},
             "url is for connection rest",
         ),
-        ({"connection": Connection.REST.value}, "rest needs url"),
-        (
-            {"connection": Connection.REST.value, "url": SERVER_URL, "module_config": "raft.yaml"},
-            "leave module_config out",
-        ),
     ],
 )
-def test_a_connection_without_what_it_needs_or_with_what_it_ignores_is_refused(
+def test_a_connection_without_its_template_or_with_what_it_ignores_is_refused(
     fields: dict[str, str],
     message: str,
 ) -> None:
-    """Each connection takes what it uses, and nothing it would silently ignore."""
+    """Every connection names the module's template; a url in process would be silently ignored."""
     with pytest.raises(ConfigError, match=message):
         Workflow(external_loop(**fields))
 

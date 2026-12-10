@@ -5,7 +5,7 @@
 Both runs use ``tango_core run --save-dir`` on TANGO's own example
 (``templates/AGS_ORC_electric_raft.yml``), shortened to ``--years`` steps. The second
 config reaches the RAFT module over REST instead (``connection: rest`` and the server's
-``url``, no ``module_config``). The runs go one after the other, so neither slows the other down; with real RAFT each takes about a minute and a half
+``url``). The runs go one after the other, so neither slows the other down; with real RAFT each takes about a minute and a half
 per simulated year. Every process the demo starts is stopped when it ends, however it ends.
 
 The summary also says where each run's time went (``time_breakdown``): in TANGO's process,
@@ -41,11 +41,11 @@ TANGO_ROOT = Path(tango_core.__file__).resolve().parents[2]
 """The TANGO-core checkout; its example's template paths are relative to it."""
 EXAMPLE_CONFIG = TANGO_ROOT / "templates" / "AGS_ORC_electric_raft.yml"
 """TANGO's RAFT example."""
-RAFT_TEMPLATE = TANGO_ROOT / "templates" / "raft" / "config_example_AGS_coupled_single.yaml"
-"""The RAFT template that example uses; the server reads its own copy of it."""
+RAFT_TEMPLATE = TANGO_ROOT / "modules" / "raft" / "templates" / "config_example_AGS_coupled_single.yaml"
+"""The RAFT template that example uses; the server is started on its folder."""
 VENV_BIN = Path(sys.executable).parent
 """Where this environment's commands are: ``tango_core`` and the RAFT module's ``tango-raft-serve``."""
-CONFIG_DIFFERENCE = frozenset({"module_config", "connection", "url"})
+CONFIG_DIFFERENCE = frozenset({"connection", "url"})
 """The one config setting the two runs differ in; results.yml echoes it, so the comparison leaves it out."""
 STEM = "raft_example"
 """The name of each run's config, and so of its result files."""
@@ -72,7 +72,6 @@ def write_config(run_dir: Path, years: int, server_url: str | None) -> Path:
     config["sim_config"]["num_tsteps"] = years
     if server_url is not None:
         loop = config["components"]["grouped_subsurface"]
-        del loop["module_config"]  # the server runs RAFT from the template it was started with
         loop["connection"] = Connection.REST.value
         loop["url"] = server_url
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -97,8 +96,8 @@ def serving_raft(port: int, log_path: Path) -> Generator[str, None, None]:
     """
     command = [
         str(VENV_BIN / "tango-raft-serve"),
-        "--template",
-        str(RAFT_TEMPLATE),
+        "--template-dir",
+        str(RAFT_TEMPLATE.parent),
         "--port",
         str(port),
     ]

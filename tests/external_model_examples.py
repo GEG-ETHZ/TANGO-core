@@ -19,7 +19,7 @@ from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.specs import Common
 
 if TYPE_CHECKING:
-    from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSettings, LoopTrialInputs
+    from tango_module_sdk.contract.subsurface_loop import LoopSettings, LoopSetup, LoopTrialInputs
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_CONFIG = ROOT / "templates" / "AGS_ORC_electric_raft.yml"
@@ -63,11 +63,16 @@ def example_geometry_kwargs() -> dict[str, float]:
     }
 
 
-def example_geometry() -> LoopGeometry:
-    """Return the example loop's geometry as the loop's setup message."""
-    from tango_module_sdk.contract.subsurface_loop import LoopGeometry  # noqa: PLC0415
+def example_template() -> str:
+    """Return the name of the example's module template, the file name of its ``module_config``."""
+    return Path(example_config()["components"]["grouped_subsurface"]["module_config"]).name
 
-    return LoopGeometry(**example_geometry_kwargs())
+
+def example_setup() -> LoopSetup:
+    """Return the loop's setup message for the example: its module template and the loop's geometry."""
+    from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSetup  # noqa: PLC0415
+
+    return LoopSetup(template=example_template(), geometry=LoopGeometry(**example_geometry_kwargs()))
 
 
 def example_settings() -> LoopSettings:

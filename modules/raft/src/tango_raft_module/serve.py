@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """``tango-raft-serve``: serve RAFT as a subsurface-loop module over the contract's REST API.
 
-Each session gets its own RAFT, built by RAFT's module entry (``RAFT``) from the given template,
+Each session gets its own RAFT, built by RAFT's module entry (``RAFT``) reading the template TANGO
+names from the template folder,
 so RAFT runs here exactly as it does in TANGO's process. The log level sets RAFT's own console
 output (``backend.raft_verbosity``). The server listens on the local machine only by default and
 has no authentication.
@@ -21,6 +22,8 @@ from fastapi import FastAPI
 from tango_module_sdk.server import create_subsurface_loop_app
 from tango_raft_module.module import RAFT
 
+DEFAULT_TEMPLATE_DIR = Path("templates")
+"""The templates, relative to where the server starts."""
 DEFAULT_HOST = "127.0.0.1"
 """Listen on the local machine only."""
 DEFAULT_PORT = 8765
@@ -31,9 +34,9 @@ LOG_LEVELS = ("DEBUG", "INFO", "WARNING")
 logger = logging.getLogger(__name__)
 
 
-def raft_app(template: Path) -> FastAPI:
-    """Return the server for RAFT reading ``template``; each session gets its own RAFT."""
-    return create_subsurface_loop_app(lambda: RAFT.create(template), model_name=RAFT.name)
+def raft_app(template_dir: Path) -> FastAPI:
+    """Return the server for RAFT reading templates from ``template_dir``; each session gets its own RAFT."""
+    return create_subsurface_loop_app(lambda: RAFT.create(template_dir), model_name=RAFT.name)
 
 
 def argument_parser() -> argparse.ArgumentParser:
@@ -42,7 +45,12 @@ def argument_parser() -> argparse.ArgumentParser:
         prog="tango-raft-serve",
         description="Serve RAFT as a subsurface-loop module over TANGO's universal connector.",
     )
-    parser.add_argument("--template", type=Path, required=True, help="RAFT config template, with its mesh.")
+    parser.add_argument(
+        "--template-dir",
+        type=Path,
+        default=DEFAULT_TEMPLATE_DIR,
+        help=f"Folder of the RAFT templates TANGO may name, with their meshes (default {DEFAULT_TEMPLATE_DIR}).",
+    )
     parser.add_argument(
         "--host",
         default=DEFAULT_HOST,
@@ -59,15 +67,20 @@ def argument_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """Check the template, then serve RAFT until interrupted."""
+    """Check the template folder, then serve RAFT until interrupted."""
     parser = argument_parser()
     arguments = parser.parse_args(argv)
-    template = Path(arguments.template).resolve()
-    if not template.is_file():
-        parser.error(f"RAFT template {template} not found.")
+    template_dir = Path(arguments.template_dir).resolve()
+    if not template_dir.is_dir():
+        parser.error(f"Template folder {template_dir} not found.")
     logging.basicConfig(
         level=arguments.log_level,
         format="%(asctime)s %(levelname)-8s %(name)s  %(message)s",
     )
-    logger.info("Serving RAFT from %s on http://%s:%d", template, arguments.host, arguments.port)
-    uvicorn.run(raft_app(template), host=arguments.host, port=arguments.port, log_level="info")
+    logger.info(
+        "Serving RAFT with templates from %s on http://%s:%d",
+        template_dir,
+        arguments.host,
+        arguments.port,
+    )
+    uvicorn.run(raft_app(template_dir), host=arguments.host, port=arguments.port, log_level="info")

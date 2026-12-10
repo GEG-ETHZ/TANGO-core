@@ -6,8 +6,9 @@ needs the SDK, never tango-core. It registers itself as `raft` under the `tango.
 entry-point group (`tango_raft_module.module:RAFT`), so TANGO can run it in its own process, and
 `tango-raft-serve` serves it over the contract's REST API.
 
-The module's own configuration is a RAFT template with its mesh, for example TANGO's
-`templates/raft/config_example_AGS_coupled_single.yaml`. RAFT's console output follows the
+The module's templates are RAFT config files with their meshes, in its template folder
+`modules/raft/templates/` (for example `config_example_AGS_coupled_single.yaml`); TANGO names one
+when it opens a session. RAFT's console output follows the
 package's log level: DEBUG gives RAFT's `full` output, INFO `lite`, WARNING and above `quiet`.
 TANGO sets that level apart from its own (`tango_core run --module-log-level raft=DEBUG`), in its
 process and on the server, where it travels with the session; a server's `--log-level` applies to
@@ -19,7 +20,7 @@ RAFT itself is this package's `raft` extra. From the repository root:
 
 ```sh
 just setup-raft                         # TANGO's environment with this module and RAFT
-uv run tango-raft-serve --template templates/raft/config_example_AGS_coupled_single.yaml
+uv run tango-raft-serve --template-dir modules/raft/templates
 ```
 
 The server listens on `127.0.0.1:8765` by default, with no authentication.

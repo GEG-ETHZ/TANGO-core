@@ -18,14 +18,14 @@ From this folder:
 
 ```sh
 uv sync                                    # RevORC's own environment, with its pins
-uv run tango-revorc-serve --port 8766      # serves configs/ until interrupted
+uv run tango-revorc-serve --port 8766      # serves templates/ until interrupted
 ```
 
 From the repository root, `just test-revorc` runs the adapter's tests against RevORC itself and
 `just typecheck-revorc` runs mypy strict, both in this environment.
 
-TANGO names the module's config file when it opens a session; the server reads it from its config
-folder (`configs/`, or `--config-dir`), by name only, and refuses any name with a folder in it.
+TANGO names the module's template when it opens a session; the server reads it from its template
+folder (`templates/`, or `--template-dir`) and refuses any name that leads outside that folder.
 
 ## What the adapter does
 

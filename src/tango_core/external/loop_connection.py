@@ -8,10 +8,10 @@ Either way the module is reached through the same port (``LoopModelBackend``), s
 tango-core never knows which connection a module uses:
 
 - ``in_process``: TANGO finds the module through its entry point (``load_module``) and calls it
-  through the loop's in-process adapter (``InProcessLoopBackend``), with the module's config file.
+  through the loop's in-process adapter (``InProcessLoopBackend``), on the module's template folder.
 - ``rest``: TANGO calls the module's server through the REST client of the TANGO universal
-  connector (package ``tango-universal-connector``). The server runs the module from the config
-  file it was started with.
+  connector (package ``tango-universal-connector``). The server reads the template from the
+  template folder it was started with.
 
 Each module logs at the level TANGO was asked for it (``module_log_levels``), apart from TANGO's own.
 """
@@ -38,18 +38,18 @@ class Connection(StrEnum):
     """On the module's server, over HTTP, through the REST client."""
 
 
-def in_process_loop_backend(module_name: str, module_config: Path) -> LoopModelBackend:
-    """Return the loop module registered as ``module_name``, in this process, built from ``module_config``.
+def in_process_loop_backend(module_name: str, template_dir: Path) -> LoopModelBackend:
+    """Return the loop module registered as ``module_name``, in this process, on its template folder ``template_dir``.
 
     Raises:
         ConfigError: No installed module of the loop's kind has that name, or the module refuses
-            ``module_config``.
+            ``template_dir``.
     """
     module = load_module(module_name, SubsurfaceLoopModule)
     level = requested_module_log_level(module_name)
     return InProcessLoopBackend.from_module(
         module,
-        module_config,
+        template_dir,
         DEFAULT_MODULE_LOG_LEVEL if level is None else level,
     )
 

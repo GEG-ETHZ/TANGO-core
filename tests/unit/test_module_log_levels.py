@@ -31,7 +31,7 @@ from tango_module_sdk.contract.surface_plant import (
 from tango_module_sdk.module_logging import module_logger
 from tango_module_sdk.modules import MODULE_ENTRY_POINT_GROUP
 
-PLANT_SETUP = PlantSetup(config="plant.yaml", fluid="H2O")
+PLANT_SETUP = PlantSetup(template="plant.yaml", fluid="H2O")
 """What TANGO tells the plant when it opens."""
 
 

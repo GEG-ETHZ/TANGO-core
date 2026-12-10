@@ -11,7 +11,7 @@ from http import HTTPStatus
 from pathlib import Path
 
 import pytest
-from external_model_examples import ONE_YEAR, example_geometry, example_trial_inputs
+from external_model_examples import ONE_YEAR, example_setup, example_trial_inputs
 from served import ServedStandIn
 
 from tango_module_sdk.contract.routes import COMMIT, CREATE_SESSION, INFO, STATUS, TRIAL
@@ -22,7 +22,7 @@ from tango_universal_connector.timing import TIMINGS_FILE_ENV, CallTimings
 def started_backend(served: ServedStandIn, tmp_path: Path) -> HttpBackend:
     """Return an HTTP backend with a session for the example loop, ready for its first trial."""
     backend = served.backend()
-    backend.describe(example_geometry())
+    backend.describe(example_setup())
     backend.start(tmp_path, None)
     return backend
 
