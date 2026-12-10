@@ -8,8 +8,6 @@ also show what TANGO records for a model that reports less than RAFT.
 
 from __future__ import annotations
 
-from typing import ClassVar
-
 import pytest
 from external_model_examples import (
     INJECTION_MASS_RATE,
@@ -22,7 +20,6 @@ from external_model_examples import (
     example_settings,
     initial_rock_temperature,
 )
-from pydantic import PrivateAttr
 from stand_in_loop import StandInBackend
 
 from tango_core.core.errors import ConfigError, SaturationError
@@ -76,29 +73,15 @@ def reporting(settings_update: dict[str, object]) -> ReportingStandIn:
     return ReportingStandIn(LoopTrialDiagnostics(), example_settings().model_copy(update=settings_update))
 
 
-class StandInLoopWrapper(ExternalLoopWrapper):
-    """TANGO's side of the stand-in loop: only what a loop model's wrapper has to name."""
+STAND_IN_NAME = "stand-in loop"
+"""The name the stand-in loop goes by in messages and records."""
 
-    model_name: ClassVar[str] = "stand-in loop"
-    output_name: ClassVar[str] = "stand_in"
 
-    # The backend the tests hand in (see ``around``).
-    _stand_in: ReportingStandIn | None = PrivateAttr(default=None)
-
-    @classmethod
-    def around(cls, backend: ReportingStandIn) -> StandInLoopWrapper:
-        """Return a wrapper that reaches ``backend``."""
-        wrapper = cls()
-        wrapper._stand_in = backend
-        return wrapper
-
-    def _backend(self) -> ReportingStandIn:
-        """Return the backend handed in by ``around``."""
-        if self._stand_in is None:
-            raise RuntimeError(
-                "StandInLoopWrapper has no backend; build it with StandInLoopWrapper.around().",
-            )
-        return self._stand_in
+def around(backend: ReportingStandIn) -> ExternalLoopWrapper:
+    """Return TANGO's loop wrapper, connected to ``backend`` in this process."""
+    wrapper = ExternalLoopWrapper()
+    wrapper.connect(STAND_IN_NAME, backend)
+    return wrapper
 
 
 def injection_stream() -> Stream:
@@ -113,7 +96,7 @@ def injection_stream() -> Stream:
     return Stream.fresh(h=enthalpy, P=INJECTION_PRESSURE_GUESS, mass_rate=INJECTION_MASS_RATE)
 
 
-def one_accepted_step(wrapper: StandInLoopWrapper) -> ExternalLoopResult:
+def one_accepted_step(wrapper: ExternalLoopWrapper) -> ExternalLoopResult:
     """Prepare ``wrapper``, run and accept one one-year trial, and record it; return the trial's result."""
     wrapper.prepare(example_common(), example_geometry())
     result = wrapper.solve(injection_stream(), ONE_YEAR, PRODUCTION_PRESSURE)
@@ -124,7 +107,7 @@ def one_accepted_step(wrapper: StandInLoopWrapper) -> ExternalLoopResult:
 
 def test_a_model_without_a_well_profile_records_its_wellheads_and_no_nodes() -> None:
     """A model that reports no profile and no statistics still has both wellheads recorded."""
-    wrapper = StandInLoopWrapper.around(ReportingStandIn(LoopTrialDiagnostics()))
+    wrapper = around(ReportingStandIn(LoopTrialDiagnostics()))
 
     result = one_accepted_step(wrapper)
 
@@ -139,7 +122,7 @@ def test_a_model_without_a_well_profile_records_its_wellheads_and_no_nodes() -> 
 
 def test_a_models_statistics_are_recorded_under_its_names_and_units() -> None:
     """Each statistic is recorded under the name and with the unit the model gave it."""
-    wrapper = StandInLoopWrapper.around(
+    wrapper = around(
         ReportingStandIn(LoopTrialDiagnostics(statistics={"iterations": STEPS})),
     )
 
@@ -151,7 +134,7 @@ def test_a_models_statistics_are_recorded_under_its_names_and_units() -> None:
 
 def test_a_statistic_named_like_a_recorded_value_is_refused_and_leaves_nothing_to_accept() -> None:
     """A statistic that would take the column of one of TANGO's own records is a ConfigError."""
-    wrapper = StandInLoopWrapper.around(ReportingStandIn(LoopTrialDiagnostics(statistics={"P_inlet": STEPS})))
+    wrapper = around(ReportingStandIn(LoopTrialDiagnostics(statistics={"P_inlet": STEPS})))
     wrapper.prepare(example_common(), example_geometry())
 
     with pytest.raises(ConfigError, match="P_inlet"):
@@ -165,7 +148,7 @@ def test_settings_that_disagree_with_the_site_name_the_models_own_keys() -> None
     settings = example_settings().model_copy(
         update={"rock_density": 2000.0, "setting_sources": {SiteSetting.ROCK_DENSITY: "rock.rho"}},
     )
-    wrapper = StandInLoopWrapper.around(ReportingStandIn(LoopTrialDiagnostics(), settings))
+    wrapper = around(ReportingStandIn(LoopTrialDiagnostics(), settings))
 
     with pytest.raises(ConfigError, match=r"rock\.rho = 2000"):
         wrapper.prepare(example_common(), example_geometry())
@@ -178,7 +161,7 @@ def test_mass_is_checked_within_the_tolerance_the_model_reports(tolerance: float
         LoopTrialDiagnostics(),
         example_settings().model_copy(update={"mass_rate_rel_tol": tolerance}),
     )
-    wrapper = StandInLoopWrapper.around(leaky)
+    wrapper = around(leaky)
     wrapper.prepare(example_common(), example_geometry())
 
     if accepted:
@@ -190,7 +173,7 @@ def test_mass_is_checked_within_the_tolerance_the_model_reports(tolerance: float
 
 def test_a_boiling_outlet_is_refused_for_a_model_that_represents_liquid_only() -> None:
     """A liquid-only model's outlet above saturation is a SaturationError naming the model."""
-    wrapper = StandInLoopWrapper.around(reporting({"liquid_only": True}))
+    wrapper = around(reporting({"liquid_only": True}))
     wrapper.prepare(example_common(), example_geometry())
 
     with pytest.raises(SaturationError, match="stand-in loop's well outlet.*at or above saturation"):
@@ -199,7 +182,7 @@ def test_a_boiling_outlet_is_refused_for_a_model_that_represents_liquid_only() -
 
 def test_a_boiling_outlet_is_left_to_a_model_that_does_not_represent_liquid_only() -> None:
     """Without ``liquid_only`` TANGO does not judge the outlet's phase; the model is trusted with it."""
-    wrapper = StandInLoopWrapper.around(reporting({}))
+    wrapper = around(reporting({}))
     wrapper.prepare(example_common(), example_geometry())
 
     wrapper.solve(injection_stream(), ONE_YEAR, BOILING_PRESSURE)

@@ -35,9 +35,9 @@ Example: `templates/AGS_ORC_electric_grouped_subsurface.yml` (`numerical`) and
       show_root_heading: false
       show_root_toc_entry: false
 
-### RAFT coupling
+### Reaching a loop module
 
-::: tango_core.external.raft_wrapper
+::: tango_core.external.loop_connection
     options:
       members: false
       show_root_heading: false

@@ -4,8 +4,8 @@
 
 Both runs use ``tango_core run --save-dir`` on TANGO's own example
 (``templates/AGS_ORC_electric_raft.yml``), shortened to ``--years`` steps. The second
-config differs from the first in one line, ``raft.server_url``. The runs go one after the
-other, so neither slows the other down; with real RAFT each takes about a minute and a half
+config reaches the RAFT module over REST instead (``connection: rest`` and the server's
+``url``, no ``module_config``). The runs go one after the other, so neither slows the other down; with real RAFT each takes about a minute and a half
 per simulated year. Every process the demo starts is stopped when it ends, however it ends.
 
 The summary also says where each run's time went (``time_breakdown``): in TANGO's process,
@@ -32,6 +32,7 @@ from processes import run_timed, serving
 from time_breakdown import TimeBreakdown, breakdown_in_process, breakdown_over_http, markdown
 
 import tango_core
+from tango_core.external.loop_connection import Connection
 from tango_universal_connector.timing import TIMINGS_FILE_ENV
 
 DESCRIPTION = "Run TANGO's RAFT example with RAFT in process and over HTTP, and compare the results."
@@ -44,7 +45,7 @@ RAFT_TEMPLATE = TANGO_ROOT / "templates" / "raft" / "config_example_AGS_coupled_
 """The RAFT template that example uses; the server reads its own copy of it."""
 VENV_BIN = Path(sys.executable).parent
 """Where this environment's commands are: ``tango_core`` and the RAFT module's ``tango-raft-serve``."""
-CONFIG_DIFFERENCE = frozenset({"server_url"})
+CONFIG_DIFFERENCE = frozenset({"module_config", "connection", "url"})
 """The one config setting the two runs differ in; results.yml echoes it, so the comparison leaves it out."""
 STEM = "raft_example"
 """The name of each run's config, and so of its result files."""
@@ -70,7 +71,10 @@ def write_config(run_dir: Path, years: int, server_url: str | None) -> Path:
     config: dict[str, Any] = yaml.safe_load(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     config["sim_config"]["num_tsteps"] = years
     if server_url is not None:
-        config["components"]["grouped_subsurface"]["raft"]["server_url"] = server_url
+        loop = config["components"]["grouped_subsurface"]
+        del loop["module_config"]  # the server runs RAFT from the template it was started with
+        loop["connection"] = Connection.REST.value
+        loop["url"] = server_url
     run_dir.mkdir(parents=True, exist_ok=True)
     path = run_dir / f"{STEM}.yml"
     path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
@@ -137,7 +141,7 @@ def summary(runs: Sequence[Run], wall_times: dict[str, float], found: list[str])
     lines.append("")
     lines.append(
         f"{len(found)} differences in results.yml, smry.csv and econ.csv "
-        "(wall-time fields and the raft.server_url setting left out).",
+        "(wall-time fields and the connection settings left out).",
     )
     return "\n".join(lines + [f"- {line}" for line in found[:LISTED_DIFFERENCES]])
 

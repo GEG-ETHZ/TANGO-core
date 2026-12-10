@@ -29,17 +29,16 @@ is here:
   and the accepted trial's profile along the well when the model reports one.
   The profile is recorded, not checked: it is the model's interior.
 
-A model's wrapper subclasses ``ExternalLoopWrapper``: it names the model
-(``model_name``, ``output_name``) and returns the backend that reaches the model
-(``_backend``). It may add the model's own checks by extending
-``_check_settings`` and ``_check_result``.
+Nothing here names a model. The loop component connects the wrapper to its
+module (``connect``): the module's registered name, and the backend that
+reaches it, in process or over REST (``tango_core.external.loop_connection``).
+What a model needs checked beyond the loop's checks, it reports in its settings.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import math
-from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar, Protocol
@@ -218,13 +217,15 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
     """TANGO's side of a subsurface-loop model. See the module docstring."""
 
     trial_mode: ClassVar[TrialMode] = TrialMode.REPEATABLE
-    output_name: ClassVar[str]
-    """The name of the model's records in TANGO's outputs: ``<component>.<output_name>_<value>``
-    columns, and the folder its own output files go to."""
 
     state: ExternalLoopState = Field(default_factory=ExternalLoopState)
     history: ExternalLoopHistory = Field(default_factory=ExternalLoopHistory)
 
+    # The name the module is registered under, and the backend that reaches it; from connect().
+    _module_name: str | None = PrivateAttr(default=None)
+    _loop_backend: LoopModelBackend | None = PrivateAttr(default=None)
+    # The URL of the module's server; None while it runs in this process.
+    _remote_url: str | None = PrivateAttr(default=None)
     # What the model reported about its setup, from prepare(); it says how to check each trial.
     _settings: LoopSettings | None = PrivateAttr(default=None)
     # The profile along the well of the last successful trial, recorded when it is accepted.
@@ -233,6 +234,33 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
     # ------------------------------------------------------------------
     # Called by the loop component
     # ------------------------------------------------------------------
+
+    def connect(self, module_name: str, backend: LoopModelBackend, remote_url: str | None = None) -> None:
+        """Reach the module registered as ``module_name`` through ``backend``, before ``prepare``.
+
+        Args:
+            module_name: The name the module's package registers; it names the model in messages
+                and its records in TANGO's outputs.
+            backend: The in-process adapter or the REST client that reaches the module.
+            remote_url: The URL of the module's server; ``None`` when it runs in this process.
+        """
+        self._module_name = module_name
+        self._loop_backend = backend
+        self._remote_url = remote_url
+
+    @property
+    def model_name(self) -> str:
+        """The module's registered name (``"loop model"`` before ``connect``)."""
+        return self._module_name or "loop model"
+
+    @property
+    def output_name(self) -> str:
+        """The module's registered name, which names the model's records in TANGO's outputs.
+
+        Its columns are ``<component>.<output_name>_<value>``, and its own output files go to a
+        folder of that name.
+        """
+        return self.model_name
 
     def prepare(self, common: Common, geometry: LoopGeometry) -> None:
         """Have the model describe itself for ``geometry``, and check its settings against TANGO's.
@@ -276,16 +304,21 @@ class ExternalLoopWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopT
 
     def remote_url(self) -> str | None:
         """Return the URL of the server the model runs on, or ``None`` when it runs in this process."""
-        return None
+        return self._remote_url
 
     # ------------------------------------------------------------------
     # Hooks of the base class
     # ------------------------------------------------------------------
 
-    @abstractmethod
     def _backend(self) -> LoopModelBackend:
-        """Return the backend that reaches the model."""
-        raise NotImplementedError
+        """Return the backend that reaches the model.
+
+        Raises:
+            RuntimeError: ``connect`` has not run.
+        """
+        if self._loop_backend is None:
+            raise RuntimeError(f"{type(self).__name__}: connect() must run before prepare().")
+        return self._loop_backend
 
     def _check_settings(self, common: Common, setup: LoopGeometry, settings: LoopSettings) -> None:
         """Raise ``ConfigError`` if the model's settings disagree with the tango config.

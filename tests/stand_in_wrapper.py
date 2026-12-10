@@ -71,10 +71,14 @@ class StandInWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialI
     """Wraps ``StandInBackend``; its signatures are already in the loop's messages."""
 
     trial_mode: ClassVar[TrialMode] = TrialMode.REPEATABLE
-    model_name: ClassVar[str] = "stand-in loop"
 
     state: StandInState = Field(default_factory=StandInState)
     history: StandInHistory = Field(default_factory=StandInHistory)
+
+    @property
+    def model_name(self) -> str:
+        """The stand-in loop's name in messages."""
+        return "stand-in loop"
 
     # The backend the tests hand in (see ``around``).
     _stand_in: StandInBackend | None = PrivateAttr(default=None)

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
 
-"""``RaftWrapper`` and the ``raft`` variant of ``grouped_subsurface``, against a stand-in for RAFT.
+"""The RAFT module as ``grouped_subsurface``'s external variant runs it, against a stand-in for RAFT.
 
 ``FakeRaftModel`` honors ``geg_raft.api.RaftModel``'s coupling contract (each
 ``solve`` starts from the last accepted time; ``get_fresh`` accepts the
@@ -23,12 +23,12 @@ import yaml
 from fake_raft_model import (
     FAKE_HEATING_K,
     FAKE_PRESSURE_GAIN_PA,
+    RAFT_MODULE_NAME,
     RAFT_TEMPLATE,
     FakeRaftModel,
 )
 
-import tango_core.external.raft_wrapper as raft_wrapper
-from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
+from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface
 from tango_core.core.errors import ConfigError, ConvergenceError, SaturationError
 from tango_core.external import module_log_levels
 from tango_core.workflows.workflow import Workflow
@@ -54,16 +54,16 @@ def config(raft_template: Path) -> dict[str, Any]:
     """The RAFT template (3 timesteps), using ``raft_template``."""
     cfg: dict[str, Any] = yaml.safe_load(_RAFT_CONFIG.read_text(encoding="utf-8"))
     cfg["sim_config"]["num_tsteps"] = 3
-    cfg["components"]["grouped_subsurface"]["raft"]["template"] = str(raft_template)
+    cfg["components"]["grouped_subsurface"]["module_config"] = str(raft_template)
     return cfg
 
 
-def _run(cfg: dict[str, Any], num_tsteps: int) -> RaftGroupedSubsurface:
+def _run(cfg: dict[str, Any], num_tsteps: int) -> ExternalLoopSubsurface:
     cfg["sim_config"]["num_tsteps"] = num_tsteps
     wf = Workflow(cfg)
     wf.run()
     loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-    assert isinstance(loop, RaftGroupedSubsurface)
+    assert isinstance(loop, ExternalLoopSubsurface)
     return loop
 
 
@@ -95,14 +95,14 @@ def test_each_timestep_is_accepted_once_after_its_last_trial(config: dict[str, A
     model = FakeRaftModel.instances[0]
     assert model.accepted_times == [_YEAR_SECONDS, 2 * _YEAR_SECONDS, 3 * _YEAR_SECONDS]
     trials_per_year = [sum(1 for start, _ in model.solves if start == k * _YEAR_SECONDS) for k in range(3)]
-    assert loop.raft.history.trial_solves == [float(n) for n in trials_per_year]
+    assert loop.loop_model.history.trial_solves == [float(n) for n in trials_per_year]
     assert all(n >= 1 for n in trials_per_year)
 
 
 def test_state_records_raft_values_and_loop_outlet_follows_them(config: dict[str, Any]) -> None:
     """RAFT's raw inlet/outlet values are recorded, and the loop's outlet is RAFT's."""
     loop = _run(config, num_tsteps=2)
-    raft_history = loop.raft.history
+    raft_history = loop.loop_model.history
     assert raft_history.mass_rate_inlet == [30.0, 30.0]
     assert raft_history.mass_rate_outlet == [30.0, 30.0]
     for t in range(2):
@@ -120,16 +120,16 @@ def test_production_pressure_is_set_and_raft_solves_the_injection_pressure(confi
     wf.run()
     loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
     surface = wf._orchestrator.components["surface"]  # noqa: SLF001
-    assert isinstance(loop, RaftGroupedSubsurface)
+    assert isinstance(loop, ExternalLoopSubsurface)
     target = config["sim_config"]["target_extraction_pressure"]
     model = FakeRaftModel.instances[0]
     # tango sends the target as the outlet's pressure condition...
-    assert loop.raft.history.P_outlet == pytest.approx([target] * len(loop.history.P_outlet), rel=1e-12)
+    assert loop.loop_model.history.P_outlet == pytest.approx([target] * len(loop.history.P_outlet), rel=1e-12)
     for t in range(len(loop.history.P_outlet)):
         # ...FakeRaftModel solves the inlet pressure as the outlet's minus its fixed gain...
         P_inj = target - FAKE_PRESSURE_GAIN_PA
-        assert loop.raft.history.P_inlet[t] == pytest.approx(P_inj, rel=1e-12)
-        assert loop.history.P_inlet[t] == loop.raft.history.P_inlet[t]
+        assert loop.loop_model.history.P_inlet[t] == pytest.approx(P_inj, rel=1e-12)
+        assert loop.history.P_inlet[t] == loop.loop_model.history.P_inlet[t]
         assert loop.history.P_outlet[t] == pytest.approx(target, rel=1e-12)
         # ...and the surface plant delivers that injection pressure.
         assert surface.history.P_outlet[t] == pytest.approx(P_inj, rel=1e-9)
@@ -139,7 +139,7 @@ def test_production_pressure_is_set_and_raft_solves_the_injection_pressure(confi
 def test_state_records_raft_step_stats_of_the_accepted_trial(config: dict[str, Any]) -> None:
     """RAFT's ``solve_stats`` for each timestep's accepted trial are recorded under RAFT's names, as counts."""
     loop = _run(config, num_tsteps=2)
-    statistics = loop.raft.history.statistics
+    statistics = loop.loop_model.history.statistics
     assert statistics.values["accepted_steps"] == pytest.approx([1.0, 1.0])
     assert statistics.values["attempts"] == pytest.approx([1.0, 1.0])
     assert statistics.values["dt_min_proceeds"] == pytest.approx([0.0, 0.0])
@@ -149,7 +149,7 @@ def test_state_records_raft_step_stats_of_the_accepted_trial(config: dict[str, A
 def test_state_records_the_accepted_well_profile(config: dict[str, Any]) -> None:
     """Each timestep records RAFT's profile along the well, enthalpy included, from inlet to outlet."""
     loop = _run(config, num_tsteps=2)
-    raft_history = loop.raft.history
+    raft_history = loop.loop_model.history
     lengths = [segment.well_length for segment in loop.segments()]
     s_corners = [0.0, lengths[0], lengths[0] + lengths[1], sum(lengths)]
     for t in range(2):
@@ -173,7 +173,7 @@ def test_config_round_trips(config: dict[str, Any], raft_template: Path) -> None
     """``to_dict()`` keeps the ``raft:`` block and loads back."""
     wf = Workflow(config)
     dumped = wf.to_dict()
-    assert dumped["components"]["grouped_subsurface"]["raft"]["template"] == str(raft_template)
+    assert dumped["components"]["grouped_subsurface"]["module_config"] == str(raft_template)
     assert Workflow(copy.deepcopy(dumped)).to_dict() == dumped
 
 
@@ -278,7 +278,7 @@ def test_raft_logs_in_full_at_the_level_asked_for_it(
     monkeypatch.setattr(
         module_log_levels,
         "requested_levels",
-        {raft_wrapper.RAFT_MODULE_NAME: LogLevel.DEBUG},
+        {RAFT_MODULE_NAME: LogLevel.DEBUG},
     )
     _run(config, num_tsteps=1)
     assert FakeRaftModel.instances[0].verbosity == "full"
@@ -299,9 +299,9 @@ def test_output_dir_keeps_raft_output_at_the_template_settings(
     """set_output_dir points RAFT's output at that directory and keeps the template's output_vtk."""
     wf = Workflow(config)
     loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-    assert isinstance(loop, RaftGroupedSubsurface)
+    assert isinstance(loop, ExternalLoopSubsurface)
     target = tmp_path / "run.raft"
-    loop.raft.set_output_dir(target)
+    loop.loop_model.set_output_dir(target)
     wf.run()
     model = FakeRaftModel.instances[0]
     raft_config = model.config
@@ -310,8 +310,8 @@ def test_output_dir_keeps_raft_output_at_the_template_settings(
     assert Path(raft_config["simulation"]["output_directory"]) == target.parent.resolve()
     assert model.config_name == "run.raft.yaml"
     assert raft_config["simulation"]["output_vtk"] == template["simulation"]["output_vtk"]
-    with pytest.raises(RuntimeError, match="before RAFT starts"):
-        loop.raft.set_output_dir(tmp_path / "late.raft")
+    with pytest.raises(RuntimeError, match="before raft starts"):
+        loop.loop_model.set_output_dir(tmp_path / "late.raft")
 
 
 @pytest.mark.parametrize(

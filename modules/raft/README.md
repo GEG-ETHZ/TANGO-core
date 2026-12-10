@@ -33,7 +33,7 @@ The server listens on `127.0.0.1:8765` by default, with no authentication.
 | `src/tango_raft_module/serve.py` | `tango-raft-serve` |
 | `tests/` | The module on TANGO's fake RAFT (`tests/fake_raft_model.py` at the repository root): its entry, its errors, its server |
 
-TANGO's own tests of RAFT through its `raft:` config block stay in the repository's `tests/`.
+TANGO's own tests of RAFT through `grouped_subsurface`'s external variant (`module: raft`) stay in the repository's `tests/`.
 
 ## Running the checks
 

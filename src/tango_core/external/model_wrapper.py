@@ -106,7 +106,7 @@ class WorkCounters(Protocol):
 class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, SettingsT, InputsT, ResultT]):
     """The lifecycle every external-model wrapper shares. See the module docstring.
 
-    A subclass declares ``trial_mode``, ``model_name`` and a ``state`` field
+    A subclass declares ``trial_mode``, names the model (``model_name``), has a ``state`` field
     whose class has the two ``WorkCounters`` fields, writes its own
     ``prepare`` and ``solve`` in TANGO's terms on top of ``_open`` and
     ``_trial``, and implements the five hooks.
@@ -116,8 +116,6 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
 
     trial_mode: ClassVar[TrialMode]
     """How this model's trials relate to its accepted state."""
-    model_name: ClassVar[str]
-    """The model's name in error messages, for example ``"RAFT"``."""
 
     # The shared site parameters, from _open; None until prepare has run.
     _common: Common | None = PrivateAttr(default=None)
@@ -134,6 +132,12 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
     # Successful trials since the previous accept, and the wall time (s) of their backend calls.
     _trial_solves: int = PrivateAttr(default=0)
     _solve_seconds: float = PrivateAttr(default=0.0)
+
+    @property
+    @abstractmethod
+    def model_name(self) -> str:
+        """The model's name in error messages, for example ``"raft"``."""
+        raise NotImplementedError
 
     # ------------------------------------------------------------------
     # Lifecycle, used by the components

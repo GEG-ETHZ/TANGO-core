@@ -360,17 +360,17 @@ def test_raft_loop_is_drawn_as_its_three_segments(
     fake_raft: type[FakeRaftModel],
     raft_template: Path,
 ) -> None:
-    """The raft variant's recorded profile is split at the segment boundaries into three joined lines."""
+    """The RAFT module's recorded profile is split at the segment boundaries into three joined lines."""
     cfg: dict[str, Any] = yaml.safe_load(
         Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
     )
-    cfg["components"]["grouped_subsurface"]["raft"]["template"] = str(raft_template)
+    cfg["components"]["grouped_subsurface"]["module_config"] = str(raft_template)
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()
     surface = wf._orchestrator.components["surface"]  # noqa: SLF001
     assert isinstance(surface, GraphSurface)
-    raft = wf._orchestrator.components["grouped_subsurface"].raft.history  # type: ignore[attr-defined]  # noqa: SLF001
+    raft = wf._orchestrator.components["grouped_subsurface"].loop_model.history  # type: ignore[attr-defined]  # noqa: SLF001
     fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
     fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
     edges = [
@@ -407,7 +407,7 @@ def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(
     cfg: dict[str, Any] = yaml.safe_load(
         Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
     )
-    cfg["components"]["grouped_subsurface"]["raft"]["template"] = str(raft_template)
+    cfg["components"]["grouped_subsurface"]["module_config"] = str(raft_template)
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()

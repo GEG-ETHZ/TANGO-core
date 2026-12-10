@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
 
-"""The ``raft`` variant of ``grouped_subsurface`` with the real RAFT (optional ``raft`` dependency group).
+"""The RAFT module in ``grouped_subsurface``'s external variant, with the real RAFT (optional ``raft`` dependency group).
 
 Skipped when RAFT isn't installed. One simulated year on RAFT's AGS mesh
 takes about two minutes, so this is marked ``slow``; the full 25-year
@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import yaml
 
-from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
+from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface
 from tango_core.workflows.workflow import Workflow
 
 pytest.importorskip("geg_raft")
@@ -43,8 +43,8 @@ def test_one_year_with_raft_closes_the_loop(monkeypatch: pytest.MonkeyPatch) -> 
     wf.run()
 
     loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-    assert isinstance(loop, RaftGroupedSubsurface)
-    raft = loop.raft.history
+    assert isinstance(loop, ExternalLoopSubsurface)
+    raft = loop.loop_model.history
     target = cfg["sim_config"]["target_extraction_pressure"]
     assert raft.mass_rate_inlet == [30.0]
     assert math.isclose(raft.mass_rate_outlet[0], 30.0, rel_tol=1e-3)

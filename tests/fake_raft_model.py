@@ -21,6 +21,8 @@ import yaml
 _ROOT = Path(__file__).resolve().parents[1]
 RAFT_TEMPLATE = _ROOT / "templates" / "raft" / "config_example_AGS_coupled_single.yaml"
 """The RAFT example's config template."""
+RAFT_MODULE_NAME = "raft"
+"""The name the RAFT module registers under the ``tango.modules`` entry-point group."""
 
 FAKE_HEATING_K = 60.0
 """Temperature rise (K) ``FakeRaftModel`` gives the fluid."""

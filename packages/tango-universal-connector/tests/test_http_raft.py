@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""RAFT's wrapper, unchanged, reaching RAFT on a server over real HTTP; RAFT is ``FakeRaftModel`` here.
+"""TANGO's loop wrapper, unchanged, reaching the RAFT module on a server over real HTTP; RAFT is ``FakeRaftModel`` here.
 
-``raft.server_url`` (prototype only) is the one change to a TANGO config. TANGO's
+``connection: rest`` with the server's ``url`` is the one change to a TANGO config. TANGO's
 lifecycle tests run with it, and a whole workflow records the same values as with RAFT
 in its own process: RAFT's diagnostics included, wall time excluded.
 """
@@ -19,12 +19,12 @@ import pytest
 import test_model_wrapper_lifecycle as lifecycle
 import yaml
 from external_model_examples import EXAMPLE_CONFIG, example_geometry
-from fake_raft_model import FakeRaftModel
+from fake_raft_model import RAFT_MODULE_NAME, FakeRaftModel
 from test_model_wrapper_lifecycle import RaftWrapperDriver
 
-from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
-from tango_core.external.loop_wrapper import ExternalLoopHistory
-from tango_core.external.raft_wrapper import RaftWrapper
+from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface
+from tango_core.external.loop_connection import Connection, rest_loop_backend
+from tango_core.external.loop_wrapper import ExternalLoopHistory, ExternalLoopWrapper
 from tango_core.results_export import keep_external_outputs
 from tango_core.workflows.workflow import Workflow
 from tango_module_sdk.contract.routes import INFO
@@ -50,12 +50,13 @@ test_the_output_directory_cannot_change_after_the_first_trial = (
 
 
 class RaftOverHttpDriver(RaftWrapperDriver):
-    """TANGO's RAFT driver, with ``raft.server_url`` set: the wrapper reaches RAFT on a server."""
+    """TANGO's RAFT driver over REST: the wrapper reaches the RAFT module on its server."""
 
     def __init__(self, template: Path, server_url: str) -> None:
-        """Build the RAFT wrapper for ``template``, reaching RAFT at ``server_url``."""
+        """Build the loop wrapper reaching the RAFT module at ``server_url``, which reads ``template``."""
         super().__init__(template)
-        self.wrapper = RaftWrapper(template=str(template), server_url=server_url)
+        self.wrapper = ExternalLoopWrapper()
+        self.wrapper.connect(RAFT_MODULE_NAME, rest_loop_backend(RAFT_MODULE_NAME, server_url), server_url)
 
 
 @pytest.fixture
@@ -65,22 +66,28 @@ def driver(raft_template: Path, raft_server: str) -> RaftOverHttpDriver:
 
 
 def raft_config(template: Path, num_tsteps: int, server_url: str | None) -> dict[str, Any]:
-    """Return TANGO's RAFT example for ``num_tsteps`` steps with ``template``, on ``server_url`` if given."""
+    """Return TANGO's RAFT example for ``num_tsteps`` steps: in process with ``template``, or on ``server_url``.
+
+    The server at ``server_url`` was started with ``template``.
+    """
     config: dict[str, Any] = yaml.safe_load(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     config["sim_config"]["num_tsteps"] = num_tsteps
-    raft = config["components"]["grouped_subsurface"]["raft"]
-    raft["template"] = str(template)
-    if server_url is not None:
-        raft["server_url"] = server_url
+    loop = config["components"]["grouped_subsurface"]
+    if server_url is None:
+        loop["module_config"] = str(template)
+    else:
+        del loop["module_config"]
+        loop["connection"] = Connection.REST.value
+        loop["url"] = server_url
     return config
 
 
-def run_loop(config: dict[str, Any]) -> RaftGroupedSubsurface:
+def run_loop(config: dict[str, Any]) -> ExternalLoopSubsurface:
     """Run the workflow of ``config`` and return its RAFT loop."""
     workflow = Workflow(copy.deepcopy(config))
     workflow.run()
     loop = workflow._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-    assert isinstance(loop, RaftGroupedSubsurface)
+    assert isinstance(loop, ExternalLoopSubsurface)
     return loop
 
 
@@ -98,10 +105,10 @@ def test_a_workflow_records_the_same_values_with_raft_in_process_and_over_http(
     over_http = run_loop(raft_config(raft_template, num_tsteps=2, server_url=raft_server))
 
     # The same computation, and floats cross JSON unchanged: exact equality is the check.
-    assert recorded_values(over_http.raft.history) == recorded_values(in_process.raft.history)
+    assert recorded_values(over_http.loop_model.history) == recorded_values(in_process.loop_model.history)
     assert vars(over_http.history) == vars(in_process.history)
-    assert over_http.raft.history.s_nodes[0], "RAFT's well profile was not recorded"
-    assert over_http.raft.history.statistics.values, "RAFT's statistics were not recorded"
+    assert over_http.loop_model.history.s_nodes[0], "RAFT's well profile was not recorded"
+    assert over_http.loop_model.history.statistics.values, "RAFT's statistics were not recorded"
 
 
 def test_raft_on_a_server_keeps_its_own_files_there(

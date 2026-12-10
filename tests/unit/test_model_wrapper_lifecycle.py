@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Every external-model wrapper runs the same lifecycle: these tests run against each wrapper with pytest parameters.
 
-``RaftWrapper`` runs on ``FakeRaftModel`` through the signatures
-``RaftGroupedSubsurface`` calls; the stand-in wrapper runs on the stand-in
-loop. Each driver below adapts one wrapper to the steps the tests take, and
+The loop wrapper around the RAFT module runs on ``FakeRaftModel`` through the
+signatures ``ExternalLoopSubsurface`` calls; the stand-in wrapper runs on the
+stand-in loop. Each driver below adapts one wrapper to the steps the tests take, and
 calls ``mark_all_stale()`` before each trial, as the orchestrator does.
 """
 
@@ -27,13 +27,14 @@ from external_model_examples import (
     example_trial_inputs,
     initial_rock_temperature,
 )
-from fake_raft_model import FakeRaftModel
+from fake_raft_model import RAFT_MODULE_NAME, FakeRaftModel
 
 from tango_core.core.errors import ConfigError, TangoError
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.specs import Common
 from tango_core.core.stream import Stream
-from tango_core.external.raft_wrapper import RaftWrapper
+from tango_core.external.loop_connection import in_process_loop_backend
+from tango_core.external.loop_wrapper import ExternalLoopWrapper
 from tango_module_sdk.contract.subsurface_loop import LoopGeometry
 
 
@@ -66,11 +67,12 @@ class WrapperDriver(Protocol):
 
 
 class RaftWrapperDriver:
-    """Drives ``RaftWrapper`` on ``FakeRaftModel`` through its own signatures."""
+    """Drives the loop wrapper around the RAFT module, in process on ``FakeRaftModel``, through its own signatures."""
 
     def __init__(self, template: Path) -> None:
-        """Build a wrapper reading ``template``."""
-        self.wrapper = RaftWrapper(template=str(template))
+        """Build a wrapper reaching the RAFT module in process, reading ``template``."""
+        self.wrapper = ExternalLoopWrapper()
+        self.wrapper.connect(RAFT_MODULE_NAME, in_process_loop_backend(RAFT_MODULE_NAME, template))
         self.common: Common | None = None
 
     def prepare(self, common: Common) -> None:

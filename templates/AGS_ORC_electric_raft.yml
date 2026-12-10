@@ -74,18 +74,18 @@ economic:
 components:
 
   grouped_subsurface:
-    # The whole subsurface loop as one component, simulated by RAFT (see
-    # tango_core.components.well.grouped_subsurface and
-    # tango_core.external.raft_wrapper). The segment lengths must match the well
-    # alignment in RAFT's template, which its mesh is built for.
+    # The whole subsurface loop as one component, simulated by the RAFT module
+    # (see tango_core.components.well.grouped_subsurface). The segment lengths
+    # must match the well alignment in RAFT's template, which its mesh is built for.
     type: grouped_subsurface
-    variant: raft
-    raft:
-      template: templates/raft/config_example_AGS_coupled_single.yaml  # relative to the working directory
-      # RAFT's own console output is quiet unless asked, apart from tango's
-      # --log-level: `--module-log-level raft=DEBUG` shows everything RAFT prints
-      # (each timestep's extrapolation error included), raft=INFO one line per
-      # internal RAFT timestep.
+    variant: external
+    module: raft               # the name the RAFT module (tango-raft-module) registers
+    module_config: templates/raft/config_example_AGS_coupled_single.yaml  # RAFT's template, relative to the working directory
+    connection: in_process     # or rest, with url: the RAFT module's server (tango-raft-serve)
+    # RAFT's own console output is quiet unless asked, apart from tango's
+    # --log-level: `--module-log-level raft=DEBUG` shows everything RAFT prints
+    # (each timestep's extrapolation error included), raft=INFO one line per
+    # internal RAFT timestep.
     component_idx: 0           # circuit entry — where the solve pass begins each timestep
     prev: 1
     next: 1

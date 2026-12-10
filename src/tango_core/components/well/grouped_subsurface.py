@@ -13,12 +13,21 @@ by different models behind the same config shape:
 - ``NumericalGroupedSubsurface`` (variant ``numerical``): the three wells are
   ``NumericalWell`` segments marched in sequence, exactly as when they are
   configured as three separate components.
-- ``RaftGroupedSubsurface`` (variant ``raft``): RAFT simulates the wells and
-  the surrounding rock. It is an ``ExternalLoopSubsurface``, the loop of any
-  external loop model (see ``tango_core.external.loop_wrapper``): its segment
+- ``ExternalLoopSubsurface`` (variant ``external``): a subsurface-loop module
+  (RAFT, for one) simulates the wells and the surrounding rock. Its segment
   blocks give only geometry (``well_length``, ``diameter``,
-  ``pipe_roughness``), and a ``raft:`` block names RAFT's config template
-  (see ``tango_core.external.raft_wrapper``).
+  ``pipe_roughness``); ``module`` names the module by the name its package
+  registers, ``module_config`` the module's own config file, and
+  ``connection`` how TANGO reaches it, in its own process or over REST (see
+  ``tango_core.external.loop_connection`` and
+  ``tango_core.external.loop_wrapper``)::
+
+      grouped_subsurface:
+        type: grouped_subsurface
+        variant: external
+        module: raft
+        module_config: templates/raft/config_example_AGS_coupled_single.yaml
+        connection: in_process
 
 The loop's geometry is given as three segment blocks, each a well config::
 
@@ -56,7 +65,7 @@ wellhead), and it solves for the injection pressure that delivers that:
   surface plant gets as the minimum pressure it needs at its inlet).
 - **Solved by the subsurface model:** the injection wellhead pressure
   (``state.P_inlet``), the production temperature and enthalpy, and, for
-  RAFT, the production mass flow.
+  an external module, the production mass flow.
 
 ``SystemBCIteration`` hands the solved injection pressure to the surface
 plant in the same pass (``SurfaceComponent.set_injection_pressure``), so the
@@ -86,7 +95,8 @@ from __future__ import annotations
 import copy
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from pathlib import Path
+from typing import Any, ClassVar, Self
 
 from pydantic import (
     BaseModel,
@@ -111,8 +121,8 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
-from tango_core.external.loop_wrapper import ExternalLoopWrapper
-from tango_core.external.raft_wrapper import RaftWrapper
+from tango_core.external.loop_connection import Connection, in_process_loop_backend, rest_loop_backend
+from tango_core.external.loop_wrapper import ExternalLoopWrapper, LoopModelBackend
 from tango_module_sdk.contract.subsurface_loop import LoopGeometry
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
@@ -464,12 +474,13 @@ class WellSegment(BaseModel):
 
 
 class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
-    """Closed loop simulated by an external loop model: wells and surrounding rock.
+    """Closed loop simulated by a subsurface-loop module: wells and surrounding rock (variant ``external``).
 
-    The model is reached through a subsurface-loop wrapper (``loop_model``,
-    see ``tango_core.external.loop_wrapper``). The loop's contract describes
-    it as one well with one diameter and roughness, so the three segments
-    must share them; the segments give only geometry.
+    The module is named by the name its package registers (``module``) and reached in TANGO's
+    process or over REST (``connection``), through the loop's wrapper (``loop_model``, see
+    ``tango_core.external.loop_wrapper``), which holds the model's per-timestep ``state`` and
+    ``history``. The loop's contract describes it as one well with one diameter and roughness, so
+    the three segments must share them; the segments give only geometry.
     """
 
     keeps_external_state: ClassVar[bool] = True
@@ -481,32 +492,66 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
     """The horizontal segment's geometry."""
     production_well: WellSegment
     """The production segment's geometry."""
+    module: str = Field(min_length=1, frozen=True)
+    """The module, by the name its package registers under the ``tango.modules`` entry-point group
+    (``raft`` for the RAFT module). It also names the model's records: ``<component>.<module>_<value>``."""
+    module_config: str | None = Field(default=None, frozen=True)
+    """The module's own config file (absolute, or relative to the working directory), which the
+    module reads (RAFT: its config template). Required in process; over REST, the server runs the
+    module from the config it was started with, so it is left out."""
+    connection: Connection = Field(default=Connection.IN_PROCESS, frozen=True)
+    """How TANGO reaches the module: ``in_process`` (in TANGO's process) or ``rest`` (on its server)."""
+    url: str | None = Field(default=None, frozen=True)
+    """The URL of the module's running server; ``connection: rest`` only."""
+    loop_model: ExternalLoopWrapper = Field(default_factory=ExternalLoopWrapper)
+    """The wrapper that reaches the module, with the model's own per-timestep ``state`` and ``history``."""
 
-    @property
-    @abstractmethod
-    def loop_model(self) -> ExternalLoopWrapper:
-        """The wrapper that reaches the loop model, with the model's per-timestep ``state``/``history``."""
-        raise NotImplementedError
+    @model_validator(mode="after")
+    def _check_connection(self) -> Self:
+        """Check that the connection has what it needs, and nothing it would ignore.
+
+        Raises:
+            ConfigError: In process without ``module_config`` or with ``url``; over REST without
+                ``url`` or with ``module_config``.
+        """
+        where = f"grouped_subsurface (module {self.module!r})"
+        if self.connection is Connection.IN_PROCESS:
+            if self.module_config is None:
+                raise ConfigError(
+                    f"{where}: connection in_process needs module_config, the module's config file.",
+                )
+            if self.url is not None:
+                raise ConfigError(f"{where}: url is for connection rest; in process there is no server.")
+            return self
+        if self.url is None:
+            raise ConfigError(f"{where}: connection rest needs url, the URL of the module's server.")
+        if self.module_config is not None:
+            raise ConfigError(
+                f"{where}: over REST the server runs the module from the config it was started with; "
+                "leave module_config out.",
+            )
+        return self
 
     def segments(self) -> tuple[WellSegment, WellSegment, WellSegment]:
         """Return the three segments in flow order."""
         return self.injection_well, self.horizontal_well, self.production_well
 
     def init(self) -> None:
-        """Check the segments and have the loop model check its settings against this config.
+        """Check the segments, connect to the module, and have it check its settings against this config.
 
         Raises:
-            ConfigError: The segments differ in diameter or roughness, or the
-                model's settings disagree with this config (see
+            ConfigError: The segments differ in diameter or roughness, the module cannot be
+                reached, or its settings disagree with this config (see
                 ``ExternalLoopWrapper.prepare``).
         """
         for quantity in ("diameter", "pipe_roughness"):
             values = {getattr(segment, quantity) for segment in self.segments()}
             if len(values) > 1:
                 raise ConfigError(
-                    f"grouped_subsurface: {self.loop_model.model_name} models the loop as one well, so all "
+                    f"grouped_subsurface: {self.module} models the loop as one well, so all "
                     f"three segments need the same {quantity}; got {sorted(values)}.",
                 )
+        self.loop_model.connect(self.module, self._module_backend(), self.url)
         self.loop_model.prepare(
             self.common,
             LoopGeometry(
@@ -517,6 +562,14 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
                 pipe_roughness=self.injection_well.pipe_roughness,
             ),
         )
+
+    def _module_backend(self) -> LoopModelBackend:
+        """Return the backend that reaches the module over this loop's connection (see ``_check_connection``)."""
+        if self.connection is Connection.IN_PROCESS and self.module_config is not None:
+            return in_process_loop_backend(self.module, Path(self.module_config))
+        if self.connection is Connection.REST and self.url is not None:
+            return rest_loop_backend(self.module, self.url)
+        raise RuntimeError(f"grouped_subsurface: {self.connection} without what _check_connection requires.")
 
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
         """Run one trial of the loop model over this timestep, with the model solving for the injection pressure."""
@@ -556,20 +609,3 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
             WellSection(role, segment.well_length, segment.diameter)
             for role, segment in zip(roles, self.segments(), strict=True)
         ]
-
-
-class RaftGroupedSubsurface(ExternalLoopSubsurface):
-    """Closed loop simulated by RAFT (see ``tango_core.external.raft_wrapper``).
-
-    The segment lengths must match the well alignment in RAFT's config
-    template, which its mesh was built for.
-    """
-
-    raft: RaftWrapper
-    """RAFT's config template and the RAFT model run from it, with RAFT's own
-    per-timestep ``state``/``history``."""
-
-    @property
-    def loop_model(self) -> ExternalLoopWrapper:
-        """The ``raft:`` block."""
-        return self.raft

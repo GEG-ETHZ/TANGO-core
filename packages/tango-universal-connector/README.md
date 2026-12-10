@@ -14,9 +14,8 @@ environment:
   See its README.
 - **TANGO's side** is this package, `packages/tango-universal-connector/`, with its own
   dependencies (httpx), which a plain `uv sync` of TANGO-core does not install. It uses TANGO-core only through `tango_core.external`:
-  `ExternalModelWrapper` and `ModelBackend`, onto which the same branch moves
-  `RaftWrapper` with unchanged results, and the prototype-only `raft.server_url` setting
-  described below.
+  `ExternalModelWrapper` and `ModelBackend`, and `grouped_subsurface`'s external variant,
+  whose `connection: rest` reaches a module through this package (described below).
 
 Each module type has its own contract, and the same server serves every module of that type:
 `subsurface-loop` for a reservoir loop such as RAFT (trials and commits from a committed state),
@@ -52,7 +51,7 @@ tests and four of the HTTP tests here, so those tests do exercise the wire.
 TANGO's RAFT example (`templates/AGS_ORC_electric_raft.yml`), 3 simulated years with RAFT
 v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on the same
 machine: once with RAFT in TANGO's process, once with RAFT behind
-its server (then `tango-universal-connector-serve-raft`, now the RAFT module's `tango-raft-serve`). The two configs differ in one line, `raft.server_url`.
+its server (then `tango-universal-connector-serve-raft`, now the RAFT module's `tango-raft-serve`). The two configs differed in one line, `raft.server_url` (now `connection: rest` with the server's `url`).
 Measured on 2026-12-01, when the connector was still a separate project (with `make demo`, now
 `just demo-connector`):
 
@@ -110,15 +109,18 @@ and from TANGO's process through `HttpSurfacePlantBackend` to `tango-revorc-serv
 
 ## Running RAFT over HTTP
 
-A TANGO config reaches RAFT on a server with one more line in its `raft:` block:
+A TANGO config reaches the RAFT module on a server with `connection: rest` and the server's
+`url`. The server runs RAFT from the template it was started with, so the config leaves
+`module_config` out:
 
 ```yaml
 components:
   grouped_subsurface:
-    variant: raft
-    raft:
-      template: templates/raft/config_example_AGS_coupled_single.yaml
-      server_url: http://127.0.0.1:8765   # prototype only
+    type: grouped_subsurface
+    variant: external
+    module: raft
+    connection: rest
+    url: http://127.0.0.1:8765
 ```
 
 From the repository root:
@@ -128,7 +130,7 @@ From the repository root:
 just setup-raft
 uv run tango-raft-serve --template templates/raft/config_example_AGS_coupled_single.yaml
 
-# Run TANGO with the connector installed, so raft.server_url can reach the server.
+# Run TANGO with the connector installed, so connection: rest can reach the server.
 uv run --package tango-universal-connector tango_core run my_config.yml --save-dir results/
 ```
 
@@ -145,8 +147,8 @@ On the same branch, in `src/tango_core/`:
   reports RAFT's well profile and step statistics of a trial as the subsurface-loop contract's
   `LoopTrialDiagnostics`. In process, TANGO reaches it through the loop adapter; over HTTP the
   message arrives as JSON and validates into the same message, so both record the same values.
-- **`RaftWrapper.server_url`** (prototype only): with it set, the wrapper's backend is this
-  package's `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
+- **`connection: rest`** (`tango_core.external.loop_connection`): the loop wrapper's backend is
+  this package's `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
   without this package installed, the setting is a `ConfigError` when the workflow is built.
 - **`results_export.keep_external_outputs`:** skips a RAFT that runs on a server, with a warning.
 - **`tango_core.external.in_process`:** each kind's in-process adapter
@@ -258,9 +260,8 @@ Points where the prototype had to choose something PR #165 leaves open:
 7. **Model diagnostics.** Settled: they are part of the subsurface-loop contract
    (`LoopTrialDiagnostics`). The well profile is optional, and the statistics carry the
    module's own names and units, which TANGO records and exports without interpreting.
-8. **Choosing the backend.** `raft.server_url` is one setting on RAFT's block that makes
-   TANGO import this package. Should the choice be a setting per component, a plugin entry
-   point, or something else?
+8. **Choosing the backend.** Settled: a setting per component, `connection: in_process` or
+   `rest`, with the module found by the name its package registers (an entry point).
 
 ## Not in this prototype
 

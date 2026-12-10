@@ -53,9 +53,11 @@ def test_nan_matches_nan_and_missing_keys_are_reported() -> None:
 
 
 def test_skipped_keys_are_left_out_wherever_they_appear() -> None:
-    """A key named to be skipped, such as the one config line two runs differ in, is no difference."""
-    first = {"components": {"raft": {"server_url": None, "template": "t.yaml"}}}
-    second = {"components": {"raft": {"server_url": "http://127.0.0.1:8765", "template": "t.yaml"}}}
+    """A key named to be skipped, such as a connection setting two runs differ in, is no difference."""
+    first = {"components": {"loop": {"module_config": "t.yaml", "url": None, "module": "raft"}}}
+    second = {
+        "components": {"loop": {"module_config": None, "url": "http://127.0.0.1:8765", "module": "raft"}},
+    }
 
-    assert differences(first, second, "r", skipped_keys=frozenset({"server_url"})) == []
-    assert len(differences(first, second, "r")) == 1
+    assert differences(first, second, "r", skipped_keys=frozenset({"module_config", "url"})) == []
+    assert len(differences(first, second, "r")) == 2
