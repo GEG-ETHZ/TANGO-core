@@ -168,6 +168,23 @@ class EvaluateResponse(BaseModel, Generic[ResultT]):
     """What the model answers."""
 
 
+class LogLevel(StrEnum):
+    """How much a module logs, which TANGO sets when it opens a session (``LOG_LEVEL_PARAMETER``).
+
+    The names are Python's logging levels; the module decides what each means for its model,
+    for example RAFT's console verbosity.
+    """
+
+    DEBUG = "DEBUG"
+    """Everything the module and its model report."""
+    INFO = "INFO"
+    """Progress, such as one line per internal step."""
+    WARNING = "WARNING"
+    """Only what may be wrong."""
+    ERROR = "ERROR"
+    """Only failures."""
+
+
 class ErrorKind(StrEnum):
     """What failed, so the client can raise the matching error in TANGO."""
 

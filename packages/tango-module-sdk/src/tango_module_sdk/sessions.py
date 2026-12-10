@@ -28,12 +28,14 @@ from tango_module_sdk.contract.envelope import (
     ContractSpec,
     EvaluateRequest,
     EvaluateResponse,
+    LogLevel,
     SessionCreated,
     SessionStatus,
     TrialMode,
     TrialRequest,
     TrialResponse,
 )
+from tango_module_sdk.module_logging import logging_at
 
 SetupT_contra = TypeVar("SetupT_contra", contravariant=True)
 SettingsT_co = TypeVar("SettingsT_co", covariant=True)
@@ -128,6 +130,8 @@ class Session:
     """The trial the last commit kept."""
     last_trial_id: int = 0
     """The id of the last trial requested, successful or not; the next one must be larger."""
+    log_level: LogLevel | None = None
+    """The module's log level during this session's calls; ``None``: the server's own."""
 
     def status(self) -> SessionStatus:
         """Return where this session stands, as the API reports it."""
@@ -153,13 +157,18 @@ class SessionRegistry:
         self._sessions: dict[str, Session] = {}
         self._lock = threading.Lock()
 
-    def create(self, setup: BaseModel) -> SessionCreated[Any]:
-        """Open a session for ``setup`` and return the model's effective settings; starts nothing."""
+    def create(self, setup: BaseModel, log_level: LogLevel | None = None) -> SessionCreated[Any]:
+        """Open a session for ``setup`` and return the model's effective settings; starts nothing.
+
+        The model logs at ``log_level`` during every call of the session (``logging_at``);
+        ``None`` leaves the server's own level.
+        """
         with self._lock:
             model = self._model_factory()
-            settings = model.describe(setup)
+            with logging_at(model, log_level):
+                settings = model.describe(setup)
             session_id = uuid.uuid4().hex
-            self._sessions[session_id] = Session(model=model)
+            self._sessions[session_id] = Session(model=model, log_level=log_level)
             # Typed Any here; the route's answer type is the contract's, and FastAPI validates against it.
             return SessionCreated[Any](session_id=session_id, settings=settings)
 
@@ -178,10 +187,11 @@ class SessionRegistry:
             check_trial(session, request)
             session = replace(session, pending=None, last_trial_id=request.trial_id)
             self._sessions[session_id] = session
-            session = self._started(session)
-            self._sessions[session_id] = session
-            model = self._repeatable(session)
-            result = model.trial(session.committed_time, request.t_end, request.inputs)
+            with logging_at(session.model, session.log_level):
+                session = self._started(session)
+                self._sessions[session_id] = session
+                model = self._repeatable(session)
+                result = model.trial(session.committed_time, request.t_end, request.inputs)
             answer = TrialResponse[Any](trial_id=request.trial_id, t_end=request.t_end, result=result)
             pending = PendingTrial(trial_id=request.trial_id, t_end=request.t_end)
             self._sessions[session_id] = replace(session, pending=pending)
@@ -198,7 +208,8 @@ class SessionRegistry:
             session = self._get(session_id)
             pending = session.pending
             if pending is not None and pending.trial_id == trial_id:
-                self._repeatable(session).commit()
+                with logging_at(session.model, session.log_level):
+                    self._repeatable(session).commit()
                 session = replace(
                     session,
                     committed_time=pending.t_end,
@@ -231,7 +242,8 @@ class SessionRegistry:
                     HTTPStatus.CONFLICT,
                     "This server's model is not stateless; send trials.",
                 )
-            result = model.evaluate(request.inputs)
+            with logging_at(model, session.log_level):
+                result = model.evaluate(request.inputs)
             return EvaluateResponse[Any](result=result)
 
     def diagnostics(self, session_id: str) -> BaseModel | None:
@@ -249,7 +261,8 @@ class SessionRegistry:
                 )
             if not isinstance(session.model, ReportsDiagnostics):
                 return None
-            return session.model.diagnostics()
+            with logging_at(session.model, session.log_level):
+                return session.model.diagnostics()
 
     def status(self, session_id: str) -> SessionStatus:
         """Return where the session stands.

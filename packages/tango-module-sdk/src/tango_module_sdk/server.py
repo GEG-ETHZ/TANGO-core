@@ -18,9 +18,9 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 
@@ -30,6 +30,7 @@ from tango_module_sdk.contract.envelope import (
     ErrorBody,
     ErrorKind,
     ErrorResponse,
+    LogLevel,
     ModelError,
     ServiceInfo,
     SessionStatus,
@@ -41,6 +42,7 @@ from tango_module_sdk.contract.routes import (
     DIAGNOSTICS,
     EVALUATE,
     INFO,
+    LOG_LEVEL_PARAMETER,
     STATUS,
     TRIAL,
     Route,
@@ -65,6 +67,15 @@ from tango_module_sdk.sessions import ProtocolViolationError, SessionRegistry
 from tango_module_sdk.timing import SERVER_TIMING_HEADER, server_timing_value
 
 logger = logging.getLogger(__name__)
+
+SessionLogLevel = Annotated[
+    LogLevel | None,
+    Query(
+        alias=LOG_LEVEL_PARAMETER,
+        description="How much the module logs during this session's calls; without it, the server's own level.",
+    ),
+]
+"""``CREATE_SESSION``'s optional ``LOG_LEVEL_PARAMETER``, as each contract's session route takes it."""
 
 ERROR_ANSWERS: dict[int | str, dict[str, Any]] = {
     HTTPStatus.BAD_REQUEST: {
@@ -209,9 +220,9 @@ def create_surface_plant_app(
     sessions = SessionRegistry(model_factory, SURFACE_PLANT)
     app = module_app(SURFACE_PLANT, model_name, sessions, classify_error)
 
-    def create_session(setup: PlantSetup) -> PlantSessionCreated:
+    def create_session(setup: PlantSetup, log_level: SessionLogLevel = None) -> PlantSessionCreated:
         """Open a session and report the model's effective settings; nothing is started."""
-        return sessions.create(setup)
+        return sessions.create(setup, log_level)
 
     def evaluate(session_id: str, request: PlantEvaluateRequest) -> PlantEvaluateResponse:
         """Evaluate the inputs with the session's model; the same request always gets the same answer."""
@@ -239,9 +250,9 @@ def create_subsurface_loop_app(
     sessions = SessionRegistry(model_factory, SUBSURFACE_LOOP)
     app = module_app(SUBSURFACE_LOOP, model_name, sessions, classify_error)
 
-    def create_session(setup: LoopGeometry) -> LoopSessionCreated:
+    def create_session(setup: LoopGeometry, log_level: SessionLogLevel = None) -> LoopSessionCreated:
         """Open a session and report the model's effective settings; nothing is started."""
-        return sessions.create(setup)
+        return sessions.create(setup, log_level)
 
     def run_trial(session_id: str, request: LoopTrialRequest) -> LoopTrialResponse:
         """Run one trial from the committed state; the model starts on the session's first trial."""

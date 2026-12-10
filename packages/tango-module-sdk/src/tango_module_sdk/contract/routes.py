@@ -58,6 +58,8 @@ INFO = Route(HTTPMethod.GET, f"{API_PREFIX}/info")
 """Name the contract, its version and the model behind the server."""
 CREATE_SESSION = Route(HTTPMethod.POST, SESSIONS_PATH)
 """Open a session for the contract's setup and report the model's settings."""
+LOG_LEVEL_PARAMETER = "log_level"
+"""``CREATE_SESSION``'s optional query parameter: the session's ``LogLevel``; without it, the server's own."""
 DELETE_SESSION = Route(HTTPMethod.DELETE, SESSION_PATH)
 """Release the session, with its model and run directory."""
 

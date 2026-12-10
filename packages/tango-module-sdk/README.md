@@ -78,10 +78,12 @@ never a string. A server can build its sessions from the same entry, as RevORC's
 | `src/tango_module_sdk/contract/envelope.py` | The envelope every contract shares: sessions, trials, evaluations, errors, trial modes, `ContractSpec` |
 | `src/tango_module_sdk/contract/subsurface_loop.py` | The `subsurface-loop` contract: the loop's geometry, settings, trial inputs and results in SI units, repeatable; `SUBSURFACE_LOOP` |
 | `src/tango_module_sdk/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; `SURFACE_PLANT` |
+| `src/tango_module_sdk/module_logging.py` | A module's log level, held on its package's logger for one call: the level TANGO asks for when it opens a session (`LogLevel`, the `log_level` query parameter of `CREATE_SESSION`) |
 | `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
 | `src/tango_module_sdk/modules.py` | A module's entry of each kind (`SubsurfaceLoopModule`, `SurfacePlantModule`), the entry-point group they register under, and the model interface of each kind |
 | `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types |
 | `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
+| `tests/test_module_logging.py` | A session's log level holds for each of its calls, and for that call alone |
 | `tests/test_modules.py` | Each entry carries its kind's contract, and its model has its kind's interface |
 | `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither |
 | `tests/test_routes.py` | The published method and path of every route |
