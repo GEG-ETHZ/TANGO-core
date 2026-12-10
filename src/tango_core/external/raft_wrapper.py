@@ -20,7 +20,9 @@ RAFT is one subsurface-loop model. What tango does with any such model
   the first trial (``start``), runs a trial from RAFT's accepted state
   (``trial``), keeps it (``commit``), and reports RAFT's profile along the
   well and its timestep counts (``diagnostics``). Only it calls RAFT, and
-  this module is the only one that imports RAFT.
+  this module is the only one that imports RAFT. ``RaftWrapper`` reaches it
+  through the subsurface loop's in-process adapter (``InProcessLoopBackend``),
+  as it would reach any loop module in TANGO's process.
 - ``RaftWrapper`` is the ``raft:`` config block: the template, how to reach
   RAFT, RAFT's tolerance for mass conservation and its names for the site's
   settings, and RAFT's own checks (a fluid RAFT supports, a liquid outlet).
@@ -81,6 +83,7 @@ from pydantic import Field, PrivateAttr, ValidationError
 from tango_core.core.errors import ConfigError, ConvergenceError, SaturationError
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.specs import Common
+from tango_core.external.in_process import InProcessLoopBackend
 from tango_core.external.loop_wrapper import ExternalLoopWrapper, LoopModelBackend
 from tango_module_sdk.contract.subsurface_loop import (
     LoopGeometry,
@@ -426,7 +429,7 @@ class RaftWrapper(ExternalLoopWrapper):
         """Return the backend that reaches RAFT, built on first use: in process, or on ``server_url``."""
         if self._raft is None:
             if self.server_url is None:
-                self._raft = RaftBackend(self.template, self.verbosity)
+                self._raft = InProcessLoopBackend(self.model_name, RaftBackend(self.template, self.verbosity))
             else:
                 self._raft = _connector_backend(self.server_url)
         return self._raft

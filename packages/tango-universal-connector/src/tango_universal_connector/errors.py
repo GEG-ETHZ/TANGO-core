@@ -14,7 +14,8 @@ from __future__ import annotations
 import httpx
 from pydantic import ValidationError
 
-from tango_core.core.errors import ComponentSolveError, ConfigError, ConvergenceError, TangoError
+from tango_core.core.errors import ConfigError, ConvergenceError, TangoError
+from tango_core.external.in_process import MODEL_ERROR_TYPES
 from tango_module_sdk.contract.envelope import ErrorKind, ErrorResponse
 from tango_module_sdk.contract.routes import Route
 
@@ -31,13 +32,12 @@ class ExternalProtocolError(RuntimeError):
 
 
 ERROR_TYPES: dict[ErrorKind, type[Exception]] = {
-    ErrorKind.CONFIGURATION: ConfigError,
-    ErrorKind.CONVERGENCE: ConvergenceError,
-    ErrorKind.PHYSICS: ComponentSolveError,
+    **MODEL_ERROR_TYPES,
     ErrorKind.PROTOCOL: ExternalProtocolError,
     ErrorKind.INFRASTRUCTURE: ExternalExecutionError,
 }
-"""The exception the client raises for each kind of error the server reports."""
+"""The exception the client raises for each kind of error the server reports: a module's failures as
+in process (``MODEL_ERROR_TYPES``), the boundary's as its own."""
 
 
 def tango_error_kind(error: Exception) -> ErrorKind | None:

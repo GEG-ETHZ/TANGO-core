@@ -150,6 +150,12 @@ On the same branch, in `src/tango_core/`:
   package's `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
   without this package installed, the setting is a `ConfigError` when the workflow is built.
 - **`results_export.keep_external_outputs`:** skips a RAFT that runs on a server, with a warning.
+- **`tango_core.external.in_process`:** each kind's in-process adapter
+  (`InProcessLoopBackend`, `InProcessSurfacePlantBackend`), with the same operations as this
+  package's clients, and `MODEL_ERROR_TYPES`, which both use, so a module's failure raises the
+  same TANGO error in process and over HTTP. RAFT in process runs through the loop adapter.
+- **`tango_core.external.modules.load_module`:** finds an installed module by its registered
+  name (the `tango.modules` entry-point group) and checks its kind.
 - **`ExternalModelWrapper._record_trial`**, a fifth hook: the wrapper records a trial, RAFT's
   diagnostics included, before the trial counts as pending, so a failed read leaves nothing to
   accept (design rule D2.5).
