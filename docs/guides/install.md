@@ -48,16 +48,16 @@ TANGO is released under the Apache License 2.0 (see [`LICENSE.txt`](https://gith
    uv run tango_core init .
    ```
 
-   This copies the `templates/` and every `applications/` pipeline (optimizations and demos) that ship with the installed version. Files that already exist are left as they are, so local edits are never overwritten. To copy only some pipelines, add `--app <name>` (repeatable; `--list-apps` prints the available names); to skip them, add `--no-apps`.
+   This copies the `templates/`, the RAFT example's module files (`modules/`: the modules file and RAFT's template and mesh) and every `applications/` pipeline (optimizations and demos) that ship with the installed version. Files that already exist are left as they are, so local edits are never overwritten. To copy only some pipelines, add `--app <name>` (repeatable; `--list-apps` prints the available names); to skip them, add `--no-apps`.
 
-5. Optional: add [RAFT](https://github.com/GEG-ETHZ/RAFT), the finite-element simulator behind the `grouped_subsurface` component's `raft` variant, and run the RAFT example that `tango_core init` copied (`templates/AGS_ORC_electric_raft.yml`). RAFT's config and mesh are the RAFT module's (`modules/raft/templates/` in tango's repository) and no longer ship with tango-core, so run the example from a source checkout. RAFT isn't on PyPI yet, so install it from its GitHub release:
+5. Optional: add [RAFT](https://github.com/GEG-ETHZ/RAFT), the finite-element simulator behind the `grouped_subsurface` component's `raft` variant, and run the RAFT example that `tango_core init` copied (`templates/AGS_ORC_electric_raft.yml`, with RAFT's template and mesh in `modules/raft/templates/` and the modules file `modules/modules.yml`). tango reaches RAFT through the RAFT module (`tango-raft-module`), which, like RAFT, is not on PyPI yet. Install RAFT from its GitHub release:
 
    ```bash
    uv add "geg-raft @ git+https://github.com/GEG-ETHZ/RAFT@v0.2.1"
    uv run tango_core run templates/AGS_ORC_electric_raft.yml --no-save --modules modules/modules.yml
    ```
 
-   Run it from the checkout's root: the modules file runs RAFT in tango's process and gives RAFT's template folder, `modules/raft/templates/`, relative to the working directory. A full run takes about 10 minutes.
+   Run it from the folder `tango_core init` copied into (or a source checkout's root): the modules file runs RAFT in tango's process and gives RAFT's template folder, `modules/raft/templates/`, relative to the working directory. A full run takes about 10 minutes.
 
 To upgrade to the latest release, run `uv lock --upgrade-package tango-core && uv sync`, or `uv add "tango-core==<version>"` for a specific one.
 
@@ -118,4 +118,4 @@ Run every command from the repository root.
 |---|---|
 | `Permission denied (publickey)` during `uv add` or `git clone` | Your SSH key is not registered on GitHub, or your account lacks access to `GEG-ETHZ/TANGO-core`. Follow the SSH guide linked above, then ask a maintainer for access. |
 | `requires-python` / no matching Python | TANGO needs Python 3.11, 3.12, or 3.13. Install one, or let uv fetch it: `uv python install 3.13`. |
-| `tango_core init` leaves `templates/` unchanged | Intended: it never overwrites an existing folder. Choose another destination, or move the existing folder to get fresh copies. |
+| `tango_core init` leaves `templates/` or `modules/` unchanged | Intended: it never overwrites an existing folder. Choose another destination, or move the existing folder to get fresh copies. |

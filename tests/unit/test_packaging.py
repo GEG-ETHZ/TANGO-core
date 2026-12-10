@@ -43,6 +43,15 @@ def _template_left_out(path: str) -> bool:
     return False
 
 
+def _module_file_left_out(path: str) -> bool:
+    """Whether a tracked ``modules/`` file stays out of the wheel: all but the RAFT example's.
+
+    The modules file and RAFT's template and mesh ship, so ``tango_core init`` copies a
+    runnable RAFT case; the modules' code and other files do not.
+    """
+    return not (path == "modules/modules.yml" or path.startswith("modules/raft/templates/"))
+
+
 def _tracked_files(directory: str) -> set[str]:
     """Every git-tracked file under ``directory``; skips outside a git checkout (e.g. an unpacked sdist)."""
     if shutil.which("git") is None or not (REPO_ROOT / ".git").exists():
@@ -60,7 +69,11 @@ def _tracked_files(directory: str) -> set[str]:
 
 @pytest.mark.parametrize(
     ("directory", "left_out"),
-    [("templates/", _template_left_out), ("applications/", _application_left_out)],
+    [
+        ("templates/", _template_left_out),
+        ("applications/", _application_left_out),
+        ("modules/", _module_file_left_out),
+    ],
 )
 def test_force_include_lists_every_file(directory: str, left_out: Callable[[str], bool]) -> None:
     """force-include matches ``git ls-files <directory>`` minus the deliberate exclusions."""

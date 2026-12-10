@@ -143,10 +143,13 @@ packages = ["src/tango_core"]
 # the wheel at tango_core/templates/ (see tango_core init) without moving or
 # duplicating it, so nothing referencing the top-level path needs to change.
 # Files are listed individually, as for applications/ below. Every template
-# ships. The RAFT example's scenario (AGS_ORC_electric_raft.yml) is among them;
-# RAFT's own template and mesh are the RAFT module's (modules/raft/templates/)
-# and do not ship with tango-core. tests/unit/test_packaging.py fails until
-# this list matches `git ls-files templates/`.
+# ships, the RAFT example's scenario (AGS_ORC_electric_raft.yml) included.
+# So that `tango_core init` copies a runnable RAFT case, the RAFT example's
+# module files ship too, at tango_core/modules/: the source checkout's modules
+# file (modules/modules.yml) and RAFT's template and mesh
+# (modules/raft/templates/). The RAFT module itself does not ship with
+# tango-core. tests/unit/test_packaging.py fails until this list matches
+# `git ls-files templates/` and those module files.
 "templates/.gitignore" = "tango_core/templates/.gitignore"
 "templates/AGS_ORC_electric.yml" = "tango_core/templates/AGS_ORC_electric.yml"
 "templates/AGS_ORC_electric_grouped_subsurface.yml" = "tango_core/templates/AGS_ORC_electric_grouped_subsurface.yml"
@@ -168,6 +171,10 @@ packages = ["src/tango_core"]
 "templates/hydro_direct_heat.yml" = "tango_core/templates/hydro_direct_heat.yml"
 "templates/hydro_sf_electric.yml" = "tango_core/templates/hydro_sf_electric.yml"
 "templates/hydro_sf_electric_5spot.yml" = "tango_core/templates/hydro_sf_electric_5spot.yml"
+"modules/modules.yml" = "tango_core/modules/modules.yml"
+"modules/raft/templates/AGS_single.geo" = "tango_core/modules/raft/templates/AGS_single.geo"
+"modules/raft/templates/AGS_single.msh" = "tango_core/modules/raft/templates/AGS_single.msh"
+"modules/raft/templates/config_example_AGS_coupled_single.yaml" = "tango_core/modules/raft/templates/config_example_AGS_coupled_single.yaml"
 
 # User-facing docs from docs/. Files are listed individually, not the whole
 # directory: docs/ also holds the developer docs (task log, roadmap, design
