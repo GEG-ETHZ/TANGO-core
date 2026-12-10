@@ -20,6 +20,7 @@ format and round-trip correctly through ``model_dump()`` →
 from __future__ import annotations
 
 import pytest
+from pydantic import BaseModel
 
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.fluid_state import COOLPROP_BACKEND, FluidState
@@ -343,3 +344,31 @@ def test_graph_surface_roundtrip_then_resolve() -> None:
     assert pytest.approx(323.15, abs=1e-6) == surface2.state.T_outlet.get_fresh()  # fixed by T_out config
     assert pytest.approx(7.0e6) == surface2.outlet.P.get_fresh()  # fixed by injection_pressure BC
     assert surface2.state.net_thermal_W.get_fresh() > 0
+
+
+# ---------------------------------------------------------------------------
+# A LockedState whose value holds pydantic models
+# ---------------------------------------------------------------------------
+
+
+class _Reading(BaseModel):
+    """A value with its unit, as a module might report one."""
+
+    value: float
+    unit: str
+
+
+class _ReadingsHolder(BaseModel):
+    """A model with one ``LockedState`` field whose value holds ``_Reading`` models."""
+
+    readings: LockedState[dict[str, _Reading]]
+
+
+def test_locked_state_holding_pydantic_models_roundtrips() -> None:
+    """A ``LockedState`` whose value holds pydantic models validates, dumps and loads them like any value."""
+    holder = _ReadingsHolder.model_validate({"readings": {"accepted_steps": {"value": 12.0, "unit": "-"}}})
+
+    reloaded = _ReadingsHolder.model_validate(holder.model_dump())
+
+    assert isinstance(reloaded.readings, LockedState)
+    assert reloaded.readings.get_fresh() == {"accepted_steps": _Reading(value=12.0, unit="-")}
