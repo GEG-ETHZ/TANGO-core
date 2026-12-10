@@ -10,6 +10,8 @@ function in ``server``:
 - ``server``: ``create_surface_plant_app`` and ``create_subsurface_loop_app``, the FastAPI app
   for any model of that contract (the ``server`` extra);
 - ``timing``: the ``Server-Timing`` header each answer carries.
+- ``conformance``: one check per kind, which a module's tests call to show it keeps its contract,
+  in process and over the REST API (the ``server`` extra).
 
 Nothing here imports tango-core, so a module's server runs in the module's own environment.
 TANGO reaches it with ``tango_universal_connector``, TANGO's side of the connector.

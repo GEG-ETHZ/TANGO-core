@@ -78,6 +78,34 @@ in-process adapter. The kind is the entry's type (`SurfacePlantModule`, `Subsurf
 never a string. A server can build its sessions from the same entry, as RevORC's does
 (`modules/revorc/src/tango_revorc_module/module.py`).
 
+## Checking a module against its kind's contract
+
+A module's own tests call its kind's check from `tango_module_sdk.conformance`, with the
+module's entry, its template folder and a case of the module's choosing:
+
+```python
+from tango_module_sdk.conformance import PlantCase, check_surface_plant_module
+
+def test_my_plant_keeps_the_surface_plant_contract() -> None:
+    case = PlantCase(setup=PlantSetup(template="my_plant.yaml", fluid="H2O"), points=POINTS)
+    check_surface_plant_module(MY_PLANT, TEMPLATE_DIR, case)
+```
+
+Each check runs the model in the test's process, then serves it with the SDK's server in
+memory through FastAPI's `TestClient` (no port, no TANGO) and expects exactly the same answers
+over the REST API. A broken rule raises `ConformanceError`, an `AssertionError` that names the
+rule, so pytest reports it as a failed test.
+
+| Check | What it expects |
+|---|---|
+| `check_subsurface_loop_module(module, template_dir, LoopCase(...))` | The same trial gives the same result after a different trial in between; a commit keeps the last trial; the REST API gives the same settings, results and diagnostics |
+| `check_surface_plant_module(module, template_dir, PlantCase(...))` | `off` among the modes, and inputs and ranges for the named modes only; one result per point, in order; no brine taken by a unit that is off; the same results after another evaluation; the REST API gives the same settings and results |
+
+The checks need the `server` extra and the HTTP client of Starlette's `TestClient` (`httpx`,
+or `httpx2` in newer Starlette), which the module's test dependencies bring. The RAFT module
+(`modules/raft/tests/test_conformance.py`) and RevORC (`modules/revorc/tests/test_conformance.py`)
+call them.
+
 ## Layout
 
 | File | What it holds |
@@ -86,14 +114,16 @@ never a string. A server can build its sessions from the same entry, as RevORC's
 | `src/tango_module_sdk/contract/envelope.py` | The envelope every contract shares: sessions, trials, evaluations, errors, trial modes, `ContractSpec` |
 | `src/tango_module_sdk/contract/subsurface_loop.py` | The `subsurface-loop` contract: the loop's geometry, settings, trial inputs and results in SI units, repeatable; `SUBSURFACE_LOOP` |
 | `src/tango_module_sdk/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; `SURFACE_PLANT` |
+| `src/tango_module_sdk/conformance/` | `check_subsurface_loop_module` and `check_surface_plant_module`: a module's conformance to its kind's contract, in process and through the SDK's server in memory |
 | `src/tango_module_sdk/module_logging.py` | A module's log level, held on its package's logger for one call: the level TANGO asks for when it opens a session (`LogLevel`, the `log_level` query parameter of `CREATE_SESSION`) |
 | `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
 | `src/tango_module_sdk/modules.py` | A module's entry of each kind (`SubsurfaceLoopModule`, `SurfacePlantModule`), the entry-point group they register under, and the model interface of each kind |
 | `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types |
 | `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
+| `tests/test_conformance_subsurface_loop.py`, `tests/test_conformance_surface_plant.py` | The checks pass a module that keeps its contract and name the rule another breaks |
 | `tests/test_module_logging.py` | A session's log level holds for each of its calls, and for that call alone |
 | `tests/test_modules.py` | Each entry carries its kind's contract, and its model has its kind's interface |
-| `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither |
+| `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither; only the server and the conformance checks import a web framework |
 | `tests/test_routes.py` | The published method and path of every route |
 | `tests/test_subsurface_loop.py` | The loop's messages: frozen, finite, and a JSON Schema that names units |
 | `tests/test_timing.py` | The `Server-Timing` header |

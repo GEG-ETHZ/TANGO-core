@@ -26,7 +26,9 @@ TANGO_PACKAGES = frozenset({"tango_core", "tango_universal_connector"})
 TANGO_DISTRIBUTIONS = ("tango-core", "tango-universal-connector")
 """The same, as distribution names in a dependency list."""
 SERVER_SOURCE = SDK_SOURCES / "server.py"
-"""The one SDK file that may import a web framework."""
+"""The SDK's server, which imports a web framework."""
+CONFORMANCE_SOURCES = SDK_SOURCES / "conformance"
+"""The conformance checks, which serve a module with the SDK's server in memory."""
 WEB_FRAMEWORKS = frozenset({"fastapi", "starlette", "uvicorn"})
 """The packages that serve HTTP."""
 SERVER_EXTRA = "server"
@@ -79,12 +81,17 @@ def test_the_check_finds_an_import_inside_a_function(tmp_path: Path) -> None:
     assert imported_packages(source) == {"tango_core"}
 
 
-def test_only_the_server_imports_a_web_framework() -> None:
+def needs_the_server(source: Path) -> bool:
+    """Return whether ``source`` is the SDK's server or one of the checks that run it."""
+    return source == SERVER_SOURCE or CONFORMANCE_SOURCES in source.parents
+
+
+def test_only_the_server_and_its_checks_import_a_web_framework() -> None:
     """The contracts, sessions and timing import no web framework; tango-core depends on them."""
     found = {
         str(source.relative_to(SDK_SOURCES)): sorted(imported_packages(source) & WEB_FRAMEWORKS)
         for source in sorted(SDK_SOURCES.rglob("*.py"))
-        if source != SERVER_SOURCE
+        if not needs_the_server(source)
     }
 
     assert {name: packages for name, packages in found.items() if packages} == {}

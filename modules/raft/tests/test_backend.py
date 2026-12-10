@@ -12,16 +12,13 @@ from pathlib import Path
 import pytest
 import yaml
 from fake_raft_model import FakeRaftModel
+from loop_examples import GEOMETRY, INPUTS, ONE_YEAR
 
 from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelConvergenceError
 from tango_module_sdk.contract.subsurface_loop import (
-    InjectionWellheadInputs,
-    LoopGeometry,
     LoopSettings,
     LoopSetup,
     LoopTrialDiagnostics,
-    LoopTrialInputs,
-    ProductionWellheadInputs,
     SiteSetting,
 )
 from tango_raft_module.backend import (
@@ -32,21 +29,6 @@ from tango_raft_module.backend import (
     raft_model_class,
 )
 
-ONE_YEAR = 31_536_000.0
-"""One trial's length (s)."""
-GEOMETRY = LoopGeometry(
-    injection_length=8000.0,
-    horizontal_length=4000.0,
-    production_length=8000.0,
-    diameter=0.311,
-    pipe_roughness=5.5e-5,
-)
-"""A loop's well, as TANGO describes it; ``describe`` writes its size into the template."""
-INPUTS = LoopTrialInputs(
-    injection_wellhead=InjectionWellheadInputs(mass_rate=30.0, temperature=323.15),
-    production_wellhead=ProductionWellheadInputs(pressure=7.0e6),
-)
-"""One trial's inputs: the injection's mass rate and temperature, the production pressure."""
 PACKAGE_LOGGER = logging.getLogger("tango_raft_module")
 """The logger whose level sets RAFT's verbosity."""
 

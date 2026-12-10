@@ -24,6 +24,7 @@ dev = [
     "packaging>=24.0",  # reads the SDK's requirements in tests/test_independence.py
     "mypy>=2.1,<3",  # the mypy TANGO-core's lock already holds; a lower cap would downgrade it
     "fastapi>=0.115,<1.0",  # the server extra's dependency, for checking and testing server.py
+    "httpx>=0.27,<1.0",  # the HTTP client of FastAPI's TestClient, which the conformance checks drive
 ]
 
 [build-system]
@@ -46,4 +47,6 @@ addopts = "-q"
 filterwarnings = [
     "ignore::EncodingWarning",
     "error::EncodingWarning:(tango_module_sdk|test_)",
+    # Starlette's test client still runs on httpx, which it now deprecates; the checks only drive the routes.
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
 ]
