@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import httpx
 
+from tango_module_sdk.contract.envelope import LogLevel
 from tango_module_sdk.contract.routes import EVALUATE
 from tango_module_sdk.contract.surface_plant import (
     SURFACE_PLANT,
@@ -36,10 +37,13 @@ from tango_universal_connector.client import CONNECT_TIMEOUT_SECONDS, TRIAL_TIME
 from tango_universal_connector.errors import ExternalProtocolError
 
 
-def connect_surface_plant(server_url: str) -> HttpSurfacePlantBackend:
-    """Return a backend to the plant module's server at ``server_url``, waiting up to an hour for each answer."""
+def connect_surface_plant(server_url: str, log_level: LogLevel | None = None) -> HttpSurfacePlantBackend:
+    """Return a backend to the plant module's server at ``server_url``, waiting up to an hour for each answer.
+
+    The module logs at ``log_level`` during the backend's session; ``None``: the server's own level.
+    """
     timeout = httpx.Timeout(TRIAL_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
-    return HttpSurfacePlantBackend(httpx.Client(base_url=server_url, timeout=timeout))
+    return HttpSurfacePlantBackend(httpx.Client(base_url=server_url, timeout=timeout), log_level)
 
 
 class HttpSurfacePlantBackend(SessionClient):
@@ -49,9 +53,9 @@ class HttpSurfacePlantBackend(SessionClient):
     failures, ``ExternalExecutionError`` and ``ExternalProtocolError`` for the boundary's.
     """
 
-    def __init__(self, client: httpx.Client) -> None:
-        """Send every request through ``client``."""
-        super().__init__(client)
+    def __init__(self, client: httpx.Client, log_level: LogLevel | None = None) -> None:
+        """Send every request through ``client``; open sessions at ``log_level``, or the server's own if ``None``."""
+        super().__init__(client, log_level)
         self._settings: PlantSettings | None = None
 
     def describe(self, setup: PlantSetup) -> PlantSettings:

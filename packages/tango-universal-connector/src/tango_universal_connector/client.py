@@ -39,6 +39,7 @@ from tango_module_sdk.contract.envelope import (
     TIME_REL_TOL,
     CommitRequest,
     ContractSpec,
+    LogLevel,
     ServiceInfo,
     SessionCreated,
     SessionStatus,
@@ -49,6 +50,7 @@ from tango_module_sdk.contract.routes import (
     DELETE_SESSION,
     DIAGNOSTICS,
     INFO,
+    LOG_LEVEL_PARAMETER,
     STATUS,
     TRIAL,
     Route,
@@ -96,10 +98,13 @@ def release_session(client: httpx.Client, session_id: str) -> None:
         )
 
 
-def connect(server_url: str) -> HttpBackend:
-    """Return a backend to the model server at ``server_url``, waiting up to an hour for each answer."""
+def connect(server_url: str, log_level: LogLevel | None = None) -> HttpBackend:
+    """Return a backend to the model server at ``server_url``, waiting up to an hour for each answer.
+
+    The module logs at ``log_level`` during the backend's session; ``None``: the server's own level.
+    """
     timeout = httpx.Timeout(TRIAL_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
-    return HttpBackend(httpx.Client(base_url=server_url, timeout=timeout))
+    return HttpBackend(httpx.Client(base_url=server_url, timeout=timeout), log_level)
 
 
 class SessionClient:
@@ -108,12 +113,14 @@ class SessionClient:
     The caller builds the ``httpx.Client``, with the server's base URL and the timeouts a
     call of its model needs. Connection failures and timeouts raise
     ``ExternalExecutionError``; answers that break the API raise ``ExternalProtocolError``;
-    TANGO errors the model raised on the server are raised here with the same types.
+    TANGO errors the model raised on the server are raised here with the same types. Each
+    session it opens asks the module to log at ``log_level`` (``LOG_LEVEL_PARAMETER``).
     """
 
-    def __init__(self, client: httpx.Client) -> None:
-        """Send every request through ``client``."""
+    def __init__(self, client: httpx.Client, log_level: LogLevel | None = None) -> None:
+        """Send every request through ``client``; open sessions at ``log_level``, or the server's own if ``None``."""
         self._client = client
+        self._log_level = log_level
         self._session_id: str | None = None
         # Releases the session on the server once, at close(), garbage collection or exit.
         self._release: weakref.finalize[[httpx.Client, str], SessionClient] | None = None
@@ -166,7 +173,8 @@ class SessionClient:
                 f"version {contract.version!r}.",
             )
         self.close()
-        created = self._call(CREATE_SESSION, created_type, body=setup)
+        params = {} if self._log_level is None else {LOG_LEVEL_PARAMETER: self._log_level.value}
+        created = self._call(CREATE_SESSION, created_type, body=setup, params=params)
         self._session_id = created.session_id
         self._release = weakref.finalize(self, release_session, self._client, created.session_id)
         return created
@@ -185,9 +193,10 @@ class SessionClient:
         answer_type: type[AnswerT],
         body: BaseModel | None = None,
         session_id: str | None = None,
+        params: Mapping[str, str] | None = None,
     ) -> AnswerT:
         """Send one request to ``route``, inside ``session_id`` if given, and return its answer as ``answer_type``."""
-        answer = self._send(route, body, session_id)
+        answer = self._send(route, body, session_id, params)
         try:
             return answer_type.model_validate_json(answer.content)
         except ValidationError as error:
@@ -200,12 +209,21 @@ class SessionClient:
         route: Route,
         body: BaseModel | None = None,
         session_id: str | None = None,
+        params: Mapping[str, str] | None = None,
     ) -> httpx.Response:
-        """Send one request to ``route`` and return the answer, raising the matching error for an error answer."""
+        """Send one request to ``route``, with query ``params`` if given, and return the answer.
+
+        An error answer raises the matching error.
+        """
         content = None if body is None else body.model_dump(mode="json")
         begun = time.perf_counter()
         try:
-            answer = self._client.request(route.method, route.path_for(session_id), json=content)
+            answer = self._client.request(
+                route.method,
+                route.path_for(session_id),
+                json=content,
+                params=params,
+            )
         except httpx.HTTPError as error:
             raise ExternalExecutionError(
                 f"{route.label} failed on the way to or from the model's server "
@@ -224,9 +242,9 @@ class SessionClient:
 class HttpBackend(SessionClient):
     """Reaches a subsurface-loop model on a server through the REST API. Implements ``ModelBackend``."""
 
-    def __init__(self, client: httpx.Client) -> None:
-        """Send every request through ``client``."""
-        super().__init__(client)
+    def __init__(self, client: httpx.Client, log_level: LogLevel | None = None) -> None:
+        """Send every request through ``client``; open sessions at ``log_level``, or the server's own if ``None``."""
+        super().__init__(client, log_level)
         self._start_requested = False
         self._next_trial_id = 1
         self._pending_trial_id: int | None = None

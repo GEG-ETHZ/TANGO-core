@@ -164,8 +164,8 @@ On the same branch, in `src/tango_core/`:
 | File | What it holds |
 |---|---|
 | `../tango-module-sdk/` | The model's side: the envelope, the `subsurface-loop` and `surface-plant` contracts, the sessions and the server; no TANGO-core |
-| `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url)`; the plumbing every client shares |
-| `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url)` |
+| `src/tango_universal_connector/client.py` | `HttpBackend`: TANGO's `ModelBackend` over HTTP; `connect(url, log_level)`, which opens each session with the module's log level when one is given; the plumbing every client shares |
+| `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url, log_level)` |
 | `src/tango_universal_connector/errors.py` | Errors across the boundary, in both directions |
 | `src/tango_universal_connector/timing.py` | Each backend's call timings by route, with the server's part from the `Server-Timing` header |
 | `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
@@ -177,6 +177,7 @@ On the same branch, in `src/tango_core/`:
 | `tests/test_http_conformance.py` | TANGO's conformance tests, run over HTTP |
 | `tests/test_http_lifecycle.py` | TANGO's lifecycle tests with the stand-in, run over HTTP |
 | `tests/test_http_protocol.py` | What only a process boundary needs: sessions, trial ids, errors, lost answers |
+| `tests/test_http_log_level.py` | The module's log level TANGO sends with a session holds for that session alone |
 | `tests/test_timing.py` | The `Server-Timing` header on every answer, and the backend's call timings |
 | `tests/test_surface_plant.py` | The surface-plant contract over real HTTP, with a stand-in plant |
 | `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The RAFT demo: its processes, its time breakdown, its comparison |
