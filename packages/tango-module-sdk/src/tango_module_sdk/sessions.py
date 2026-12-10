@@ -232,26 +232,22 @@ class SessionRegistry:
             result = model.evaluate(request.inputs)
             return EvaluateResponse[Any](result=result)
 
-    def diagnostics(self, session_id: str) -> dict[str, Any]:
-        """Return the model's own diagnostics of the pending trial, as JSON.
+    def diagnostics(self, session_id: str) -> BaseModel | None:
+        """Return the model's own diagnostics of the pending trial; ``None`` if the model reports none.
 
         Raises:
-            ProtocolViolationError: The session is unknown (404), its model reports no
-                diagnostics (404), or no trial is pending (409).
+            ProtocolViolationError: The session is unknown (404), or no trial is pending (409).
         """
         with self._lock:
             session = self._get(session_id)
-            if not isinstance(session.model, ReportsDiagnostics):
-                raise ProtocolViolationError(
-                    HTTPStatus.NOT_FOUND,
-                    "This server's model reports no diagnostics.",
-                )
             if session.pending is None:
                 raise ProtocolViolationError(
                     HTTPStatus.CONFLICT,
                     "There are no diagnostics to report: no trial is pending.",
                 )
-            return session.model.diagnostics().model_dump(mode="json")
+            if not isinstance(session.model, ReportsDiagnostics):
+                return None
+            return session.model.diagnostics()
 
     def status(self, session_id: str) -> SessionStatus:
         """Return where the session stands.

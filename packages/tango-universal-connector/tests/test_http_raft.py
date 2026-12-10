@@ -99,7 +99,8 @@ def test_a_workflow_records_the_same_values_with_raft_in_process_and_over_http(
     # The same computation, and floats cross JSON unchanged: exact equality is the check.
     assert recorded_values(over_http.raft.history) == recorded_values(in_process.raft.history)
     assert vars(over_http.history) == vars(in_process.history)
-    assert over_http.raft.history.reynolds_elements, "RAFT's well profile was not recorded"
+    assert over_http.raft.history.s_nodes[0], "RAFT's well profile was not recorded"
+    assert over_http.raft.history.statistics.values, "RAFT's statistics were not recorded"
 
 
 def test_raft_on_a_server_keeps_its_own_files_there(

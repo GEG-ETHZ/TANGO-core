@@ -11,8 +11,11 @@ from pydantic import ValidationError
 
 from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
+    LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialResult,
+    LoopWellProfile,
+    ModelStatistic,
     WellheadValues,
 )
 
@@ -50,3 +53,48 @@ def test_the_trial_result_schema_reports_pressure_temperature_and_mass_rate_at_b
     schema = LoopTrialResult.model_json_schema()
     assert set(schema["properties"]) == {"injection_wellhead", "production_wellhead"}
     assert set(schema["$defs"]["WellheadValues"]["properties"]) == {"pressure", "temperature", "mass_rate"}
+
+
+def a_profile(nodes: int = 3) -> LoopWellProfile:
+    """Return a profile with ``nodes`` nodes, 100 m apart, warming from 320 K and losing pressure."""
+    return LoopWellProfile(
+        distance=tuple(100.0 * i for i in range(nodes)),
+        pressure=tuple(7.0e6 - 1.0e5 * i for i in range(nodes)),
+        temperature=tuple(320.0 + 10.0 * i for i in range(nodes)),
+    )
+
+
+def test_a_model_without_a_profile_or_statistics_reports_empty_diagnostics() -> None:
+    """Both parts are optional, so any loop model can answer for its diagnostics."""
+    diagnostics = LoopTrialDiagnostics()
+
+    assert diagnostics.well_profile is None
+    assert diagnostics.statistics == {}
+
+
+def test_a_well_profile_holds_one_value_of_each_quantity_per_node() -> None:
+    """Distance, pressure and temperature are given at the same nodes."""
+    assert len(a_profile(nodes=4).pressure) == 4
+    with pytest.raises(ValidationError, match="one value per node"):
+        LoopWellProfile(
+            distance=(0.0, 100.0, 200.0),
+            pressure=(7.0e6, 6.9e6),
+            temperature=(320.0, 330.0, 340.0),
+        )
+
+
+def test_a_well_profile_has_at_least_two_nodes() -> None:
+    """A profile along the well joins the injection wellhead to the production wellhead."""
+    with pytest.raises(ValidationError):
+        a_profile(nodes=1)
+
+
+def test_a_statistic_carries_its_unit_and_a_name_that_fits_a_column() -> None:
+    """TANGO writes each statistic in a CSV column named after it, with the unit the model gives."""
+    diagnostics = LoopTrialDiagnostics(statistics={"accepted_steps": ModelStatistic(value=12, unit="-")})
+
+    assert diagnostics.statistics["accepted_steps"].unit == "-"
+    with pytest.raises(ValidationError):
+        ModelStatistic(value=1.0, unit="")
+    with pytest.raises(ValidationError):
+        LoopTrialDiagnostics(statistics={"accepted steps [-]": ModelStatistic(value=12, unit="-")})

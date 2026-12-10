@@ -129,3 +129,20 @@ def test_every_csv_column_has_a_unit(filename: str, tmp_path: Path, request: pyt
         with path.open(encoding="utf-8") as f:
             header = next(csv.reader(f))
         assert all(re.fullmatch(r".+ \[[^\]]+\]", column) for column in header), path.name
+
+
+def test_smry_csv_has_a_column_per_loop_model_statistic(
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A loop model's own statistics get one column each, named and unitized as the model reported them."""
+    wf = _run_fast("AGS_ORC_electric_raft.yml", request)
+    results_export.write_results(wf, tmp_path, "raft")
+
+    with (tmp_path / "raft.smry.csv").open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+
+    assert [float(row["grouped_subsurface.raft_accepted_steps [-]"]) for row in rows] == pytest.approx(
+        [1.0] * _N_TSTEPS_FAST,
+    )
+    assert "grouped_subsurface.raft_dt_min_proceeds [-]" in rows[0]

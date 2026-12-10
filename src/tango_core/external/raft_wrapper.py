@@ -80,9 +80,9 @@ inlet and outlet, how much work the timestep took (trial solves, wall
 time), RAFT's own timestepping statistics for the accepted trial
 (``RaftModel.solve_stats``), and the accepted trial's profile along the
 well (``RaftModel.well_profiles()``): pressure, temperature and enthalpy at
-each node, and mass flow, Reynolds number and well-to-rock heat transfer
-coefficient for each element. The backend reports the statistics and the
-profile as one ``RaftTrialDiagnostics`` message (``raft_messages``).
+each node. The backend reports the statistics and the profile as the
+subsurface-loop contract's ``LoopTrialDiagnostics``, the statistics under
+RAFT's own names.
 
 Prototype only: with ``server_url`` set, the wrapper reaches RAFT on a
 server of the TANGO universal connector (package ``tango-universal-connector``)
@@ -109,15 +109,18 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.external.loop_checks import loop_mass_rate_mismatches, loop_site_mismatches
+from tango_core.external.loop_wrapper import ModelStatisticsHistory
 from tango_core.external.model_wrapper import ExternalModelWrapper, ModelBackend
-from tango_core.external.raft_messages import RaftTrialDiagnostics, RaftTrialStats, RaftWellProfile
 from tango_module_sdk.contract.envelope import TrialMode
 from tango_module_sdk.contract.subsurface_loop import (
     InjectionWellheadInputs,
     LoopGeometry,
     LoopSettings,
+    LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialResult,
+    LoopWellProfile,
+    ModelStatistic,
     ProductionWellheadInputs,
     WellheadCondition,
     WellheadValues,
@@ -148,8 +151,10 @@ the two agree up to RAFT's solver tolerance (context: RAFT's finite element
 solution conserves mass over the whole well, not element by element, and its
 template's ``NR_tol`` sets how closely; see RAFT's theory.md). Fluid actually
 lost to the rock would show up as far more than this. RAFT's flows along the
-well are recorded (``mass_rate_elements``) but not checked: they are RAFT's
-interior, not the interface."""
+well are not recorded: they are RAFT's interior, not the interface."""
+
+COUNT_UNIT = "-"
+"""The unit of each of RAFT's statistics: they are counts of its internal timesteps."""
 
 _CONDITION_OF_GROUP_FIELD: dict[tuple[str, str], WellheadCondition] = {
     ("hydraulics", "flux"): WellheadCondition.MASS_RATE,
@@ -205,6 +210,12 @@ def _ls_nan() -> LockedState[float]:
     return ls
 
 
+def _ls_statistics() -> LockedState[dict[str, ModelStatistic]]:
+    ls: LockedState[dict[str, ModelStatistic]] = LockedState({})
+    ls.mark_stale()
+    return ls
+
+
 def _ls_list() -> LockedState[list[float]]:
     ls: LockedState[list[float]] = LockedState([])
     ls.mark_stale()
@@ -232,22 +243,10 @@ class RaftWrapperState(StateMethods):
     """RAFT solves this timestep took, one per tango injection-enthalpy iteration."""
     solve_seconds: LockedState[float] = field(default_factory=_ls_nan)
     """Wall time (s) of all of this timestep's RAFT trials, including the backend's checks."""
-    accepted_steps: LockedState[float] = field(default_factory=_ls_nan)
-    """Internal timesteps RAFT took in the accepted trial."""
-    attempts: LockedState[float] = field(default_factory=_ls_nan)
-    """Internal timestep solves in the accepted trial, rejected ones included."""
-    cut_extrapolation: LockedState[float] = field(default_factory=_ls_nan)
-    """Internal timesteps in the accepted trial that RAFT rejected for temperature extrapolation error."""
-    cut_newton: LockedState[float] = field(default_factory=_ls_nan)
-    """Internal timesteps in the accepted trial that RAFT rejected because Newton-Raphson failed."""
-    constraint_switches: LockedState[float] = field(default_factory=_ls_nan)
-    """Extra solves in the accepted trial after a wellbore constraint switched."""
-    dt_min_proceeds: LockedState[float] = field(default_factory=_ls_nan)
-    """Internal timesteps in the accepted trial that RAFT accepted at ``timestep_min`` with an error above
-    its tolerance."""
-    dt_accepted: LockedState[list[float]] = field(default_factory=_ls_list)
-    """Size (s) of each internal timestep RAFT took in the accepted trial, in order; they add up to the
-    tango timestep."""
+    statistics: LockedState[dict[str, ModelStatistic]] = field(default_factory=_ls_statistics)
+    """RAFT's own statistics of the accepted trial, its internal timestep counts, under RAFT's names
+    (``accepted_steps``, ``attempts``, ``cut_extrapolation``, ``cut_newton``, ``constraint_switches``,
+    ``dt_min_proceeds``; each is explained in ``RaftBackend.diagnostics``)."""
     s_nodes: LockedState[list[float]] = field(default_factory=_ls_list)
     """Distance (m) along the well of each node, from the inlet (injection wellhead) to the outlet
     (production wellhead)."""
@@ -258,14 +257,6 @@ class RaftWrapperState(StateMethods):
     h_nodes: LockedState[list[float]] = field(default_factory=_ls_list)
     """Specific enthalpy (J/kg) at each node, from (``P_nodes``, ``T_nodes``) with tango's fluid properties,
     not RAFT's own equation of state (see the module docstring)."""
-    s_elements: LockedState[list[float]] = field(default_factory=_ls_list)
-    """Distance (m) along the well of each element's midpoint."""
-    mass_rate_elements: LockedState[list[float]] = field(default_factory=_ls_list)
-    """Mass flow (kg/s) through each element, positive from inlet to outlet."""
-    reynolds_elements: LockedState[list[float]] = field(default_factory=_ls_list)
-    """Reynolds number of the flow in each element."""
-    heat_transfer_coefficient_elements: LockedState[list[float]] = field(default_factory=_ls_list)
-    """Well-to-rock heat transfer coefficient (W/(m^2 K)) of each element."""
 
 
 @dataclass
@@ -280,21 +271,11 @@ class RaftWrapperHistory:
     mass_rate_outlet: list[float] = field(default_factory=list)
     trial_solves: list[float] = field(default_factory=list)
     solve_seconds: list[float] = field(default_factory=list)
-    accepted_steps: list[float] = field(default_factory=list)
-    attempts: list[float] = field(default_factory=list)
-    cut_extrapolation: list[float] = field(default_factory=list)
-    cut_newton: list[float] = field(default_factory=list)
-    constraint_switches: list[float] = field(default_factory=list)
-    dt_min_proceeds: list[float] = field(default_factory=list)
-    dt_accepted: list[list[float]] = field(default_factory=list)
+    statistics: ModelStatisticsHistory = field(default_factory=ModelStatisticsHistory)
     s_nodes: list[list[float]] = field(default_factory=list)
     P_nodes: list[list[float]] = field(default_factory=list)
     T_nodes: list[list[float]] = field(default_factory=list)
     h_nodes: list[list[float]] = field(default_factory=list)
-    s_elements: list[list[float]] = field(default_factory=list)
-    mass_rate_elements: list[list[float]] = field(default_factory=list)
-    reynolds_elements: list[list[float]] = field(default_factory=list)
-    heat_transfer_coefficient_elements: list[list[float]] = field(default_factory=list)
 
     def record(self, state: RaftWrapperState) -> None:
         """Append ``state`` as one timestep entry."""
@@ -306,23 +287,11 @@ class RaftWrapperHistory:
         self.mass_rate_outlet.append(state.mass_rate_outlet.get_fresh())
         self.trial_solves.append(state.trial_solves.get_fresh())
         self.solve_seconds.append(state.solve_seconds.get_fresh())
-        self.accepted_steps.append(state.accepted_steps.get_fresh())
-        self.attempts.append(state.attempts.get_fresh())
-        self.cut_extrapolation.append(state.cut_extrapolation.get_fresh())
-        self.cut_newton.append(state.cut_newton.get_fresh())
-        self.constraint_switches.append(state.constraint_switches.get_fresh())
-        self.dt_min_proceeds.append(state.dt_min_proceeds.get_fresh())
-        self.dt_accepted.append(list(state.dt_accepted.get_fresh()))
+        self.statistics.record(state.statistics.get_fresh())
         self.s_nodes.append(list(state.s_nodes.get_fresh()))
         self.P_nodes.append(list(state.P_nodes.get_fresh()))
         self.T_nodes.append(list(state.T_nodes.get_fresh()))
         self.h_nodes.append(list(state.h_nodes.get_fresh()))
-        self.s_elements.append(list(state.s_elements.get_fresh()))
-        self.mass_rate_elements.append(list(state.mass_rate_elements.get_fresh()))
-        self.reynolds_elements.append(list(state.reynolds_elements.get_fresh()))
-        self.heat_transfer_coefficient_elements.append(
-            list(state.heat_transfer_coefficient_elements.get_fresh()),
-        )
 
 
 @dataclass(frozen=True)
@@ -344,8 +313,8 @@ class RaftLoopResult:
 class RaftModelBackend(ModelBackend[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult], Protocol):
     """What ``RaftWrapper`` needs from a backend: the loop's four operations, and RAFT's diagnostics."""
 
-    def diagnostics(self) -> object:
-        """Return RAFT's diagnostics of the last successful trial: a ``RaftTrialDiagnostics`` or its JSON."""
+    def diagnostics(self) -> LoopTrialDiagnostics:
+        """Return RAFT's profile along the well and its own statistics of the last successful trial."""
         ...
 
 
@@ -527,8 +496,8 @@ class RaftBackend:
         """Keep RAFT's last trial as its accepted state."""
         self._started_model().get_fresh()
 
-    def diagnostics(self) -> RaftTrialDiagnostics:
-        """Return RAFT's statistics and profile along the well for its last trial.
+    def diagnostics(self) -> LoopTrialDiagnostics:
+        """Return RAFT's profile along the well and its timestep counts for its last trial.
 
         Raises:
             ConvergenceError: RAFT reported values that are not finite.
@@ -536,26 +505,30 @@ class RaftBackend:
         model = self._started_model()
         stats = model.solve_stats
         (profile,) = model.well_profiles()  # describe() checked the template has one well
+        counts = {
+            # Internal timesteps RAFT took in the trial.
+            "accepted_steps": stats.accepted_steps,
+            # Internal timestep solves in the trial, rejected ones included.
+            "attempts": stats.attempts,
+            # Internal timesteps RAFT rejected for temperature extrapolation error.
+            "cut_extrapolation": stats.cut_extrapolation,
+            # Internal timesteps RAFT rejected because Newton-Raphson failed.
+            "cut_newton": stats.cut_newton,
+            # Extra solves after a wellbore constraint switched.
+            "constraint_switches": stats.constraint_switches,
+            # Internal timesteps RAFT accepted at ``timestep_min`` with an error above its tolerance.
+            "dt_min_proceeds": stats.dt_min_proceeds,
+        }
         try:
-            return RaftTrialDiagnostics(
-                stats=RaftTrialStats(
-                    accepted_steps=stats.accepted_steps,
-                    attempts=stats.attempts,
-                    cut_extrapolation=stats.cut_extrapolation,
-                    cut_newton=stats.cut_newton,
-                    constraint_switches=stats.constraint_switches,
-                    dt_min_proceeds=stats.dt_min_proceeds,
-                    dt_accepted=tuple(float(dt) for dt in stats.dt_accepted),
+            return LoopTrialDiagnostics(
+                well_profile=LoopWellProfile(
+                    distance=tuple(float(x) for x in profile.s),
+                    pressure=tuple(float(p) for p in profile.p),
+                    temperature=tuple(float(T) for T in profile.T),
                 ),
-                well_profile=RaftWellProfile(
-                    s=tuple(float(x) for x in profile.s),
-                    p=tuple(float(p) for p in profile.p),
-                    T=tuple(float(T) for T in profile.T),
-                    s_mid=tuple(float(x) for x in profile.s_mid),
-                    q=tuple(float(q) for q in profile.q),
-                    reynolds=tuple(float(re) for re in profile.reynolds),
-                    heat_transfer_coefficient=tuple(float(hc) for hc in profile.heat_transfer_coefficient),
-                ),
+                statistics={
+                    name: ModelStatistic(value=count, unit=COUNT_UNIT) for name, count in counts.items()
+                },
             )
         except ValidationError as exc:
             raise ConvergenceError(f"RAFT reported diagnostics tango cannot record: {exc}") from exc
@@ -595,7 +568,7 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
     # The backend that reaches RAFT; built on first use, in process or for server_url.
     _raft: RaftModelBackend | None = PrivateAttr(default=None)
     # The profile along the well of the last successful trial, recorded when it is accepted.
-    _pending_profile: RaftWellProfile | None = PrivateAttr(default=None)
+    _pending_profile: LoopWellProfile | None = PrivateAttr(default=None)
 
     # ------------------------------------------------------------------
     # Called by RaftGroupedSubsurface
@@ -703,40 +676,33 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
 
         Recorded only, not checked: the profile is RAFT's interior. tango
         checks what crosses the interface (the inlet and outlet, in ``solve``).
+        Without a profile, the node lists are empty.
         """
         profile = self._pending_profile
+        s = self.state
         if profile is None:
-            raise RuntimeError("RaftWrapper has no profile of a pending trial to record.")
+            for nodes in (s.s_nodes, s.P_nodes, s.T_nodes, s.h_nodes):
+                nodes.update([])
+            return
         common = self._shared_common()
         fluid, backend = common.fluid_name, common.coolprop_backend
-        s_nodes = list(profile.s)
-        P_nodes = list(profile.p)
-        T_nodes = list(profile.T)
-        s = self.state
-        s.s_nodes.update(s_nodes)
-        s.P_nodes.update(P_nodes)
-        s.T_nodes.update(T_nodes)
+        s.s_nodes.update(list(profile.distance))
+        s.P_nodes.update(list(profile.pressure))
+        s.T_nodes.update(list(profile.temperature))
         s.h_nodes.update(
-            [FluidState.with_PT(fluid, P, T, backend).H for P, T in zip(P_nodes, T_nodes, strict=True)],
+            [
+                FluidState.with_PT(fluid, P, T, backend).H
+                for P, T in zip(profile.pressure, profile.temperature, strict=True)
+            ],
         )
-        s.s_elements.update(list(profile.s_mid))
-        s.mass_rate_elements.update(list(profile.q))
-        s.reynolds_elements.update(list(profile.reynolds))
-        s.heat_transfer_coefficient_elements.update(list(profile.heat_transfer_coefficient))
 
     def _record_trial(self, result: LoopTrialResult) -> None:
         """Write RAFT's values at both well ends, and its statistics of this trial, into ``state``.
 
         RAFT's diagnostics are read first, so a trial whose diagnostics cannot be read changes no
         state. The trial's profile along the well is kept, and recorded if the trial is accepted.
-
-        Raises:
-            ConvergenceError: RAFT's diagnostics are not a valid ``RaftTrialDiagnostics``.
         """
-        try:
-            diagnostics = RaftTrialDiagnostics.model_validate(self._backend().diagnostics())
-        except ValidationError as exc:
-            raise ConvergenceError(f"RAFT's diagnostics of the trial cannot be recorded: {exc}") from exc
+        diagnostics = self._backend().diagnostics()
         injection, production = result.injection_wellhead, result.production_wellhead
         s = self.state
         s.P_inlet.update(injection.pressure)
@@ -745,14 +711,7 @@ class RaftWrapper(ExternalModelWrapper[LoopGeometry, LoopSettings, LoopTrialInpu
         s.P_outlet.update(production.pressure)
         s.T_outlet.update(production.temperature)
         s.mass_rate_outlet.update(production.mass_rate)
-        stats = diagnostics.stats
-        s.accepted_steps.update(float(stats.accepted_steps))
-        s.attempts.update(float(stats.attempts))
-        s.cut_extrapolation.update(float(stats.cut_extrapolation))
-        s.cut_newton.update(float(stats.cut_newton))
-        s.constraint_switches.update(float(stats.constraint_switches))
-        s.dt_min_proceeds.update(float(stats.dt_min_proceeds))
-        s.dt_accepted.update(list(stats.dt_accepted))
+        s.statistics.update(dict(diagnostics.statistics))
         self._pending_profile = diagnostics.well_profile
 
 

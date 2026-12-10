@@ -17,8 +17,9 @@ a model reports are TANGO's own (``tango_core.external.loop_checks``).
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Annotated, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from tango_module_sdk.contract.envelope import (
     MESSAGE_CONFIG,
@@ -144,6 +145,61 @@ class LoopTrialResult(BaseModel):
     """The fluid entering the loop; its pressure is the injection pressure the surface plant delivers."""
     production_wellhead: WellheadValues
     """The fluid leaving the loop."""
+
+
+class LoopWellProfile(BaseModel):
+    """The fluid along the well at the end of a trial, node by node from the injection to the production wellhead.
+
+    TANGO draws the subsurface part of its phase diagrams from it, with its own fluid properties.
+    """
+
+    model_config = MESSAGE_CONFIG
+
+    distance: tuple[float, ...] = Field(min_length=2)
+    """Distance (m) along the well of each node, from the injection wellhead."""
+    pressure: tuple[float, ...] = Field(min_length=2)
+    """Pressure (Pa) at each node."""
+    temperature: tuple[float, ...] = Field(min_length=2)
+    """Temperature (K) at each node."""
+
+    @model_validator(mode="after")
+    def check_one_value_per_node(self) -> Self:
+        """Raise unless distance, pressure and temperature are given at the same nodes."""
+        if not len(self.distance) == len(self.pressure) == len(self.temperature):
+            raise ValueError(
+                f"A well profile needs one value per node: {len(self.distance)} distances, "
+                f"{len(self.pressure)} pressures, {len(self.temperature)} temperatures.",
+            )
+        return self
+
+
+class ModelStatistic(BaseModel):
+    """One number a loop model reports about a trial, such as how many internal timesteps it took."""
+
+    model_config = MESSAGE_CONFIG
+
+    value: float
+    """The number."""
+    unit: str = Field(min_length=1)
+    """Its unit, as TANGO writes it in a CSV column header: ``"-"`` for a count, ``"s"`` for seconds."""
+
+
+STATISTIC_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_]*$"
+"""A statistic's name: letters, digits and underscores, so TANGO can name a CSV column after it."""
+StatisticName = Annotated[str, StringConstraints(pattern=STATISTIC_NAME_PATTERN)]
+
+
+class LoopTrialDiagnostics(BaseModel):
+    """What a loop model reports about one trial beyond its result; both parts are optional."""
+
+    model_config = MESSAGE_CONFIG
+
+    well_profile: LoopWellProfile | None = None
+    """The fluid along the well; ``None`` if the model has no profile, and TANGO then draws no
+    subsurface phase diagram."""
+    statistics: dict[StatisticName, ModelStatistic] = Field(default_factory=dict)
+    """The model's own numbers about the trial, by the model's own names (RAFT: its timestep
+    statistics); TANGO records and exports them as given."""
 
 
 SUBSURFACE_LOOP = ContractSpec(

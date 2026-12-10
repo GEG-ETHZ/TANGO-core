@@ -50,6 +50,7 @@ from tango_module_sdk.contract.subsurface_loop import (
     LoopGeometry,
     LoopSessionCreated,
     LoopSettings,
+    LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialRequest,
     LoopTrialResponse,
@@ -261,27 +262,30 @@ def create_subsurface_loop_app(
         """Run one trial from the committed state; the model starts on the session's first trial."""
         return sessions.trial(session_id, request)
 
+    def trial_diagnostics(session_id: str) -> LoopTrialDiagnostics:
+        """Report the model's profile along the well and its own statistics of the pending trial; both optional."""
+        reported = sessions.diagnostics(session_id)
+        if reported is None:
+            return LoopTrialDiagnostics()
+        return LoopTrialDiagnostics.model_validate(reported.model_dump())
+
     add_route(app, CREATE_SESSION, create_session, HTTPStatus.CREATED)
     add_route(app, TRIAL, run_trial)
+    add_route(app, DIAGNOSTICS, trial_diagnostics)
     add_commit_routes(app, sessions)
     return app
 
 
 def add_commit_routes(app: FastAPI, sessions: SessionRegistry) -> None:
-    """Add what every repeatable model answers alike: commits, the model's diagnostics, and a session's status."""
+    """Add what every repeatable model answers alike: commits and a session's status."""
 
     def commit_trial(session_id: str, request: CommitRequest) -> SessionStatus:
         """Commit the pending trial; the commit of the last committed trial again changes nothing."""
         return sessions.commit(session_id, request.trial_id)
-
-    def trial_diagnostics(session_id: str) -> dict[str, Any]:
-        """Report the model's own diagnostics of the pending trial; their content is the model's."""
-        return sessions.diagnostics(session_id)
 
     def session_status(session_id: str) -> SessionStatus:
         """Report where the session stands, for example after a commit whose answer was lost."""
         return sessions.status(session_id)
 
     add_route(app, COMMIT, commit_trial)
-    add_route(app, DIAGNOSTICS, trial_diagnostics)
     add_route(app, STATUS, session_status)

@@ -44,6 +44,7 @@ from tango_core.components.well.grouped_subsurface import (
     NumericalGroupedSubsurface,
     RaftGroupedSubsurface,
 )
+from tango_core.external.loop_wrapper import ModelStatisticsHistory
 from tango_core.workflows.workflow import Workflow
 
 logger = logging.getLogger(__name__)
@@ -90,12 +91,6 @@ FIELD_UNITS: dict[str, str] = {
     "mass_rate_outlet": "kg/s",
     "trial_solves": "-",
     "solve_seconds": "s",
-    "accepted_steps": "-",
-    "attempts": "-",
-    "cut_extrapolation": "-",
-    "cut_newton": "-",
-    "constraint_switches": "-",
-    "dt_min_proceeds": "-",
     "ever_solved": "bool",
     # Power
     "pump_power_watts": "W",
@@ -208,6 +203,30 @@ def _named_histories(wf: Workflow) -> list[tuple[str, Any, list[float]]]:
     return named
 
 
+def _scalar_columns(name: str, history: Any) -> dict[str, list[Any]]:
+    """``history``'s plain per-timestep series, keyed by column name with unit.
+
+    A loop model's own statistics (a ``ModelStatisticsHistory`` field) give
+    one column each, with the name and unit the model reported.
+    """
+    columns: dict[str, list[Any]] = {}
+    for f in dataclasses.fields(history):
+        values = getattr(history, f.name)
+        if isinstance(values, ModelStatisticsHistory):
+            for statistic, series in values.values.items():
+                columns[f"{name}_{statistic} [{values.units[statistic]}]"] = series
+            continue
+        if not isinstance(values, list) or not values or isinstance(values[0], list):
+            # Not a plain per-timestep list at all (e.g. GraphSurfaceHistory's
+            # node_history, a dict[node][quantity] -> list[value] snapshot --
+            # see that class's own docstring for why), empty, or
+            # spatially-resolved (e.g. NumericalWellHistory.T_cells, one list
+            # per timestep) -- none of these fit a flat per-timestep table.
+            continue
+        columns[_with_unit(f"{name}_{f.name}", f.name)] = values
+    return columns
+
+
 def _write_timestep_summary_csv(wf: Workflow, path: Path) -> None:
     """One row per recorded step end time (s); columns are every component's own scalar history fields.
 
@@ -220,16 +239,8 @@ def _write_timestep_summary_csv(wf: Workflow, path: Path) -> None:
     for name, history, t_end in _named_histories(wf):
         if history is None:
             continue
-        for f in dataclasses.fields(history):
-            values = getattr(history, f.name)
-            if not isinstance(values, list) or not values or isinstance(values[0], list):
-                # Not a plain per-timestep list at all (e.g. GraphSurfaceHistory's
-                # node_history, a dict[node][quantity] -> list[value] snapshot --
-                # see that class's own docstring for why), empty, or
-                # spatially-resolved (e.g. NumericalWellHistory.T_cells, one list
-                # per timestep) -- none of these fit a flat per-timestep table.
-                continue
-            columns[_with_unit(f"{name}_{f.name}", f.name)] = {
+        for column, values in _scalar_columns(name, history).items():
+            columns[column] = {
                 round(time, _TIME_DECIMALS): value for time, value in zip(t_end, values, strict=True)
             }
 

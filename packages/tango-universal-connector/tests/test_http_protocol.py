@@ -23,7 +23,11 @@ from served import STAND_IN_NAME, ServedStandIn
 from tango_core.core.errors import ComponentSolveError, ConfigError, TangoError
 from tango_module_sdk.contract.envelope import ErrorKind
 from tango_module_sdk.contract.routes import COMMIT, DELETE_SESSION, INFO, STATUS, TRIAL
-from tango_module_sdk.contract.subsurface_loop import SUBSURFACE_LOOP, InjectionWellheadInputs
+from tango_module_sdk.contract.subsurface_loop import (
+    SUBSURFACE_LOOP,
+    InjectionWellheadInputs,
+    LoopTrialDiagnostics,
+)
 from tango_universal_connector.client import HttpBackend
 from tango_universal_connector.errors import ExternalExecutionError, ExternalProtocolError
 
@@ -368,16 +372,15 @@ def test_an_answer_that_cannot_be_decoded_is_an_execution_error() -> None:
         backend.describe(example_geometry())
 
 
-def test_a_model_that_reports_no_diagnostics_answers_with_a_protocol_error(
+def test_a_model_that_reports_no_diagnostics_answers_empty_ones(
     served_stand_in: ServedStandIn,
     tmp_path: Path,
 ) -> None:
-    """Diagnostics are model-specific; the stand-in loop has none, and the server says so."""
+    """Both parts of the diagnostics are optional; the stand-in loop reports neither."""
     backend = started_backend(served_stand_in, tmp_path)
     backend.trial(0.0, ONE_YEAR, example_trial_inputs())
 
-    with pytest.raises(ExternalProtocolError, match="diagnostics"):
-        backend.diagnostics()
+    assert backend.diagnostics() == LoopTrialDiagnostics()
 
 
 def test_a_backend_that_goes_away_releases_its_session(

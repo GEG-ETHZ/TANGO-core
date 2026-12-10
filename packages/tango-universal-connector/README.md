@@ -142,10 +142,10 @@ warning and saves the rest as usual.
 
 On the same branch, in `src/tango_core/`:
 
-- **`raft_messages.py`:** RAFT's step statistics and well profile of a trial as one message,
-  `RaftTrialDiagnostics`. `RaftBackend.diagnostics()` returns it in process; over HTTP it
-  arrives as JSON and `RaftWrapper` validates it into the same message, so both record the
-  same values.
+- **`RaftBackend.diagnostics()`:** RAFT's well profile and step statistics of a trial as the
+  subsurface-loop contract's `LoopTrialDiagnostics` (from `tango-module-sdk`). The backend
+  returns it in process; over HTTP it arrives as JSON and validates into the same message,
+  so both record the same values.
 - **`RaftWrapper.server_url`** (prototype only): with it set, the wrapper's backend is this
   package's `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
   without this package installed, the setting is a `ConfigError` when the workflow is built.
@@ -189,7 +189,7 @@ On the same branch, in `src/tango_core/`:
 | `commit()` | `POST /v1/sessions/{session_id}/commit` naming that trial id |
 | (boundary only) `status()` | `GET /v1/sessions/{session_id}/status`: resolves a commit whose answer was lost |
 | (boundary only) `close()` | `DELETE /v1/sessions/{session_id}`: releases the model and its run directory; also runs when the backend goes away or the process exits; an unknown session changes nothing |
-| (model-specific) `diagnostics()` | `GET /v1/sessions/{session_id}/diagnostics`: the model's own report on the pending trial (RAFT: `RaftTrialDiagnostics`) |
+| `diagnostics()` | `GET /v1/sessions/{session_id}/diagnostics`: `LoopTrialDiagnostics` for the pending trial, an optional well profile and statistics under the model's own names and units; empty for a model that reports none |
 
 A stateless contract (`surface-plant`) has no trials: after `GET /v1/info` and `POST /v1/sessions`
 with the module's setup, each `POST /v1/sessions/{session_id}/evaluate` sends a batch of inputs
@@ -250,9 +250,9 @@ Points where the prototype had to choose something PR #165 leaves open:
 6. **The contract's name.** `subsurface-loop`, version `1`, names the physics rather than
    the model, which fits either answer to open question 3 of the design (one wrapper per
    contract or per model).
-7. **Model diagnostics.** RAFT's statistics and well profile cross the wire through one
-   model-specific endpoint whose JSON the model's wrapper validates. Should diagnostics be
-   part of each contract instead, or optional?
+7. **Model diagnostics.** Settled: they are part of the subsurface-loop contract
+   (`LoopTrialDiagnostics`). The well profile is optional, and the statistics carry the
+   module's own names and units, which TANGO records and exports without interpreting.
 8. **Choosing the backend.** `raft.server_url` is one setting on RAFT's block that makes
    TANGO import this package. Should the choice be a setting per component, a plugin entry
    point, or something else?

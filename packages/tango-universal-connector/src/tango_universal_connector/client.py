@@ -14,8 +14,8 @@ A wrapper reaches the model through the same four operations as in its own proce
 ``status`` and ``close`` exist only across a process boundary: the first resolves a commit
 whose answer was lost, the second releases the session on the server. A session is also
 released when nothing refers to its backend any more, or when the process exits. ``diagnostics``
-returns what the model reports about its last trial beyond the loop's result, as JSON for
-the model's wrapper to validate (RAFT: ``RaftTrialDiagnostics``).
+returns what the model reports about its last trial beyond the loop's result: its profile
+along the well and its own statistics, both optional (``LoopTrialDiagnostics``).
 
 Every call is timed, together with the server's own share of it (``timing``); ``timings``
 holds the totals by route, reported when the backend is released.
@@ -58,6 +58,7 @@ from tango_module_sdk.contract.subsurface_loop import (
     LoopGeometry,
     LoopSessionCreated,
     LoopSettings,
+    LoopTrialDiagnostics,
     LoopTrialInputs,
     LoopTrialRequest,
     LoopTrialResponse,
@@ -308,22 +309,14 @@ class HttpBackend(SessionClient):
                 raise
         self._pending_trial_id = None
 
-    def diagnostics(self) -> dict[str, Any]:
-        """Return the model's own diagnostics of the pending trial, as JSON; their meaning is the model's.
+    def diagnostics(self) -> LoopTrialDiagnostics:
+        """Return the model's profile along the well and its own statistics of the pending trial.
 
         Raises:
-            ExternalProtocolError: The model reports no diagnostics, no trial is pending, or the
-                answer is not a JSON object.
+            ExternalProtocolError: No trial is pending, or the answer does not match the contract.
         """
         session_id = self._require_session("diagnostics")
-        answer = self._send(DIAGNOSTICS, session_id=session_id)
-        try:
-            body: object = answer.json()
-        except ValueError as error:
-            raise ExternalProtocolError(f"The answer to {DIAGNOSTICS.label} is not JSON: {error}") from error
-        if not isinstance(body, dict):
-            raise ExternalProtocolError(f"The answer to {DIAGNOSTICS.label} is not a JSON object.")
-        return body
+        return self._call(DIAGNOSTICS, LoopTrialDiagnostics, session_id=session_id)
 
     def status(self) -> SessionStatus:
         """Return where the session stands on the server."""

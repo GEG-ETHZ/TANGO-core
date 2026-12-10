@@ -20,10 +20,8 @@ from typing import Any
 import pytest
 import yaml
 from fake_raft_model import (
-    FAKE_HEAT_TRANSFER_COEFFICIENT,
     FAKE_HEATING_K,
     FAKE_PRESSURE_GAIN_PA,
-    FAKE_REYNOLDS,
     RAFT_TEMPLATE,
     FakeRaftModel,
 )
@@ -131,13 +129,13 @@ def test_production_pressure_is_set_and_raft_solves_the_injection_pressure(confi
 
 
 def test_state_records_raft_step_stats_of_the_accepted_trial(config: dict[str, Any]) -> None:
-    """RAFT's ``solve_stats`` for each timestep's accepted trial are recorded."""
+    """RAFT's ``solve_stats`` for each timestep's accepted trial are recorded under RAFT's names, as counts."""
     loop = _run(config, num_tsteps=2)
-    raft_history = loop.raft.history
-    assert raft_history.accepted_steps == [1.0, 1.0]
-    assert raft_history.attempts == [1.0, 1.0]
-    assert raft_history.dt_min_proceeds == [0.0, 0.0]
-    assert raft_history.dt_accepted == [[_YEAR_SECONDS], [_YEAR_SECONDS]]
+    statistics = loop.raft.history.statistics
+    assert statistics.values["accepted_steps"] == pytest.approx([1.0, 1.0])
+    assert statistics.values["attempts"] == pytest.approx([1.0, 1.0])
+    assert statistics.values["dt_min_proceeds"] == pytest.approx([0.0, 0.0])
+    assert statistics.units["accepted_steps"] == raft_wrapper.COUNT_UNIT
 
 
 def test_state_records_the_accepted_well_profile(config: dict[str, Any]) -> None:
@@ -154,12 +152,6 @@ def test_state_records_the_accepted_well_profile(config: dict[str, Any]) -> None
         assert raft_history.T_nodes[t][-1] == raft_history.T_outlet[t]
         assert raft_history.h_nodes[t][-1] == pytest.approx(loop.history.h_outlet[t])
         assert raft_history.h_nodes[t] == sorted(raft_history.h_nodes[t])
-        assert raft_history.s_elements[t] == pytest.approx(
-            [(a + b) / 2 for a, b in zip(s_corners, s_corners[1:])],
-        )
-        assert raft_history.mass_rate_elements[t] == [30.0] * 3
-        assert raft_history.reynolds_elements[t] == [FAKE_REYNOLDS] * 3
-        assert raft_history.heat_transfer_coefficient_elements[t] == [FAKE_HEAT_TRANSFER_COEFFICIENT] * 3
 
 
 def test_step_accepted_at_timestep_min_above_tolerance_raises(config: dict[str, Any]) -> None:

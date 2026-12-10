@@ -44,9 +44,4 @@ Columns `<name>.production_well_<value>`: the outputs of `production_well` · `n
 | `<name>.raft_mass_rate_outlet` | Mass flow (kg/s) out of the well outlet, solved by RAFT. |
 | `<name>.raft_trial_solves` | RAFT solves this timestep took, one per tango injection-enthalpy iteration. |
 | `<name>.raft_solve_seconds` | Wall time (s) of all of this timestep's RAFT trials, including the backend's checks. |
-| `<name>.raft_accepted_steps` | Internal timesteps RAFT took in the accepted trial. |
-| `<name>.raft_attempts` | Internal timestep solves in the accepted trial, rejected ones included. |
-| `<name>.raft_cut_extrapolation` | Internal timesteps in the accepted trial that RAFT rejected for temperature extrapolation error. |
-| `<name>.raft_cut_newton` | Internal timesteps in the accepted trial that RAFT rejected because Newton-Raphson failed. |
-| `<name>.raft_constraint_switches` | Extra solves in the accepted trial after a wellbore constraint switched. |
-| `<name>.raft_dt_min_proceeds` | Internal timesteps in the accepted trial that RAFT accepted at `timestep_min` with an error above its tolerance. |
+| `<name>.raft_<statistic>` | RAFT's own statistics of the accepted trial, its internal timestep counts, under RAFT's names (`accepted_steps`, `attempts`, `cut_extrapolation`, `cut_newton`, `constraint_switches`, `dt_min_proceeds`; each is explained in `RaftBackend.diagnostics`). |

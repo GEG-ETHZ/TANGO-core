@@ -50,6 +50,7 @@ from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.components.surface import graph as surface_graph
 from tango_core.core.policies import ComponentRole
 from tango_core.core.specs import Common, Description, Layout, SimConfig
+from tango_core.external.loop_wrapper import ModelStatisticsHistory
 from tango_core.workflows.workflow import _PROTECTED_COMPONENT_KEYS
 
 OUT_DIR = Path(__file__).parents[1] / "docs" / "reference" / "generated"
@@ -186,12 +187,17 @@ def history_rows(history_cls: type, prefix: str, state_cls: type | None = None) 
             history field of the same name, a CONTRIBUTING rule).
 
     Returns:
-        Markdown table rows; non-scalar series are skipped, as in the CSV.
+        Markdown table rows; non-scalar series are skipped, as in the CSV. A
+        loop model's own statistics (``ModelStatisticsHistory``) get one row
+        for all of them, since the model names them.
     """
     docs = {**(attribute_docstrings(state_cls) if state_cls else {}), **attribute_docstrings(history_cls)}
     hints = typing.get_type_hints(history_cls)
     rows = []
     for field in dataclasses.fields(history_cls):
+        if hints.get(field.name) is ModelStatisticsHistory:
+            rows.append(f"| `{prefix}<statistic>` | {describe(docs.get(field.name))} |")
+            continue
         args = typing.get_args(hints.get(field.name))
         if typing.get_origin(hints.get(field.name)) is not list or not args or typing.get_origin(args[0]):
             continue
