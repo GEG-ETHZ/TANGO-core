@@ -23,7 +23,9 @@ from fake_raft_model import FakeRaftModel
 from tango_core import phase_diagrams
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.core.errors import ConfigError
+from tango_core.external.raft_wrapper import RaftBackend
 from tango_core.workflows.workflow import Workflow
+from tango_module_sdk.contract.subsurface_loop import LoopTrialDiagnostics
 
 # Frozen scenario copies of templates; see test_lcoe_regression.py.
 _TEMPLATES_DIR = Path(__file__).parent / "fixtures" / "scenarios"
@@ -385,6 +387,39 @@ def test_raft_loop_is_drawn_as_its_three_segments(
             assert list(trace.y) == pytest.approx(
                 [p * phase_diagrams.PA_TO_BAR for p in raft.P_nodes[t][k : k + 2]],
             )
+
+
+def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(
+    fake_raft: type[FakeRaftModel],
+    raft_template: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A loop model that reports no profile is drawn from the surface plant's outlet straight to the loop's outlet."""
+    del fake_raft
+
+    def no_profile(self: RaftBackend) -> LoopTrialDiagnostics:
+        del self
+        return LoopTrialDiagnostics()
+
+    monkeypatch.setattr(RaftBackend, "diagnostics", no_profile)
+    cfg: dict[str, Any] = yaml.safe_load(
+        Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
+    )
+    cfg["components"]["grouped_subsurface"]["raft"]["template"] = str(raft_template)
+    cfg["sim_config"]["num_tsteps"] = 2
+    wf = Workflow(cfg)
+    wf.run()
+    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    assert isinstance(surface, GraphSurface)
+    loop = wf._orchestrator.components["grouped_subsurface"].history  # type: ignore[attr-defined]  # noqa: SLF001
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))  # noqa: SLF001
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)  # noqa: SLF001
+    for t, frame in enumerate(fig.frames):
+        names = {trace.name for trace in frame.data}
+        assert "outlet -> injection_well" not in names
+        trace = next(tr for tr in frame.data if tr.name == "outlet -> grouped_subsurface")
+        assert trace.x[-1] == pytest.approx(loop.h_outlet[t] / 1000)
+        assert trace.y[-1] == pytest.approx(loop.P_outlet[t] * phase_diagrams.PA_TO_BAR)
 
 
 def test_pumped_well_line_starts_at_the_pump_suction() -> None:

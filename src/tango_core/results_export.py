@@ -26,9 +26,9 @@ didn't have before:
 Every CSV column header ends in its unit, e.g. ``production_well_T_outlet
 [K]`` (``[-]`` for a dimensionless quantity), from ``FIELD_UNITS``.
 
-An external simulator's own output files go next to these, in
-``<stem>.raft/`` for a RAFT subsurface; ``keep_external_outputs`` sets that
-up before the run.
+An external loop model's own output files go next to these, in
+``<stem>.<output_name>/`` (``<stem>.raft/`` for RAFT);
+``keep_external_outputs`` sets that up before the run.
 """
 
 from __future__ import annotations
@@ -41,8 +41,8 @@ from typing import Any
 
 from tango_core.components.well.grouped_subsurface import (
     SEGMENT_NAMES,
+    ExternalLoopSubsurface,
     NumericalGroupedSubsurface,
-    RaftGroupedSubsurface,
 )
 from tango_core.external.loop_wrapper import ModelStatisticsHistory
 from tango_core.workflows.workflow import Workflow
@@ -120,33 +120,35 @@ def _with_unit(column: str, field_name: str) -> str:
 
 
 def keep_external_outputs(wf: Workflow, save_dir: Path, stem: str) -> list[Path]:
-    """Have each RAFT subsurface keep its own output files (VTKs, flow logs) in ``save_dir``.
+    """Have each external loop model keep its own output files (RAFT: VTKs, flow logs) in ``save_dir``.
 
-    Call before ``wf.run()``. With one RAFT component the directory is
-    ``<stem>.raft/``; with several, ``<stem>.<component>.raft/``.
+    Call before ``wf.run()``. With one external loop the directory is
+    ``<stem>.<output_name>/``; with several, ``<stem>.<component>.<output_name>/``.
+    A model on a server keeps its files there instead.
 
     Returns:
-        The directories RAFT will write into.
+        The directories the models will write into.
     """
-    rafts = [
-        (name, component)
+    loops = [
+        (name, component.loop_model)
         for name, component in wf._orchestrator.components.items()  # noqa: SLF001
-        if isinstance(component, RaftGroupedSubsurface)
+        if isinstance(component, ExternalLoopSubsurface)
     ]
     directories = []
-    for name, component in rafts:
-        if component.raft.server_url is not None:
-            # Prototype only: RAFT on a server keeps its files there (see RaftWrapper.server_url).
+    for name, model in loops:
+        remote_url = model.remote_url()
+        if remote_url is not None:
             logger.warning(
-                "%s: RAFT runs on the server at %s and keeps its own output files there; none are "
-                "saved in %s.",
+                "%s: %s runs on the server at %s and keeps its own output files there; none are saved in %s.",
                 name,
-                component.raft.server_url,
+                model.model_name,
+                remote_url,
                 save_dir,
             )
             continue
-        directory = save_dir / (f"{stem}.raft" if len(rafts) == 1 else f"{stem}.{name}.raft")
-        component.raft.set_output_dir(directory)
+        folder = f"{stem}.{model.output_name}" if len(loops) == 1 else f"{stem}.{name}.{model.output_name}"
+        directory = save_dir / folder
+        model.set_output_dir(directory)
         directories.append(directory)
     return directories
 
@@ -184,10 +186,11 @@ def write_results(wf: Workflow, save_dir: Path, stem: str) -> list[Path]:
 
 
 def _named_histories(wf: Workflow) -> list[tuple[str, Any, list[float]]]:
-    """``(name, history, step end times)`` for every component, plus a ``grouped_subsurface``'s segments or RAFT.
+    """``(name, history, step end times)`` for every component, plus a ``grouped_subsurface``'s segments or model.
 
-    A segment or RAFT is named ``"<name>.<part>"`` and shares its
-    component's step end times, since it records whenever the component does.
+    A segment or an external loop model is named ``"<name>.<part>"`` (the
+    model's ``output_name``) and shares its component's step end times,
+    since it records whenever the component does.
     """
     named: list[tuple[str, Any, list[float]]] = []
     for name, component in wf._orchestrator.components.items():  # noqa: SLF001
@@ -198,8 +201,9 @@ def _named_histories(wf: Workflow) -> list[tuple[str, Any, list[float]]]:
                 (f"{name}.{segment_name}", segment.history, t_end)
                 for segment_name, segment in zip(SEGMENT_NAMES, component.segments(), strict=True)
             ]
-        elif isinstance(component, RaftGroupedSubsurface):
-            named.append((f"{name}.raft", component.raft.history, t_end))
+        elif isinstance(component, ExternalLoopSubsurface):
+            model = component.loop_model
+            named.append((f"{name}.{model.output_name}", model.history, t_end))
     return named
 
 

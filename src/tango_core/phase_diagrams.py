@@ -52,8 +52,8 @@ from CoolProp import CoolProp as CP
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.grouped_subsurface import (
     SEGMENT_NAMES,
+    ExternalLoopSubsurface,
     NumericalGroupedSubsurface,
-    RaftGroupedSubsurface,
 )
 from tango_core.core.constants import J_PER_KG_TO_KJ_PER_KG, PA_TO_BAR
 from tango_core.core.errors import ConfigError
@@ -381,10 +381,11 @@ def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent]]:
     docstring. A ``grouped_subsurface`` component is listed as its three well
     segments, under their own names (``"injection_well"`` etc., as in a
     config with three separate well components), so each gets its own
-    profile and label. For the ``raft`` variant, whose segments have no
-    state of their own, each entry is the component itself;
-    ``_raft_segment_profiles`` splits RAFT's profile along the loop into
-    the three.
+    profile and label. For an external loop model, whose segments have no
+    state of their own, each entry is the component itself, and
+    ``_loop_segment_profiles`` splits the model's profile along the well into
+    the three; a model that reports no profile is listed once, under the
+    component's own name, and drawn from its inlet to its outlet.
     """
     components = wf._orchestrator.components  # noqa: SLF001
     by_idx = {c.component_idx: (name, c) for name, c in components.items()}
@@ -399,7 +400,7 @@ def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent]]:
                 (segment_name, segment)
                 for segment_name, segment in zip(SEGMENT_NAMES, comp.segments(), strict=True)
             ]
-        elif isinstance(comp, RaftGroupedSubsurface):
+        elif isinstance(comp, ExternalLoopSubsurface) and _has_well_profile(comp):
             order += [(segment_name, comp) for segment_name in SEGMENT_NAMES]
         else:
             order.append((name, comp))
@@ -500,8 +501,8 @@ def _add_subsurface_points(
         if comp is component or not comp.time_history.t_end:
             continue
         indices = covering[name] = _covering_indices(comp.time_history.t_end, surface_times)
-        if isinstance(comp, RaftGroupedSubsurface):
-            profiles[name] = [_raft_segment_profiles(comp, i)[SEGMENT_NAMES.index(name)] for i in indices]
+        if isinstance(comp, ExternalLoopSubsurface) and _has_well_profile(comp):
+            profiles[name] = [_loop_segment_profiles(comp, i)[SEGMENT_NAMES.index(name)] for i in indices]
             h_kj[name] = [profile_h[-1] for profile_h, _ in profiles[name]]
             p_bar[name] = [profile_p[-1] for _, profile_p in profiles[name]]
             continue
@@ -556,18 +557,25 @@ def _add_subsurface_points(
     return [(keyed_order[i][1], keyed_order[(i + 1) % len(keyed_order)][0]) for i in range(len(keyed_order))]
 
 
-def _raft_segment_profiles(
-    loop: RaftGroupedSubsurface,
+def _has_well_profile(loop: ExternalLoopSubsurface) -> bool:
+    """Whether the loop model reported a profile along the well for every recorded timestep."""
+    nodes = loop.loop_model.history.s_nodes
+    return bool(nodes) and all(nodes)
+
+
+def _loop_segment_profiles(
+    loop: ExternalLoopSubsurface,
     t: int,
 ) -> list[tuple[list[float], list[float]]]:
-    """RAFT's recorded ``(h [kJ/kg], P [bar])`` profile in year ``t``, split into the loop's three segments.
+    """The loop model's recorded ``(h [kJ/kg], P [bar])`` profile in year ``t``, split into the three segments.
 
-    RAFT's well runs from the injection wellhead to the production wellhead;
-    it is split at the nodes nearest the segment boundaries (the alignment
-    corners, which the mesh has nodes at), and each boundary node ends one
-    segment and starts the next, so the three lines join.
+    The model's well runs from the injection wellhead to the production
+    wellhead; it is split at the nodes nearest the segment boundaries (for
+    RAFT, the alignment corners, which its mesh has nodes at), and each
+    boundary node ends one segment and starts the next, so the three lines
+    join.
     """
-    history = loop.raft.history
+    history = loop.loop_model.history
     s_nodes = history.s_nodes[t]
     h = [value * J_PER_KG_TO_KJ_PER_KG for value in history.h_nodes[t]]
     p = [value * PA_TO_BAR for value in history.P_nodes[t]]
