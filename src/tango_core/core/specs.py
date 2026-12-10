@@ -451,7 +451,8 @@ class SimConfig(BaseModel):
     SystemBCIteration."""
     mass_rate: MassRate | None = None
     """Mass flow rate of the circuit (kg/s). Required whenever
-    injection_mode is present. A number is one rate for the whole run;
+    injection_mode is present, and refused without it: SystemDirect does
+    not set the circuit's flow, so the rate would be ignored. A number is one rate for the whole run;
     ``{scheme: schedule, times: [...], values: [...]}`` gives rates at
     times (s), linear between them, and each sync interval runs at their
     time average over it (see ``tango_core.core.mass_rate``)."""
@@ -579,19 +580,27 @@ class SimConfig(BaseModel):
 
     @model_validator(mode="after")
     def check_injection_mode_requirements(self) -> SimConfig:
-        """Require ``bc_checkpoint_idx`` and ``mass_rate`` whenever ``injection_mode`` is set.
+        """Require ``bc_checkpoint_idx`` and ``mass_rate`` whenever ``injection_mode`` is set, and ``mass_rate`` only then.
 
         ``injection_mode`` absent means ``SystemDirect`` (no BC iteration),
-        which needs neither.
+        which needs neither and never reads ``mass_rate``: a rate, or a
+        whole schedule, given without it would be silently ignored.
 
         Returns:
             ``self`` unchanged, once every applicable check has passed.
 
         Raises:
             ValueError: If ``injection_mode`` is set and ``bc_checkpoint_idx``
-                or ``mass_rate`` is absent.
+                or ``mass_rate`` is absent, or ``mass_rate`` is given without
+                ``injection_mode``.
         """
         if self.injection_mode is None:
+            if self.mass_rate is not None:
+                raise ValueError(
+                    "mass_rate is given but injection_mode is not: without injection_mode the run does not "
+                    "set the circuit's flow, so mass_rate would be ignored. Set injection_mode (manual or "
+                    "manual-fracking-check), or remove mass_rate.",
+                )
             return self
         if self.bc_checkpoint_idx is None:
             raise ValueError(

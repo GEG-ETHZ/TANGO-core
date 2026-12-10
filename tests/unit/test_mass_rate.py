@@ -136,3 +136,15 @@ def test_a_component_needing_a_constant_rate_refuses_a_changing_one(monkeypatch:
         Workflow(_config({"scheme": "schedule", "times": [0.0, YEAR_TO_SECOND], "values": [40.0, 60.0]}))
     Workflow(_config({"scheme": "schedule", "times": [0.0, YEAR_TO_SECOND], "values": [60.0, 60.0]}))
     Workflow(_config(60.0))
+
+
+@pytest.mark.parametrize(
+    "mass_rate",
+    [60.0, {"scheme": "schedule", "times": [0.0, 1.0], "values": [40.0, 60.0]}],
+)
+def test_a_mass_rate_without_injection_mode_is_refused(mass_rate: Any) -> None:
+    """Without ``injection_mode`` nothing sets the circuit's flow, so a rate or schedule given there is a config error."""
+    config = _config(mass_rate)
+    del config["sim_config"]["injection_mode"]
+    with pytest.raises(ConfigError, match="mass_rate is given but injection_mode is not"):
+        Workflow(config)
