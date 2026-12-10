@@ -81,7 +81,7 @@ components:
     variant: external
     module: raft               # the name the RAFT module (tango-raft-module) registers
     module_config: templates/raft/config_example_AGS_coupled_single.yaml  # RAFT's template, relative to the working directory
-    connection: in_process     # or rest, with url: the RAFT module's server (tango-raft-serve)
+    connection: in_process     # or rest: with url, a running server (tango-raft-serve); without, tango_core run --modules modules/modules.yml starts it
     # RAFT's own console output is quiet unless asked, apart from tango's
     # --log-level: `--module-log-level raft=DEBUG` shows everything RAFT prints
     # (each timestep's extrapolation error included), raft=INFO one line per

@@ -134,6 +134,14 @@ uv run tango-raft-serve --template templates/raft/config_example_AGS_coupled_sin
 uv run --package tango-universal-connector tango_core run my_config.yml --save-dir results/
 ```
 
+TANGO can also start the server itself. Leave `url` out, give `module_config` (the template the
+server runs RAFT from), and pass the modules file, which says how to start each module's server;
+TANGO stops it when the run ends:
+
+```sh
+uv run tango_core run my_config.yml --save-dir results/ --modules modules/modules.yml
+```
+
 `just demo-connector` does both runs of the comparison above and writes `demo/out/summary.md`
 and `demo/out/timings.json` in this folder.
 RAFT's own output files (VTKs, flow logs) stay on the server; `--save-dir` says so in a

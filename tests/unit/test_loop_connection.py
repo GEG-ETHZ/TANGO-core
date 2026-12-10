@@ -64,7 +64,8 @@ def test_an_unknown_connection_is_refused() -> None:
 
 def test_rest_without_the_connector_package_is_a_config_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """Over REST, TANGO needs the connector package; without it the module cannot be reached."""
-    monkeypatch.setitem(sys.modules, "tango_universal_connector", None)
+    for package in ("tango_universal_connector", "tango_universal_connector.client"):
+        monkeypatch.setitem(sys.modules, package, None)
 
     with pytest.raises(ConfigError, match="'raft' over REST needs the tango-universal-connector package"):
         rest_loop_backend("raft", SERVER_URL)

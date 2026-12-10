@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2025 ETH Zurich
+# SPDX-License-Identifier: Apache-2.0
+#
+# The modules file of this source checkout: how TANGO starts each module's server when a config
+# reaches the module over REST without a url (connection: rest, with module_config), for example
+#
+#   uv run tango_core run my_config.yml --no-save --modules modules/modules.yml
+#
+# Each entry: the command that starts the server, run from the working directory, and the port it
+# listens on. "{module_config}" stands for the component's module_config, "{port}" for the port.
+# TANGO stops the server when the run ends (see tango_core.external.module_servers).
+
+raft:
+  # The RAFT module (modules/raft) in this checkout's environment, with RAFT (just setup-raft).
+  command: [uv, run, --group, raft, tango-raft-serve, --template, "{module_config}", --port, "{port}", --log-level, WARNING]
+  port: 8765

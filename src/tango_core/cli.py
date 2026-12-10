@@ -41,6 +41,7 @@ from tango_core import __version__, phase_diagrams, results_export
 from tango_core.core.errors import ConfigError, TangoError
 from tango_core.external.in_process import DEFAULT_MODULE_LOG_LEVEL
 from tango_core.external.module_log_levels import request_module_log_levels
+from tango_core.external.module_servers import ModulesFile, serving_modules
 from tango_core.workflows.workflow import Workflow
 from tango_module_sdk.contract.envelope import LogLevel
 
@@ -168,6 +169,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--no-save",
         action="store_true",
         help="Write nothing to disk (tests, quick checks). Either this or --save-dir is required.",
+    )
+    run_p.add_argument(
+        "--modules",
+        type=Path,
+        default=None,
+        metavar="MODULES_FILE",
+        help=(
+            "The modules file: per module name, the command that starts its server and its port. "
+            "TANGO starts the server of a module reached over REST without a url, and stops it when "
+            "the run ends (see tango_core.external.module_servers)."
+        ),
     )
     run_p.add_argument(
         "--module-log-level",
@@ -318,6 +330,22 @@ def _cmd_run(args: argparse.Namespace, log_level: str) -> int:
 
     try:
         request_module_log_levels(dict(args.module_log_level))
+        modules = None if args.modules is None else ModulesFile.from_file(args.modules)
+    except ConfigError as exc:
+        logger.error("Configuration error: %s", exc)
+        return 1
+    with serving_modules(modules):
+        return _run_workflow(args, phase_config)
+
+
+def _run_workflow(args: argparse.Namespace, phase_config: phase_diagrams.PhaseDiagramConfig | None) -> int:
+    """Build, run and save the workflow of ``args.input_file``, while any module servers it needs run.
+
+    Returns:
+        Exit code: 0 on success, 1 on a configuration error, 2 on a simulation error.
+    """
+    logger = logging.getLogger(__name__)
+    try:
         wf = Workflow.from_file(args.input_file)
     except ConfigError as exc:
         logger.error("Configuration error: %s", exc)

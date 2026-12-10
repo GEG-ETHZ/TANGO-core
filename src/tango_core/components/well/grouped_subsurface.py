@@ -123,6 +123,7 @@ from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
 from tango_core.external.loop_connection import Connection, in_process_loop_backend, rest_loop_backend
 from tango_core.external.loop_wrapper import ExternalLoopWrapper, LoopModelBackend
+from tango_core.external.module_servers import module_server_url
 from tango_module_sdk.contract.subsurface_loop import LoopGeometry
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
@@ -497,12 +498,14 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
     (``raft`` for the RAFT module). It also names the model's records: ``<component>.<module>_<value>``."""
     module_config: str | None = Field(default=None, frozen=True)
     """The module's own config file (absolute, or relative to the working directory), which the
-    module reads (RAFT: its config template). Required in process; over REST, the server runs the
-    module from the config it was started with, so it is left out."""
+    module reads (RAFT: its config template). In process, the module runs from it. Over REST, TANGO
+    starts the module's server with it, from the modules file; left out with ``url``, since a
+    running server runs the module from the config it was started with."""
     connection: Connection = Field(default=Connection.IN_PROCESS, frozen=True)
     """How TANGO reaches the module: ``in_process`` (in TANGO's process) or ``rest`` (on its server)."""
     url: str | None = Field(default=None, frozen=True)
-    """The URL of the module's running server; ``connection: rest`` only."""
+    """The URL of the module's running server; ``connection: rest`` only, and then without
+    ``module_config``."""
     loop_model: ExternalLoopWrapper = Field(default_factory=ExternalLoopWrapper)
     """The wrapper that reaches the module, with the model's own per-timestep ``state`` and ``history``."""
 
@@ -510,9 +513,13 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
     def _check_connection(self) -> Self:
         """Check that the connection has what it needs, and nothing it would ignore.
 
+        In process, the module runs from ``module_config``. Over REST, either ``url`` names a
+        running server, or ``module_config`` is what TANGO starts the server with, from the modules
+        file (``tango_core.external.module_servers``).
+
         Raises:
-            ConfigError: In process without ``module_config`` or with ``url``; over REST without
-                ``url`` or with ``module_config``.
+            ConfigError: In process without ``module_config`` or with ``url``; over REST with both
+                ``url`` and ``module_config``, or with neither.
         """
         where = f"grouped_subsurface (module {self.module!r})"
         if self.connection is Connection.IN_PROCESS:
@@ -523,12 +530,15 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
             if self.url is not None:
                 raise ConfigError(f"{where}: url is for connection rest; in process there is no server.")
             return self
-        if self.url is None:
-            raise ConfigError(f"{where}: connection rest needs url, the URL of the module's server.")
-        if self.module_config is not None:
+        if self.url is not None and self.module_config is not None:
             raise ConfigError(
-                f"{where}: over REST the server runs the module from the config it was started with; "
-                "leave module_config out.",
+                f"{where}: the server at url runs the module from the config it was started with; "
+                "leave module_config out, or leave url out to have TANGO start the server with module_config.",
+            )
+        if self.url is None and self.module_config is None:
+            raise ConfigError(
+                f"{where}: connection rest needs url, the URL of a running server, or module_config, "
+                "to start the server from the modules file.",
             )
         return self
 
@@ -551,7 +561,8 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
                     f"grouped_subsurface: {self.module} models the loop as one well, so all "
                     f"three segments need the same {quantity}; got {sorted(values)}.",
                 )
-        self.loop_model.connect(self.module, self._module_backend(), self.url)
+        backend, url = self._module_backend()
+        self.loop_model.connect(self.module, backend, url)
         self.loop_model.prepare(
             self.common,
             LoopGeometry(
@@ -563,13 +574,22 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
             ),
         )
 
-    def _module_backend(self) -> LoopModelBackend:
-        """Return the backend that reaches the module over this loop's connection (see ``_check_connection``)."""
-        if self.connection is Connection.IN_PROCESS and self.module_config is not None:
-            return in_process_loop_backend(self.module, Path(self.module_config))
-        if self.connection is Connection.REST and self.url is not None:
-            return rest_loop_backend(self.module, self.url)
-        raise RuntimeError(f"grouped_subsurface: {self.connection} without what _check_connection requires.")
+    def _module_backend(self) -> tuple[LoopModelBackend, str | None]:
+        """Return the backend that reaches the module, and its server's URL (``None`` in process).
+
+        Raises:
+            ConfigError: The module cannot be reached, or its server cannot be started.
+        """
+        if self.url is not None:
+            return rest_loop_backend(self.module, self.url), self.url
+        if self.module_config is None:
+            raise RuntimeError(
+                "grouped_subsurface: no url and no module_config, which _check_connection refuses.",
+            )
+        if self.connection is Connection.IN_PROCESS:
+            return in_process_loop_backend(self.module, Path(self.module_config)), None
+        url = module_server_url(self.module, Path(self.module_config))
+        return rest_loop_backend(self.module, url), url
 
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
         """Run one trial of the loop model over this timestep, with the model solving for the injection pressure."""
