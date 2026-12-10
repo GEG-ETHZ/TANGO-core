@@ -38,12 +38,9 @@ def _run_fast(filename: str, request: pytest.FixtureRequest | None = None) -> Wo
     if uses_raft:
         assert request is not None, f"{filename} needs the fake_raft fixture"
         request.getfixturevalue("fake_raft")
+        request.getfixturevalue("raft_in_process")
     cfg = Workflow.from_file(_TEMPLATES_DIR / filename).to_dict()
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
-    for component in cfg["components"].values():
-        if component.get("module") == RAFT_MODULE_NAME:
-            assert request is not None
-            component["module_config"] = str(request.getfixturevalue("raft_template"))
     wf = Workflow(cfg)
     wf.run()
     return wf

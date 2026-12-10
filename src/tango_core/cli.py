@@ -41,7 +41,8 @@ from tango_core import __version__, phase_diagrams, results_export
 from tango_core.core.errors import ConfigError, TangoError
 from tango_core.external.in_process import DEFAULT_MODULE_LOG_LEVEL
 from tango_core.external.module_log_levels import request_module_log_levels
-from tango_core.external.module_servers import ModulesFile, serving_modules
+from tango_core.external.module_servers import using_modules
+from tango_core.external.modules_file import ModulesFile
 from tango_core.workflows.workflow import Workflow
 from tango_module_sdk.contract.envelope import LogLevel
 
@@ -57,6 +58,30 @@ _AVAILABLE_APPS = frozenset(
 # [tool.hatch.build.targets.wheel.force-include] entries for them
 
 _LICENSE_NOTICE = "Copyright 2025 ETH Zurich. Licensed under the Apache License, Version 2.0."
+
+
+def add_modules_argument(parser: argparse.ArgumentParser) -> None:
+    """Add ``--modules``, the modules file, to ``parser``."""
+    parser.add_argument(
+        "--modules",
+        type=Path,
+        default=None,
+        metavar="MODULES_FILE",
+        help=(
+            "The modules file: per module the config uses, how it runs (in_process, start_server "
+            "or running_server) and its template folder. A config with an external module needs "
+            "it; servers TANGO starts stop when the run ends (see tango_core.external.modules_file)."
+        ),
+    )
+
+
+def read_modules_file(path: Path | None) -> ModulesFile | None:
+    """Return the modules file at ``path``, or ``None`` without one.
+
+    Raises:
+        ConfigError: The file cannot be read or is not a modules file.
+    """
+    return None if path is None else ModulesFile.from_file(path)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -170,17 +195,7 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write nothing to disk (tests, quick checks). Either this or --save-dir is required.",
     )
-    run_p.add_argument(
-        "--modules",
-        type=Path,
-        default=None,
-        metavar="MODULES_FILE",
-        help=(
-            "The modules file: per module name, the command that starts its server and its port. "
-            "TANGO starts the server of a module reached over REST without a url, and stops it when "
-            "the run ends (see tango_core.external.module_servers)."
-        ),
-    )
+    add_modules_argument(run_p)
     run_p.add_argument(
         "--module-log-level",
         action="append",
@@ -228,6 +243,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="INPUT_FILE",
         help="Path to the tango YAML input file to validate.",
     )
+    add_modules_argument(val_p)
 
     # ---- init ----
     init_p = sub.add_parser(
@@ -330,16 +346,16 @@ def _cmd_run(args: argparse.Namespace, log_level: str) -> int:
 
     try:
         request_module_log_levels(dict(args.module_log_level))
-        modules = None if args.modules is None else ModulesFile.from_file(args.modules)
+        modules = read_modules_file(args.modules)
     except ConfigError as exc:
         logger.error("Configuration error: %s", exc)
         return 1
-    with serving_modules(modules):
+    with using_modules(modules):
         return _run_workflow(args, phase_config)
 
 
 def _run_workflow(args: argparse.Namespace, phase_config: phase_diagrams.PhaseDiagramConfig | None) -> int:
-    """Build, run and save the workflow of ``args.input_file``, while any module servers it needs run.
+    """Build, run and save the workflow of ``args.input_file``, with the run's modules in force.
 
     Returns:
         Exit code: 0 on success, 1 on a configuration error, 2 on a simulation error.
@@ -389,7 +405,8 @@ def _cmd_validate(args: argparse.Namespace, log_level: str) -> int:
     logger.info("Validating: %s", args.input_file)
 
     try:
-        Workflow.from_file(args.input_file)
+        with using_modules(read_modules_file(args.modules)):
+            Workflow.from_file(args.input_file)
         logger.info("OK — input file is valid.")
         return 0
     except (ConfigError, Exception) as exc:

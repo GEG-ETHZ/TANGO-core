@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""TANGO starts a module's server from the modules file for a run, and stops it when the run ends.
+"""The modules file says how each module runs; TANGO starts a server it names for a run, and stops it.
 
 The server is ``serve_stand_in_loop.py``, the stand-in loop on the SDK's server, started as its
 own process exactly as a module's server would be.
@@ -22,13 +22,16 @@ from tango_core.cli import _build_parser
 from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface
 from tango_core.core.errors import ConfigError
 from tango_core.external import module_servers
-from tango_core.external.loop_connection import Connection
-from tango_core.external.module_servers import (
+from tango_core.external.module_servers import ModulesInUse, using_modules
+from tango_core.external.modules_file import (
+    LOCALHOST,
     PORT_PLACEHOLDER,
     TEMPLATE_DIR_PLACEHOLDER,
-    ModuleServer,
+    InProcessModule,
     ModulesFile,
-    serving_modules,
+    RunMode,
+    RunningServer,
+    ServerToStart,
 )
 from tango_core.workflows.workflow import Workflow
 
@@ -36,19 +39,23 @@ SERVE_STAND_IN = Path(__file__).resolve().parents[1] / "serve_stand_in_loop.py"
 """The stand-in loop's server script."""
 STAND_IN = "stand_in"
 """The stand-in loop's name in the modules file and the config."""
+STAND_IN_TEMPLATE = "stand_in.yaml"
+"""The template the config names; the stand-in reads nothing from it."""
 
 
 def free_port() -> int:
     """Return a port nothing listens on right now."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind((module_servers.LOCALHOST, 0))
+        probe.bind((LOCALHOST, 0))
         port: int = probe.getsockname()[1]
         return port
 
 
-def stand_in_server(port: int) -> ModuleServer:
-    """Return how to start the stand-in loop's server on ``port``."""
-    return ModuleServer(
+def stand_in_server(port: int, template_dir: Path) -> ServerToStart:
+    """Return how to start the stand-in loop's server on ``port`` and ``template_dir``."""
+    return ServerToStart(
+        run=RunMode.START_SERVER,
+        template_dir=template_dir,
         command=(
             sys.executable,
             str(SERVE_STAND_IN),
@@ -62,17 +69,18 @@ def stand_in_server(port: int) -> ModuleServer:
 
 
 @pytest.fixture
-def modules() -> ModulesFile:
-    """A modules file that starts the stand-in loop's server on a free port."""
-    return ModulesFile({STAND_IN: stand_in_server(free_port())})
+def template_dir(tmp_path: Path) -> Path:
+    """A template folder for the stand-in loop, whose server only checks that it exists."""
+    folder = tmp_path / "templates"
+    folder.mkdir()
+    (folder / STAND_IN_TEMPLATE).write_text("stand-in loop: nothing to read\n", encoding="utf-8")
+    return folder
 
 
 @pytest.fixture
-def module_config(tmp_path: Path) -> Path:
-    """A template for the stand-in loop, whose server only checks that the template folder exists."""
-    path = tmp_path / "stand_in.yaml"
-    path.write_text("stand-in loop: nothing to read\n", encoding="utf-8")
-    return path
+def server(template_dir: Path) -> ServerToStart:
+    """How to start the stand-in loop's server on a free port."""
+    return stand_in_server(free_port(), template_dir)
 
 
 @pytest.fixture
@@ -84,53 +92,98 @@ def server_packages() -> None:
 
 @pytest.fixture
 def no_run_in_progress() -> Iterator[None]:
-    """Fail a test that leaves servers registered for a run."""
+    """Fail a test that leaves modules in force after its run."""
     yield
-    assert module_servers.current_servers is None
+    assert module_servers.current_modules is None
 
 
-def stand_in_over_rest(module_config: Path) -> dict[str, Any]:
-    """Return the example config with its loop on the stand-in module's server, which TANGO starts."""
+def stand_in_config() -> dict[str, Any]:
+    """Return the example config for one step, with its loop on the stand-in module."""
     config = example_config()
     config["sim_config"]["num_tsteps"] = 1
     loop = config["components"]["grouped_subsurface"]
-    loop.update(module=STAND_IN, connection=Connection.REST.value, module_config=str(module_config))
+    loop.update(module=STAND_IN, template=STAND_IN_TEMPLATE)
     return config
+
+
+def run_stand_in() -> ExternalLoopSubsurface:
+    """Run the stand-in config with the modules in force and return its loop."""
+    workflow = Workflow(stand_in_config())
+    workflow.run()
+    loop = workflow._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    assert isinstance(loop, ExternalLoopSubsurface)
+    return loop
 
 
 def test_the_command_gets_the_template_folder_and_the_port() -> None:
     """Each placeholder is replaced, as a whole argument or inside one; nothing else changes."""
-    server = ModuleServer(command=("serve", "--template-dir={template_dir}", "{port}", "{other}"), port=8765)
+    server = ServerToStart(
+        run=RunMode.START_SERVER,
+        template_dir=Path("templates"),
+        command=("serve", "--template-dir={template_dir}", "{port}", "{other}"),
+        port=8765,
+    )
 
-    assert server.arguments(Path("templates")) == ["serve", "--template-dir=templates", "8765", "{other}"]
+    assert server.arguments() == ["serve", "--template-dir=templates", "8765", "{other}"]
     assert server.url == "http://127.0.0.1:8765"
 
 
-def test_a_modules_file_is_read_from_yaml(tmp_path: Path) -> None:
-    """A modules file names each module's command and port."""
+def test_a_modules_file_gives_each_module_one_way_to_run(tmp_path: Path) -> None:
+    """``run`` tells the three ways apart, each with what it needs."""
     path = tmp_path / "modules.yml"
     path.write_text(
-        yaml.safe_dump({"raft": {"command": ["tango-raft-serve"], "port": 8765}}),
+        yaml.safe_dump(
+            {
+                "raft": {"run": "in_process", "template_dir": "modules/raft/templates"},
+                "revorc": {
+                    "run": "start_server",
+                    "template_dir": "templates",
+                    "command": ["tango-revorc-serve"],
+                    "port": 8766,
+                },
+                "remote": {"run": "running_server", "url": "http://127.0.0.1:9000"},
+            },
+        ),
         encoding="utf-8",
     )
 
     assert ModulesFile.from_file(path).root == {
-        "raft": ModuleServer(command=("tango-raft-serve",), port=8765),
+        "raft": InProcessModule(run=RunMode.IN_PROCESS, template_dir=Path("modules/raft/templates")),
+        "revorc": ServerToStart(
+            run=RunMode.START_SERVER,
+            template_dir=Path("templates"),
+            command=("tango-revorc-serve",),
+            port=8766,
+        ),
+        "remote": RunningServer(run=RunMode.RUNNING_SERVER, url="http://127.0.0.1:9000"),
     }
 
 
 @pytest.mark.parametrize(
     "content",
     [
-        {"raft": {"command": [], "port": 8765}},
-        {"raft": {"command": ["serve"], "port": 0}},
-        {"raft": {"command": ["serve"], "port": 8765, "env": "x"}},
+        {"raft": {"template_dir": "t"}},
+        {"raft": {"run": "carrier_pigeon", "template_dir": "t"}},
+        {"raft": {"run": "in_process"}},
+        {"raft": {"run": "in_process", "template_dir": "t", "url": "http://127.0.0.1:1"}},
+        {"raft": {"run": "start_server", "template_dir": "t", "command": [], "port": 8765}},
+        {"raft": {"run": "start_server", "template_dir": "t", "command": ["serve"], "port": 0}},
+        {"raft": {"run": "running_server"}},
         ["raft"],
     ],
-    ids=["no-command", "no-port", "unknown-key", "not-a-mapping"],
+    ids=[
+        "no-run",
+        "unknown-run",
+        "no-template-dir",
+        "url-in-process",
+        "no-command",
+        "no-port",
+        "no-url",
+        "not-a-mapping",
+    ],
 )
-def test_a_file_that_does_not_describe_servers_is_refused(tmp_path: Path, content: object) -> None:
-    """A command without a program, a port out of range, an unknown key, or no mapping is a ConfigError."""
+def test_a_file_that_does_not_say_how_modules_run_is_refused(tmp_path: Path, content: object) -> None:
+    """A missing or unknown way to run, a missing or ignored setting, or no mapping is a ConfigError."""
     path = tmp_path / "modules.yml"
     path.write_text(yaml.safe_dump(content), encoding="utf-8")
 
@@ -144,69 +197,91 @@ def test_a_missing_modules_file_is_refused(tmp_path: Path) -> None:
         ModulesFile.from_file(tmp_path / "missing.yml")
 
 
+def test_the_checkouts_modules_file_runs_raft_in_process() -> None:
+    """``modules/modules.yml`` reads, and runs RAFT in TANGO's process on its template folder."""
+    root = Path(__file__).resolve().parents[2]
+
+    run = ModulesFile.from_file(root / "modules" / "modules.yml").run_of("raft")
+
+    assert run == InProcessModule(run=RunMode.IN_PROCESS, template_dir=Path("modules/raft/templates"))
+    assert (root / run.template_dir).is_dir()
+
+
 @pytest.mark.usefixtures("server_packages", "no_run_in_progress")
-def test_a_run_starts_the_modules_server_and_stops_it_at_the_end(
-    modules: ModulesFile,
-    module_config: Path,
-) -> None:
-    """A loop over REST without a url gets the server started from the modules file, for the run only."""
-    with serving_modules(modules):
-        servers = module_servers.current_servers
-        assert servers is not None
-        workflow = Workflow(stand_in_over_rest(module_config))
-        workflow.run()
-        loop = workflow._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-        assert isinstance(loop, ExternalLoopSubsurface)
-        assert loop.loop_model.remote_url() == modules.root[STAND_IN].url
+def test_a_server_to_start_runs_for_the_run_only(server: ServerToStart) -> None:
+    """A ``start_server`` module's server starts when the loop needs it and stops when the run ends."""
+    with using_modules(ModulesFile({STAND_IN: server})):
+        in_use = module_servers.current_modules
+        assert in_use is not None
+        loop = run_stand_in()
+        assert loop.loop_model.remote_url() == server.url
         assert len(loop.loop_model.history.T_outlet) == 1
-        process = servers.started[STAND_IN].process
+        process = in_use.started[STAND_IN].process
 
     assert process.poll() is not None, "the server still runs after the run ended"
 
 
-@pytest.mark.usefixtures("no_run_in_progress")
-def test_without_a_modules_file_a_server_to_start_is_refused(module_config: Path) -> None:
-    """Over REST without a url, the run needs a modules file, and says so."""
-    with serving_modules(None), pytest.raises(ConfigError, match="--modules"):
-        Workflow(stand_in_over_rest(module_config))
+@pytest.mark.usefixtures("server_packages", "no_run_in_progress")
+def test_a_running_server_is_used_and_left_running(server: ServerToStart, tmp_path: Path) -> None:
+    """A ``running_server`` module is reached at its url; TANGO neither starts nor stops it."""
+    already_running = ModulesInUse(ModulesFile({STAND_IN: server}), tmp_path)
+    started = already_running.start(STAND_IN, server)
+    try:
+        with using_modules(
+            ModulesFile({STAND_IN: RunningServer(run=RunMode.RUNNING_SERVER, url=server.url)}),
+        ):
+            loop = run_stand_in()
+        assert loop.loop_model.remote_url() == server.url
+        assert started.process.poll() is None, "TANGO stopped a server it did not start"
+    finally:
+        already_running.close()
 
 
 @pytest.mark.usefixtures("no_run_in_progress")
-def test_a_module_the_modules_file_does_not_name_is_refused(module_config: Path) -> None:
-    """A module without a server in the modules file is a ConfigError listing those it has."""
+def test_without_a_modules_file_an_external_module_is_refused() -> None:
+    """A config with an external module needs a modules file, and says so; nothing is guessed."""
+    with using_modules(None), pytest.raises(ConfigError, match="--modules"):
+        Workflow(stand_in_config())
+
+
+@pytest.mark.usefixtures("no_run_in_progress")
+def test_a_module_the_modules_file_does_not_name_is_refused() -> None:
+    """A module the modules file does not name is a ConfigError listing those it names."""
     with (
-        serving_modules(ModulesFile({})),
-        pytest.raises(ConfigError, match="no server for module 'stand_in'"),
+        using_modules(ModulesFile({})),
+        pytest.raises(ConfigError, match="does not say how module 'stand_in' runs"),
     ):
-        Workflow(stand_in_over_rest(module_config))
+        Workflow(stand_in_config())
 
 
 @pytest.mark.usefixtures("server_packages", "no_run_in_progress")
-def test_a_server_that_stops_before_answering_is_refused_with_its_log(
-    modules: ModulesFile,
-    tmp_path: Path,
-) -> None:
+def test_a_server_that_stops_before_answering_is_refused_with_its_log(tmp_path: Path) -> None:
     """A server that exits (here: its template folder is missing) is a ConfigError quoting the end of its log."""
+    modules = ModulesFile({STAND_IN: stand_in_server(free_port(), tmp_path / "missing")})
     with (
-        serving_modules(modules),
+        using_modules(modules),
         pytest.raises(ConfigError, match=r"(?s)stopped with exit code 3.*not found"),
     ):
-        Workflow(stand_in_over_rest(tmp_path / "missing" / "stand_in.yaml"))
+        Workflow(stand_in_config())
 
 
 @pytest.mark.usefixtures("no_run_in_progress")
-def test_a_port_in_use_is_refused(modules: ModulesFile, module_config: Path) -> None:
+def test_a_port_in_use_is_refused(server: ServerToStart) -> None:
     """A port something else listens on is a ConfigError naming it; TANGO starts nothing there."""
-    port = modules.root[STAND_IN].port
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind((module_servers.LOCALHOST, port))
+        listener.bind((LOCALHOST, server.port))
         listener.listen()
-        with serving_modules(modules), pytest.raises(ConfigError, match=f"Port {port}"):
-            Workflow(stand_in_over_rest(module_config))
+        with (
+            using_modules(ModulesFile({STAND_IN: server})),
+            pytest.raises(ConfigError, match=f"Port {server.port}"),
+        ):
+            Workflow(stand_in_config())
 
 
-def test_run_takes_a_modules_file() -> None:
+@pytest.mark.parametrize("command", ["run", "validate"])
+def test_run_and_validate_take_a_modules_file(command: str) -> None:
     """``--modules FILE`` parses to a Path; without it there is none."""
-    given = _build_parser().parse_args(["run", "f.yml", "--no-save", "--modules", "m.yml"])
+    save = ["--no-save"] if command == "run" else []
+    given = _build_parser().parse_args([command, "f.yml", *save, "--modules", "m.yml"])
     assert given.modules == Path("m.yml")
-    assert _build_parser().parse_args(["run", "f.yml", "--no-save"]).modules is None
+    assert _build_parser().parse_args([command, "f.yml", *save]).modules is None

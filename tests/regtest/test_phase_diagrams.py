@@ -356,15 +356,14 @@ def test_wells_are_drawn_as_their_marched_profiles() -> None:
         assert list(trace.y) == pytest.approx([p * phase_diagrams.PA_TO_BAR for p in well.history.P_cells[t]])
 
 
+@pytest.mark.usefixtures("raft_in_process")
 def test_raft_loop_is_drawn_as_its_three_segments(
     fake_raft: type[FakeRaftModel],
-    raft_template: Path,
 ) -> None:
     """The RAFT module's recorded profile is split at the segment boundaries into three joined lines."""
     cfg: dict[str, Any] = yaml.safe_load(
         Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
     )
-    cfg["components"]["grouped_subsurface"]["module_config"] = str(raft_template)
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()
@@ -388,9 +387,9 @@ def test_raft_loop_is_drawn_as_its_three_segments(
             )
 
 
+@pytest.mark.usefixtures("raft_in_process")
 def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(
     fake_raft: type[FakeRaftModel],
-    raft_template: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A loop model that reports no profile is drawn from the surface plant's outlet straight to the loop's outlet."""
@@ -407,7 +406,6 @@ def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(
     cfg: dict[str, Any] = yaml.safe_load(
         Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
     )
-    cfg["components"]["grouped_subsurface"]["module_config"] = str(raft_template)
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()

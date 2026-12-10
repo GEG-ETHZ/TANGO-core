@@ -38,9 +38,9 @@ PLANT_SETUP = PlantSetup(template="plant.yaml", fluid="H2O")
 class LevelRecordingPlant(FixedPlant):
     """The fixed plant, noting the level its package logs at during each call."""
 
-    def __init__(self, module_config: Path) -> None:
+    def __init__(self, template_dir: Path) -> None:
         """Start with no levels noted."""
-        super().__init__(module_config)
+        super().__init__(template_dir)
         self.levels: list[int] = []
 
     def evaluate(self, inputs: OperatingPoints) -> PlantResults:

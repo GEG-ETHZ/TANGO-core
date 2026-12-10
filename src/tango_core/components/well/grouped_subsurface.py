@@ -17,17 +17,17 @@ by different models behind the same config shape:
   (RAFT, for one) simulates the wells and the surrounding rock. Its segment
   blocks give only geometry (``well_length``, ``diameter``,
   ``pipe_roughness``); ``module`` names the module by the name its package
-  registers, ``module_config`` the module's template, and
-  ``connection`` how TANGO reaches it, in its own process or over REST (see
-  ``tango_core.external.loop_connection`` and
-  ``tango_core.external.loop_wrapper``)::
+  registers, and ``template`` the file in the module's template folder that
+  the module reads. How the module runs (in TANGO's process, or on a server)
+  is not the scenario's: the modules file says it (see
+  ``tango_core.external.modules_file``, ``tango_core.external.loop_connection``
+  and ``tango_core.external.loop_wrapper``)::
 
       grouped_subsurface:
         type: grouped_subsurface
         variant: external
         module: raft
-        module_config: modules/raft/templates/config_example_AGS_coupled_single.yaml
-        connection: in_process
+        template: config_example_AGS_coupled_single.yaml
 
 The loop's geometry is given as three segment blocks, each a well config::
 
@@ -95,8 +95,7 @@ from __future__ import annotations
 import copy
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, ClassVar, Self
+from typing import Any, ClassVar
 
 from pydantic import (
     BaseModel,
@@ -121,9 +120,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
-from tango_core.external.loop_connection import Connection, in_process_loop_backend, rest_loop_backend
-from tango_core.external.loop_wrapper import ExternalLoopWrapper, LoopModelBackend
-from tango_core.external.module_servers import module_server_url
+from tango_core.external.loop_connection import loop_backend
+from tango_core.external.loop_wrapper import ExternalLoopWrapper
+from tango_module_sdk.contract.envelope import TemplateName
 from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSetup
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
@@ -496,36 +495,12 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
     module: str = Field(min_length=1, frozen=True)
     """The module, by the name its package registers under the ``tango.modules`` entry-point group
     (``raft`` for the RAFT module). It also names the model's records: ``<component>.<module>_<value>``."""
-    module_config: str = Field(min_length=1, frozen=True)
-    """The module's template file (absolute, or relative to the working directory): the module is
-    built on the file's folder, and each session names the file. Over REST with ``url``, the
-    running server reads the file of that name from the template folder it was started with."""
-    connection: Connection = Field(default=Connection.IN_PROCESS, frozen=True)
-    """How TANGO reaches the module: ``in_process`` (in TANGO's process) or ``rest`` (on its server)."""
-    url: str | None = Field(default=None, frozen=True)
-    """The URL of the module's running server; ``connection: rest`` only. Left out over REST,
-    TANGO starts the server from the modules file."""
+    template: TemplateName = Field(frozen=True)
+    """The module's template: a file in the module's template folder, named relative to it
+    (``config_example_AGS_coupled_single.yaml`` for the RAFT example). The modules file gives
+    the folder, or the module's server was started on it."""
     loop_model: ExternalLoopWrapper = Field(default_factory=ExternalLoopWrapper)
     """The wrapper that reaches the module, with the model's own per-timestep ``state`` and ``history``."""
-
-    @model_validator(mode="after")
-    def _check_connection(self) -> Self:
-        """Check that a ``url`` comes only with ``connection: rest``.
-
-        Raises:
-            ConfigError: In process with ``url``.
-        """
-        if self.connection is Connection.IN_PROCESS and self.url is not None:
-            raise ConfigError(
-                f"grouped_subsurface (module {self.module!r}): url is for connection rest; "
-                "in process there is no server.",
-            )
-        return self
-
-    @property
-    def template_dir(self) -> Path:
-        """The folder of ``module_config``, which the module is built on."""
-        return Path(self.module_config).parent
 
     def segments(self) -> tuple[WellSegment, WellSegment, WellSegment]:
         """Return the three segments in flow order."""
@@ -535,8 +510,8 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
         """Check the segments, connect to the module, and have it check its settings against this config.
 
         Raises:
-            ConfigError: The segments differ in diameter or roughness, the module cannot be
-                reached, or its settings disagree with this config (see
+            ConfigError: The segments differ in diameter or roughness, the modules file does
+                not say how the module runs, the module cannot be reached, or its settings disagree with this config (see
                 ``ExternalLoopWrapper.prepare``).
         """
         for quantity in ("diameter", "pipe_roughness"):
@@ -546,7 +521,7 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
                     f"grouped_subsurface: {self.module} models the loop as one well, so all "
                     f"three segments need the same {quantity}; got {sorted(values)}.",
                 )
-        backend, url = self._module_backend()
+        backend, url = loop_backend(self.module)
         self.loop_model.connect(self.module, backend, url)
         geometry = LoopGeometry(
             injection_length=self.injection_well.well_length,
@@ -555,21 +530,7 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
             diameter=self.injection_well.diameter,
             pipe_roughness=self.injection_well.pipe_roughness,
         )
-        template = Path(self.module_config).name
-        self.loop_model.prepare(self.common, LoopSetup(template=template, geometry=geometry))
-
-    def _module_backend(self) -> tuple[LoopModelBackend, str | None]:
-        """Return the backend that reaches the module, and its server's URL (``None`` in process).
-
-        Raises:
-            ConfigError: The module cannot be reached, or its server cannot be started.
-        """
-        if self.url is not None:
-            return rest_loop_backend(self.module, self.url), self.url
-        if self.connection is Connection.IN_PROCESS:
-            return in_process_loop_backend(self.module, self.template_dir), None
-        url = module_server_url(self.module, self.template_dir)
-        return rest_loop_backend(self.module, url), url
+        self.loop_model.prepare(self.common, LoopSetup(template=self.template, geometry=geometry))
 
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
         """Run one trial of the loop model over this timestep, with the model solving for the injection pressure."""

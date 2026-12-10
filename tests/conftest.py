@@ -9,12 +9,22 @@ uses it is skipped where the module is not installed (``uv pip install .`` witho
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import matplotlib
 import pytest
 import yaml
-from fake_raft_model import RAFT_TEMPLATE, RAFT_TEMPLATE_NAME, FakeRaftModel, FakeTimestepError
+from external_model_examples import in_process_modules
+from fake_raft_model import (
+    RAFT_MODULE_NAME,
+    RAFT_TEMPLATE,
+    RAFT_TEMPLATE_NAME,
+    FakeRaftModel,
+    FakeTimestepError,
+)
+
+from tango_core.external.module_servers import using_modules
 
 # Tests only write figures to files. A non-interactive backend avoids
 # opening a GUI toolkit, which fails on runners without a working Tk
@@ -52,3 +62,10 @@ def raft_template(tmp_path: Path) -> Path:
     path = tmp_path / RAFT_TEMPLATE_NAME
     path.write_text(yaml.safe_dump(template), encoding="utf-8")
     return path
+
+
+@pytest.fixture
+def raft_in_process(raft_template: Path) -> Iterator[None]:
+    """Run the RAFT module in TANGO's process on ``raft_template``'s folder, as a modules file would say."""
+    with using_modules(in_process_modules(RAFT_MODULE_NAME, raft_template.parent)):
+        yield

@@ -40,6 +40,8 @@ fake_raft = _tango_fixtures.fake_raft
 """TANGO's fixture: ``FakeRaftModel`` instead of RAFT, reset, in TANGO's repository root."""
 raft_template = _tango_fixtures.raft_template
 """TANGO's fixture: a copy of the example RAFT template pointing at a stand-in mesh file."""
+raft_in_process = _tango_fixtures.raft_in_process
+"""TANGO's fixture: the RAFT module in TANGO's process on ``raft_template``'s folder."""
 
 
 @pytest.fixture

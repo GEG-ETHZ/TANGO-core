@@ -1,5 +1,5 @@
 # RAFT config template for the RAFT module (module: raft) of grouped_subsurface's
-# external variant, used by templates/AGS_ORC_electric_raft.yml (module_config).
+# external variant, used by templates/AGS_ORC_electric_raft.yml (template).
 #
 # Copied from RAFT v0.2.0 (commit 7770573),
 # config/config_example_AGS_coupled_single.yaml, unchanged apart from this

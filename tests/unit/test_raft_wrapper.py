@@ -25,6 +25,7 @@ from fake_raft_model import (
     FAKE_PRESSURE_GAIN_PA,
     RAFT_MODULE_NAME,
     RAFT_TEMPLATE,
+    RAFT_TEMPLATE_NAME,
     FakeRaftModel,
 )
 
@@ -45,16 +46,16 @@ _YEAR_SECONDS = 31_536_000.0
 
 
 @pytest.fixture(autouse=True)
-def _use_fake_raft(fake_raft: type[FakeRaftModel]) -> None:
-    """Every test here runs against ``FakeRaftModel`` (see tests/conftest.py)."""
+def _use_fake_raft(fake_raft: type[FakeRaftModel], raft_in_process: None) -> None:
+    """Every test here runs against ``FakeRaftModel`` in TANGO's process (see tests/conftest.py)."""
 
 
 @pytest.fixture
 def config(raft_template: Path) -> dict[str, Any]:
-    """The RAFT template (3 timesteps), using ``raft_template``."""
+    """The RAFT example (3 timesteps); ``raft_in_process`` runs it on ``raft_template``'s folder."""
+    del raft_template
     cfg: dict[str, Any] = yaml.safe_load(_RAFT_CONFIG.read_text(encoding="utf-8"))
     cfg["sim_config"]["num_tsteps"] = 3
-    cfg["components"]["grouped_subsurface"]["module_config"] = str(raft_template)
     return cfg
 
 
@@ -169,11 +170,12 @@ def test_step_accepted_at_timestep_min_above_tolerance_raises(config: dict[str, 
         _run(config, num_tsteps=1)
 
 
-def test_config_round_trips(config: dict[str, Any], raft_template: Path) -> None:
-    """``to_dict()`` keeps the ``raft:`` block and loads back."""
+def test_config_round_trips(config: dict[str, Any]) -> None:
+    """``to_dict()`` keeps the module and its template, and loads back."""
     wf = Workflow(config)
     dumped = wf.to_dict()
-    assert dumped["components"]["grouped_subsurface"]["module_config"] == str(raft_template)
+    assert dumped["components"]["grouped_subsurface"]["module"] == RAFT_MODULE_NAME
+    assert dumped["components"]["grouped_subsurface"]["template"] == RAFT_TEMPLATE_NAME
     assert Workflow(copy.deepcopy(dumped)).to_dict() == dumped
 
 

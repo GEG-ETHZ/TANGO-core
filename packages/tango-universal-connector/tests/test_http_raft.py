@@ -18,13 +18,15 @@ import httpx
 import pytest
 import test_model_wrapper_lifecycle as lifecycle
 import yaml
-from external_model_examples import EXAMPLE_CONFIG, example_setup
+from external_model_examples import EXAMPLE_CONFIG, example_setup, in_process_modules
 from fake_raft_model import RAFT_MODULE_NAME, FakeRaftModel
 from test_model_wrapper_lifecycle import RaftWrapperDriver
 
 from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface
-from tango_core.external.loop_connection import Connection, rest_loop_backend
+from tango_core.external.loop_connection import rest_loop_backend
 from tango_core.external.loop_wrapper import ExternalLoopHistory, ExternalLoopWrapper
+from tango_core.external.module_servers import using_modules
+from tango_core.external.modules_file import ModulesFile, RunMode, RunningServer
 from tango_core.results_export import keep_external_outputs
 from tango_core.workflows.workflow import Workflow
 from tango_module_sdk.contract.routes import INFO
@@ -65,25 +67,28 @@ def driver(raft_template: Path, raft_server: str) -> RaftOverHttpDriver:
     return RaftOverHttpDriver(raft_template, raft_server)
 
 
-def raft_config(template: Path, num_tsteps: int, server_url: str | None) -> dict[str, Any]:
-    """Return TANGO's RAFT example for ``num_tsteps`` steps: in process with ``template``, or on ``server_url``.
-
-    The server at ``server_url`` was started on ``template``'s folder.
-    """
+def raft_config(num_tsteps: int) -> dict[str, Any]:
+    """Return TANGO's RAFT example for ``num_tsteps`` steps; the modules file says where RAFT runs."""
     config: dict[str, Any] = yaml.safe_load(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     config["sim_config"]["num_tsteps"] = num_tsteps
-    loop = config["components"]["grouped_subsurface"]
-    loop["module_config"] = str(template)
-    if server_url is not None:
-        loop["connection"] = Connection.REST.value
-        loop["url"] = server_url
     return config
 
 
-def run_loop(config: dict[str, Any]) -> ExternalLoopSubsurface:
-    """Run the workflow of ``config`` and return its RAFT loop."""
-    workflow = Workflow(copy.deepcopy(config))
-    workflow.run()
+def raft_modules(template: Path, server_url: str | None) -> ModulesFile:
+    """Return a modules file running RAFT in process on ``template``'s folder, or on the server at ``server_url``.
+
+    The server at ``server_url`` was started on ``template``'s folder.
+    """
+    if server_url is None:
+        return in_process_modules(RAFT_MODULE_NAME, template.parent)
+    return ModulesFile({RAFT_MODULE_NAME: RunningServer(run=RunMode.RUNNING_SERVER, url=server_url)})
+
+
+def run_loop(config: dict[str, Any], modules: ModulesFile) -> ExternalLoopSubsurface:
+    """Run the workflow of ``config`` with ``modules`` in force and return its RAFT loop."""
+    with using_modules(modules):
+        workflow = Workflow(copy.deepcopy(config))
+        workflow.run()
     loop = workflow._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
     assert isinstance(loop, ExternalLoopSubsurface)
     return loop
@@ -99,8 +104,8 @@ def test_a_workflow_records_the_same_values_with_raft_in_process_and_over_http(
     raft_server: str,
 ) -> None:
     """Two steps of the RAFT example give the same loop and RAFT histories, diagnostics included."""
-    in_process = run_loop(raft_config(raft_template, num_tsteps=2, server_url=None))
-    over_http = run_loop(raft_config(raft_template, num_tsteps=2, server_url=raft_server))
+    in_process = run_loop(raft_config(num_tsteps=2), raft_modules(raft_template, server_url=None))
+    over_http = run_loop(raft_config(num_tsteps=2), raft_modules(raft_template, server_url=raft_server))
 
     # The same computation, and floats cross JSON unchanged: exact equality is the check.
     assert recorded_values(over_http.loop_model.history) == recorded_values(in_process.loop_model.history)
@@ -116,11 +121,11 @@ def test_raft_on_a_server_keeps_its_own_files_there(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """``--save-dir`` asks no output directory of a RAFT on a server, says so, and the run goes on."""
-    workflow = Workflow(raft_config(raft_template, num_tsteps=1, server_url=raft_server))
-
-    with caplog.at_level(logging.WARNING):
-        directories = keep_external_outputs(workflow, tmp_path, "demo")
-    workflow.run()
+    with using_modules(raft_modules(raft_template, server_url=raft_server)):
+        workflow = Workflow(raft_config(num_tsteps=1))
+        with caplog.at_level(logging.WARNING):
+            directories = keep_external_outputs(workflow, tmp_path, "demo")
+        workflow.run()
 
     assert directories == []
     assert "server" in caplog.text

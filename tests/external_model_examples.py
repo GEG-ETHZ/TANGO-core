@@ -17,6 +17,7 @@ import yaml
 
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.specs import Common
+from tango_core.external.modules_file import InProcessModule, ModulesFile, RunMode
 
 if TYPE_CHECKING:
     from tango_module_sdk.contract.subsurface_loop import LoopSettings, LoopSetup, LoopTrialInputs
@@ -64,8 +65,14 @@ def example_geometry_kwargs() -> dict[str, float]:
 
 
 def example_template() -> str:
-    """Return the name of the example's module template, the file name of its ``module_config``."""
-    return Path(example_config()["components"]["grouped_subsurface"]["module_config"]).name
+    """Return the example's module template, as its scenario names it."""
+    template: str = example_config()["components"]["grouped_subsurface"]["template"]
+    return template
+
+
+def in_process_modules(module_name: str, template_dir: Path) -> ModulesFile:
+    """Return a modules file that runs ``module_name`` in TANGO's process on ``template_dir``."""
+    return ModulesFile({module_name: InProcessModule(run=RunMode.IN_PROCESS, template_dir=template_dir)})
 
 
 def example_setup() -> LoopSetup:

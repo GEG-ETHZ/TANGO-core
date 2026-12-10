@@ -18,6 +18,8 @@ import pytest
 import yaml
 
 from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface
+from tango_core.external.module_servers import using_modules
+from tango_core.external.modules_file import ModulesFile
 from tango_core.workflows.workflow import Workflow
 
 pytest.importorskip("geg_raft")
@@ -39,8 +41,9 @@ def test_one_year_with_raft_closes_the_loop(monkeypatch: pytest.MonkeyPatch) -> 
         (_ROOT / "templates" / "AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
     )
     cfg["sim_config"]["num_tsteps"] = 1
-    wf = Workflow(cfg)
-    wf.run()
+    with using_modules(ModulesFile.from_file(_ROOT / "modules" / "modules.yml")):
+        wf = Workflow(cfg)
+        wf.run()
 
     loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
     assert isinstance(loop, ExternalLoopSubsurface)

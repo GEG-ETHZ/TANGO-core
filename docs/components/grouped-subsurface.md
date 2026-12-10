@@ -20,16 +20,24 @@ how the numerical variant does it, is under "Boundary conditions" below.
 | Variant | Use it when | Model |
 |---|---|---|
 | `numerical` | The standard AGS loop with tango's own wells | Three numerical wells marched in sequence, from the injection pressure that delivers the production pressure (found by shooting; the same physics as three separate well components, solved the other way round) |
-| `raft` | The rock's heat exchange should come from a 3D finite-element model | RAFT simulates the wells and the rock; needs the optional RAFT install ([Install](../guides/install.md#optional-raft-subsurface-simulator)) |
+| `external` | The rock's heat exchange should come from a model of its own, such as RAFT's 3D finite elements | A subsurface-loop module (`module: raft`) simulates the wells and the rock from its `template`; the modules file (`--modules`) says how it runs. RAFT needs the optional RAFT install ([Install](../guides/install.md#optional-raft-subsurface-simulator)) |
 
 Example: `templates/AGS_ORC_electric_grouped_subsurface.yml` (`numerical`) and
-`templates/AGS_ORC_electric_raft.yml` (`raft`), the same site and plant.
+`templates/AGS_ORC_electric_raft.yml` (`external`, with RAFT), the same site and plant.
 
 ## How the models work
 
 ### The grouped loop
 
 ::: tango_core.components.well.grouped_subsurface
+    options:
+      members: false
+      show_root_heading: false
+      show_root_toc_entry: false
+
+### How a module runs: the modules file
+
+::: tango_core.external.modules_file
     options:
       members: false
       show_root_heading: false
