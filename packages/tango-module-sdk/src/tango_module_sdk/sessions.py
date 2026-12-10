@@ -44,6 +44,7 @@ RUN_DIR_PREFIX = "tango_module_session_"
 """Prefix of each session's temporary run directory."""
 
 
+@runtime_checkable
 class RepeatableModel(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, ResultT_co]):
     """A model whose trials restart from its committed state (TANGO's ``ModelBackend``, such as RAFT's)."""
 
@@ -64,6 +65,7 @@ class RepeatableModel(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, Resu
         ...
 
 
+@runtime_checkable
 class StatelessModel(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, ResultT_co]):
     """A model that keeps nothing between calls: any evaluation can be repeated."""
 

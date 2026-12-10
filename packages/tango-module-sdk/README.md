@@ -40,10 +40,35 @@ uvicorn.run(create_surface_plant_app(MyPlant, model_name="My plant"), port=8766)
 ```
 
 `create_surface_plant_app` builds one model per session with the factory it is given (here the
-class). A type checker checks that the class matches the contract (`server.SurfacePlantModel`).
+class). A type checker checks that the class matches the contract (`modules.SurfacePlantModel`).
 A repeatable model, such as a reservoir loop, answers `describe`, `start`, `trial` and `commit`
-instead (`server.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves it.
+instead (`modules.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves it.
 `servers/revorc` is a complete example.
+
+## Registering a module, so TANGO finds it by name
+
+To run in TANGO's own process as well, a module's package declares one entry: its kind's entry
+type, its name, and how to build its model from its own configuration (a file or a folder):
+
+```python
+# my_plant/module.py
+from tango_module_sdk.modules import SurfacePlantModule
+
+MY_PLANT = SurfacePlantModule(name="My plant", create=MyPlant)
+```
+
+and registers it in its `pyproject.toml` under the `tango.modules` entry-point group:
+
+```toml
+[project.entry-points."tango.modules"]
+my_plant = "my_plant.module:MY_PLANT"
+```
+
+Once the package is installed, TANGO finds the entry by the name a config gives (`my_plant`),
+checks it is of the kind the config plugs it into, and reaches the model through that kind's
+in-process adapter. The kind is the entry's type (`SurfacePlantModule`, `SubsurfaceLoopModule`),
+never a string. A server can build its sessions from the same entry, as RevORC's does
+(`servers/revorc/src/tango_revorc_server/module.py`).
 
 ## Layout
 
@@ -54,8 +79,10 @@ instead (`server.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves 
 | `src/tango_module_sdk/contract/subsurface_loop.py` | The `subsurface-loop` contract: the loop's geometry, settings, trial inputs and results in SI units, repeatable; `SUBSURFACE_LOOP` |
 | `src/tango_module_sdk/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; `SURFACE_PLANT` |
 | `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
+| `src/tango_module_sdk/modules.py` | A module's entry of each kind (`SubsurfaceLoopModule`, `SurfacePlantModule`), the entry-point group they register under, and the model interface of each kind |
 | `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types |
 | `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
+| `tests/test_modules.py` | Each entry carries its kind's contract, and its model has its kind's interface |
 | `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither |
 | `tests/test_routes.py` | The published method and path of every route |
 | `tests/test_subsurface_loop.py` | The loop's messages: frozen, finite, and a JSON Schema that names units |

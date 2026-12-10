@@ -49,37 +49,22 @@ from tango_module_sdk.contract.subsurface_loop import (
     SUBSURFACE_LOOP,
     LoopGeometry,
     LoopSessionCreated,
-    LoopSettings,
     LoopTrialDiagnostics,
-    LoopTrialInputs,
     LoopTrialRequest,
     LoopTrialResponse,
-    LoopTrialResult,
 )
 from tango_module_sdk.contract.surface_plant import (
     SURFACE_PLANT,
-    OperatingPoints,
     PlantEvaluateRequest,
     PlantEvaluateResponse,
-    PlantResults,
     PlantSessionCreated,
-    PlantSettings,
     PlantSetup,
 )
-from tango_module_sdk.sessions import (
-    ProtocolViolationError,
-    RepeatableModel,
-    SessionRegistry,
-    StatelessModel,
-)
+from tango_module_sdk.modules import SubsurfaceLoopModel, SurfacePlantModel
+from tango_module_sdk.sessions import ProtocolViolationError, SessionRegistry
 from tango_module_sdk.timing import SERVER_TIMING_HEADER, server_timing_value
 
 logger = logging.getLogger(__name__)
-
-SurfacePlantModel = StatelessModel[PlantSetup, PlantSettings, OperatingPoints, PlantResults]
-"""What a surface-plant module implements: ``describe`` and ``evaluate``, with the contract's messages."""
-SubsurfaceLoopModel = RepeatableModel[LoopGeometry, LoopSettings, LoopTrialInputs, LoopTrialResult]
-"""What a subsurface-loop module implements: ``describe``, ``start``, ``trial`` and ``commit``."""
 
 ERROR_ANSWERS: dict[int | str, dict[str, Any]] = {
     HTTPStatus.BAD_REQUEST: {
