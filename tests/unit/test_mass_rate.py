@@ -138,6 +138,18 @@ def test_a_component_needing_a_constant_rate_refuses_a_changing_one(monkeypatch:
     Workflow(_config(60.0))
 
 
+def test_the_gringarten_reservoir_refuses_a_changing_schedule() -> None:
+    """Gringarten's heat model holds for a constant flow only, so an EGS template refuses a changing schedule."""
+    config: dict[str, Any] = yaml.safe_load((_TEMPLATES / "EGS_direct_heat.yml").read_text(encoding="utf-8"))
+    config["sim_config"]["mass_rate"] = {
+        "scheme": "schedule",
+        "times": [0.0, YEAR_TO_SECOND],
+        "values": [40.0, 60.0],
+    }
+    with pytest.raises(ConfigError, match="reservoir"):
+        Workflow(config)
+
+
 @pytest.mark.parametrize(
     "mass_rate",
     [60.0, {"scheme": "schedule", "times": [0.0, 1.0], "values": [40.0, 60.0]}],
