@@ -82,6 +82,10 @@ FIELD_UNITS: dict[str, str] = {
     "p3": "-",
     "energy_extraction_rate": "W",
     "energy_extracted": "J",
+    "cp_fluid": "J/(kg K)",
+    "conduction_time_scale": "s",
+    "dimensionless_half_spacing": "-",
+    "thermal_drawdown": "K",
     "heat_extracted_watts": "W",
     "mass_rate_inlet": "kg/s",
     "mass_rate_outlet": "kg/s",
@@ -108,6 +112,8 @@ FIELD_UNITS: dict[str, str] = {
     "LCOE": "USD/kWh",
     "specific_investment_cost": "USD/kW",
     "OPEX": "USD/yr",
+    "shut_in_time": "s",
+    "operating_fraction": "-",
 }
 """Unit of every field written to the CSVs, keyed by field name (no component prefix).
 
@@ -209,12 +215,14 @@ def _write_timestep_summary_csv(wf: Workflow, path: Path) -> None:
             continue
         for f in dataclasses.fields(history):
             values = getattr(history, f.name)
-            if not isinstance(values, list) or not values or isinstance(values[0], list):
+            if not isinstance(values, list) or not values or isinstance(values[0], (list, tuple)):
                 # Not a plain per-timestep list at all (e.g. GraphSurfaceHistory's
                 # node_history, a dict[node][quantity] -> list[value] snapshot --
                 # see that class's own docstring for why), empty, or
                 # spatially-resolved (e.g. NumericalWellHistory.T_cells, one list
-                # per timestep) -- none of these fit a flat per-timestep table.
+                # per timestep), or a whole series per timestep (e.g.
+                # GringartenReservoirHistory.injection_step_starts) -- none of
+                # these fit a flat per-timestep table.
                 continue
             columns[_with_unit(f"{name}_{f.name}", f.name)] = {
                 round(time, _TIME_DECIMALS): value for time, value in zip(t_end, values, strict=True)
