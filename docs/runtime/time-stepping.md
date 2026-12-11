@@ -86,6 +86,22 @@ Two more rules are checked when the workflow is built:
 - A subsystem must be a contiguous run of `component_idx`, so the circuit passes through it once per step.
 - A component whose state partly lives in an external simulator (RAFT) can take only one step per interval, because that simulator commits a step only once the interval has converged.
 
+## A mass rate that changes over the run
+
+`sim_config.mass_rate` is one number for the whole run, or a schedule of rates at given times (in seconds), linear between them and held flat before the first time and after the last:
+
+```yaml
+sim_config:
+  mass_rate:
+    scheme: schedule
+    times: [0, 63_072_000, 630_720_000]   # 0, 2 and 20 years
+    values: [40.0, 60.0, 60.0]            # kg/s
+```
+
+The circuit carries one rate per sync interval: the schedule's time average over that interval. So with yearly steps, a ramp from 40 to 60 kg/s over the first two years runs at 45 kg/s in the first year and 55 kg/s in the second, and the mass circulated over the run is the schedule's whatever the grid. To follow a schedule more closely, use shorter steps where it changes. `mass_rate: 147.0` is shorthand for `{scheme: constant, value: 147.0}`.
+
+A component whose model holds only for a constant rate (`requires_constant_mass_rate`) refuses a schedule whose values change, with a `ConfigError`. The Gringarten reservoir (`variant: gringarten`, the EGS templates) is one: its heat model holds only for a constant flow.
+
 ## What a step does
 
 Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, the Gringarten reservoir's record of past injection temperatures, and RAFT's clock. No component stores a step length of its own.

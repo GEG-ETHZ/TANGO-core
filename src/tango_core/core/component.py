@@ -175,6 +175,11 @@ class Component(BaseModel, ABC, StateMethods):
     commits. Such a component can take only one step per sync interval,
     since a step cannot be accepted before the interval has converged."""
 
+    requires_constant_mass_rate: ClassVar[bool] = False
+    """Whether this component's model holds only for a mass flow rate that
+    does not change over the run. A run whose ``sim_config.mass_rate``
+    changes over time refuses such a component (``Workflow``)."""
+
     _held_records: list[tuple[TimeStep, list[Any]]] = PrivateAttr(default_factory=list)
     """Steps solved earlier in the current sync interval, each with a copy of
     the state ``record_step`` would have recorded for it (see ``hold_step_record``)."""

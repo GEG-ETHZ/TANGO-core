@@ -75,7 +75,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 import numpy as np
 import numpy.typing as npt
@@ -373,6 +373,10 @@ class GringartenReservoir(ReservoirComponent):
     injector to the producer, ``well_spacing`` apart. The rock between them
     is impermeable and stores heat as ``common.rock_density`` · ``common.rock_cp``.
     """
+
+    requires_constant_mass_rate: ClassVar[bool] = True
+    """The heat model takes β from the current step's mass rate for every
+    superposed term, so it holds only for a flow rate that does not change."""
 
     # ---- YAML configuration fields ----
     common: Common = Field(frozen=True)
