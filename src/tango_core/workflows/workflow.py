@@ -20,7 +20,7 @@ from tango_core.core.component import Component, FlowComponent
 from tango_core.core.errors import ConfigError
 from tango_core.core.specs import Common, Description, Layout, SimConfig
 from tango_core.orchestrators.system_bc_iteration import SystemBCIteration
-from tango_core.orchestrators.system_direct import SystemDirect
+from tango_core.orchestrators.system_direct import ShutIn, SystemDirect
 from tango_core.workflows.linked_quantities import resolve_linked_quantities
 
 logger = logging.getLogger(__name__)
@@ -289,6 +289,11 @@ class Workflow:
     def run(self) -> None:
         """Execute the full simulation."""
         self._orchestrator.run()
+
+    @property
+    def shut_in(self) -> ShutIn | None:
+        """When and why the plant stopped operating during the last ``run()``; None if it ran to the end."""
+        return self._orchestrator.shut_in
 
 
 # ---------------------------------------------------------------------------

@@ -54,6 +54,12 @@ just slurm-fetch opt_AGS_ORC_electric opt_hydro_sf_electric
 
 Name the applications to fetch, or pass `--all` for every one; with neither, nothing is fetched. An application with no `outputs/` on Euler is skipped. This copies each application's `outputs/`, job logs, and `dvc.lock`, plus Euler's DVC cache. Run `dvc push` afterwards so the results are kept; `just slurm-fetch --help` lists the options.
 
+The Euler checkout defaults to `~/tango-core`. If you ran the jobs from another checkout or worktree, name it with `--dir`, relative to your Euler home or absolute:
+
+```bash
+just slurm-fetch --dir=tango-core/dev-egs-gringarten opt_EGS_electric opt_CO2_EGS_electric
+```
+
 ## Troubleshooting
 
 | Symptom | Cause and fix |

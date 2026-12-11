@@ -31,7 +31,6 @@ from tango_core.core.errors import (
     FrackingViolationError,
     InvalidPowerStateError,
     NegativeNetPowerError,
-    NegativeNetThermalError,
     PassivePressureRiseError,
     TangoError,
     TESPyConvergenceError,
@@ -1046,13 +1045,17 @@ def test_depleted_plant_reports_its_own_failure_not_a_retried_pump() -> None:
     """A depleted ORC plant reports its ORC feed pump's failure, not a misleading retried-pump error.
 
     CO2_EGS_ORC_electric.yml at 80 kg/s cools its reservoir until, in year
-    16, the ORC loop's feed pump reports negative power. That isn't about
+    16, the ORC loop's feed pump reports negative power. That is raised, not
+    a shut-in: only negative net output is. It isn't about
     circulation_control, so the PumpOrValve fallback must not retry with it
     as a pump (which used to surface as "circulation_control reports P=...
-    (negative)").
+    (negative)"). Without its economic block: the economic component's
+    check of net power after the cooling towers would shut the plant in a
+    year earlier.
     """
     config = yaml.safe_load((TEMPLATES_DIR / "CO2_EGS_ORC_electric.yml").read_text(encoding="utf-8"))
     config["sim_config"]["mass_rate"] = 80
+    del config["economic"]
     with pytest.raises(InvalidPowerStateError, match="orc_feed_pump"):
         Workflow(config).run()
 
@@ -1080,7 +1083,7 @@ def test_pump_or_valve_does_not_retry_on_an_unrelated_invalid_state(
 
 
 def test_negative_net_power_is_checked_on_the_converged_timestep() -> None:
-    """``record()`` rejects a turbine plant whose converged net power is negative.
+    """``check_operable()``, which ``record()`` also calls, rejects a turbine plant whose converged net power is negative.
 
     The check runs once per timestep on the converged state, not inside
     ``solve()``, whose first passes start from a cold seed and can be briefly
@@ -1095,21 +1098,24 @@ def test_negative_net_power_is_checked_on_the_converged_timestep() -> None:
 
     surface.state.net_power_W.mark_stale()
     surface.state.net_power_W.update(-1.0e5)
-    with pytest.raises(NegativeNetPowerError, match="timestep 1"):
+    with pytest.raises(NegativeNetPowerError, match="is negative"):
         surface.record(1)
 
 
-def test_negative_net_thermal_is_infeasible() -> None:
-    """A depleted heat plant fails with NegativeNetThermalError instead of reporting negative heat.
+def test_negative_net_thermal_shuts_the_plant_in() -> None:
+    """A depleted heat plant is shut in with NegativeNetThermalError instead of reporting negative heat.
 
     CPG_direct_heat.yml at 110 kg/s cools its reservoir until, late in the
     run, the produced CO2 is too cool for the district-heating exchanger to
-    take any heat from it.
+    take any heat from it. Every heat output recorded before then is positive.
     """
     config = yaml.safe_load((TEMPLATES_DIR / "CPG_direct_heat.yml").read_text(encoding="utf-8"))
     config["sim_config"]["mass_rate"] = 110
-    with pytest.raises(NegativeNetThermalError, match="net_thermal_W"):
-        Workflow(config).run()
+    wf = Workflow(config)
+    wf.run()
+    assert wf.shut_in is not None
+    assert wf.shut_in.reason.startswith("NegativeNetThermalError")
+    assert all(q > 0 for q in _components(wf)["surface"].history.net_thermal_W[1:])
 
 
 def test_unconverged_tespy_solve_raises(monkeypatch: pytest.MonkeyPatch) -> None:
