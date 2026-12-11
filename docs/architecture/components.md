@@ -9,7 +9,7 @@ A TANGO system is a closed loop of components. Each component's `solve(inlet)` t
 flowchart TB
   surf("4 · Surface plant<br/>graph, TESPy")
   inj("0 · Injection well<br/>numerical | lumped")
-  res("1 · Reservoir<br/>lumped")
+  res("1 · Reservoir<br/>lumped | gringarten")
   pl("2 · Production well<br/>numerical | lumped")
   pu("3 · Production well + pump<br/>numerical | lumped")
   eco("Economics · doublet<br/>after the last timestep")
@@ -41,7 +41,7 @@ The circuit above is `templates/hydro_sf_electric.yml`. The four system types re
 | System | Example config | Fluid | What differs |
 |---|---|---|---|
 | Hydrothermal | `hydro_sf_electric.yml`, `hydro_df_electric.yml`, `hydro_ORC_electric.yml` | H₂O | Flash or ORC surface graph |
-| EGS | `EGS_electric.yml`, `EGS_direct_heat.yml` | H₂O | Stimulated (high-permeability) reservoir, pumped production well |
+| EGS | `EGS_electric.yml`, `EGS_direct_heat.yml` | H₂O | Stimulated reservoir as parallel fractures in hot rock (`gringarten`, Gringarten et al. 1975), pumped production well |
 | CPG | `CPG_electric.yml` | CO₂ | sCO₂ turbine and condenser, no pump |
 | AGS | `AGS_direct_heat.yml` | H₂O | Closed loop with no reservoir: injection well → `horizontal_well` → production well → surface |
 
@@ -72,7 +72,7 @@ In a doublet, `production_well_upper` is a `production_well_with_pump` in the H�
 | `production_well_with_pump` | `lumped`, `numerical` | `LumpedProductionWellWithPump`, `NumericalProductionWellWithPump` |
 | `horizontal_well` | `numerical` | `NumericalWell` |
 | `grouped_subsurface` | `numerical`, `raft` | `NumericalGroupedSubsurface`, `RaftGroupedSubsurface` |
-| `reservoir` | `lumped` | `LumpedReservoir` |
+| `reservoir` | `lumped`, `gringarten` | `LumpedReservoir` (Adams et al. 2015 depletion fit), `GringartenReservoir` (parallel fractures, Gringarten et al. 1975) |
 | `surface` | `graph` | `GraphSurface` |
 | `economic` | `doublet` | `DoubletEconomicComponent` |
 

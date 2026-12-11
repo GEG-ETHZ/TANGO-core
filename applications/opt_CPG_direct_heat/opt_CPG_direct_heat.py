@@ -39,8 +39,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from tango_core.components.surface.base import SurfaceComponent
-from tango_core.core.costs import SizingBasis
 from tango_core.core.policies import InjectionPolicy
 from tango_core.pymoo_api import ObjectiveScatter, ObjectiveSpec, OptApp, ParamSpec
 from tango_core.workflows.workflow import Workflow
@@ -170,13 +168,16 @@ class _EconomicStateEvaluate:
 
 @dataclass
 class _NegativeMeanThermalPowerEvaluate:
-    """Picklable ``ObjectiveSpec.evaluate``: ``-`` the surface's time-weighted mean net thermal output (W)."""
+    """Picklable ``ObjectiveSpec.evaluate``: ``-`` ``economic.state.net_thermal_W``.
+
+    The net heat LCOH divides by: averaged over the time the plant
+    operated, each step weighted by its length. A design that is shut in
+    early is penalized only through its LCOH, the annuity over its shorter
+    life, not by averaging zero heat into this objective.
+    """
 
     def __call__(self, wf: Workflow) -> float:
-        surface = wf._orchestrator.components["surface"]
-        if not isinstance(surface, SurfaceComponent):
-            raise TypeError(f"component 'surface' is a {type(surface).__name__}, not a SurfaceComponent.")
-        return -surface.net_output(SizingBasis.AVERAGE).thermal_W
+        return -float(wf.to_dict()["economic"]["state"]["net_thermal_W"])
 
 
 @dataclass
