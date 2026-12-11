@@ -20,11 +20,20 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from tango_core.components.reservoir.wellpattern_impedance import WellPattern
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.fluid_state import COOLPROP_BACKEND, CoolPropBackend
+from tango_core.core.mass_rate import AnyMassRate, ConstantMassRate, MassRate, MassRateScheme
 from tango_core.core.policies import InjectionPolicy
 from tango_core.core.time_stepping import FixedGrid, GridScheme, Subsystem, TimeStepping
 
@@ -440,9 +449,16 @@ class SimConfig(BaseModel):
     injection_mode: InjectionPolicy | None = None
     """Absent selects SystemDirect (no BC iteration); present selects
     SystemBCIteration."""
-    mass_rate: float | None = None
-    """Mass flow rate (kg/s), used every timestep. Required whenever
-    injection_mode is present."""
+    mass_rate: MassRate | None = None
+    """Mass flow rate of the circuit (kg/s). Required whenever
+    injection_mode is present, and refused without it: SystemDirect does
+    not set the circuit's flow, so the rate would be ignored. A number is one rate for the whole run;
+    ``{scheme: schedule, times: [...], values: [...]}`` gives rates at
+    times (s), linear between them;
+    ``{scheme: polynomial, coefficients: [...], duration: ...}`` gives
+    ``Σ c_k (t / duration)^k``, held after ``duration``. Each sync interval
+    runs at the scheme's time average over it, and the rate must be
+    positive over the whole run (see ``tango_core.core.mass_rate``)."""
     bc_checkpoint_idx: int | None = None
     """Required when injection_mode is present."""
 
@@ -475,6 +491,21 @@ class SimConfig(BaseModel):
             )
         # TODO: should we add warnings for large timesteps?
         return dt
+
+    @field_validator("mass_rate", mode="before")
+    @classmethod
+    def expand_constant_mass_rate(cls, value: Any) -> Any:
+        """Read a bare number as ``{scheme: constant, value: <number>}``."""
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return {"scheme": MassRateScheme.CONSTANT, "value": value}
+        return value
+
+    @field_serializer("mass_rate")
+    def dump_constant_mass_rate(self, value: AnyMassRate | None) -> Any:
+        """Write a constant rate back as the bare number, so a dumped config reads as it was written."""
+        if isinstance(value, ConstantMassRate):
+            return value.value
+        return value
 
     @field_validator("injection_mode", mode="before")
     @classmethod
@@ -552,19 +583,27 @@ class SimConfig(BaseModel):
 
     @model_validator(mode="after")
     def check_injection_mode_requirements(self) -> SimConfig:
-        """Require ``bc_checkpoint_idx`` and ``mass_rate`` whenever ``injection_mode`` is set.
+        """Require ``bc_checkpoint_idx`` and ``mass_rate`` whenever ``injection_mode`` is set, and ``mass_rate`` only then.
 
         ``injection_mode`` absent means ``SystemDirect`` (no BC iteration),
-        which needs neither.
+        which needs neither and never reads ``mass_rate``: a rate, or a
+        whole schedule, given without it would be silently ignored.
 
         Returns:
             ``self`` unchanged, once every applicable check has passed.
 
         Raises:
             ValueError: If ``injection_mode`` is set and ``bc_checkpoint_idx``
-                or ``mass_rate`` is absent.
+                or ``mass_rate`` is absent, or ``mass_rate`` is given without
+                ``injection_mode``.
         """
         if self.injection_mode is None:
+            if self.mass_rate is not None:
+                raise ValueError(
+                    "mass_rate is given but injection_mode is not: without injection_mode the run does not "
+                    "set the circuit's flow, so mass_rate would be ignored. Set injection_mode (manual or "
+                    "manual-fracking-check), or remove mass_rate.",
+                )
             return self
         if self.bc_checkpoint_idx is None:
             raise ValueError(

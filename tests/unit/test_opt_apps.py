@@ -23,8 +23,10 @@ from types import ModuleType
 import numpy as np
 import pandas as pd
 import pytest
+from pydantic import TypeAdapter
 
 from tango_core import pymoo_api
+from tango_core.core.mass_rate import MassRate, as_mass_rate
 from tango_core.pymoo_api import OptApp, ParamSpec
 from tango_core.workflows.workflow import Workflow
 
@@ -180,3 +182,61 @@ def test_hydro_df_flash_params_commute() -> None:
     for node in ("high_pressure_flash_valve", "low_pressure_flash_valve"):
         assert nodes_a[node]["p_out_megapascals"] == pytest.approx(nodes_b[node]["p_out_megapascals"])
     assert nodes_a["low_pressure_flash_valve"]["p_out_megapascals"] == pytest.approx(0.2)
+
+
+# ---------------------------------------------------------------------------
+# opt_hydro_sf_electric: the mass rate's decision variables follow its template
+# ---------------------------------------------------------------------------
+
+
+def _flow_params(mass_rate: object) -> dict[str, ParamSpec]:
+    """``opt_hydro_sf_electric._flow_params`` for a ``mass_rate`` written as in a config."""
+    _load("opt_hydro_sf_electric")
+    module = sys.modules["opt_hydro_sf_electric"]
+    scheme = (
+        as_mass_rate(mass_rate)
+        if isinstance(mass_rate, float)
+        else TypeAdapter(MassRate).validate_python(mass_rate)
+    )
+    params: dict[str, ParamSpec] = module._flow_params(scheme, (10.0, 150.0))
+    return params
+
+
+def test_hydro_sf_searches_the_rate_at_each_scheduled_time() -> None:
+    """The template's schedule at years 0, 5, 10, 15 and 20 gives one variable per time, with the flow bounds."""
+    app = _load("opt_hydro_sf_electric")
+    names = [p.name for p in app.param_specs()]
+    flow = [n for n in names if n.startswith("mass_rate")]
+    assert flow == [f"mass_rate_{y}y_kg_per_s" for y in (0, 5, 10, 15, 20)]
+    assert all(app.default_bounds[n] == (10.0, 150.0) for n in flow)
+
+
+def test_changing_the_schedules_times_changes_the_variables_without_code() -> None:
+    """A schedule at years 0 and 10 gives two flow variables."""
+    params = _flow_params({"scheme": "schedule", "times": [0.0, 10 * 31_536_000.0], "values": [100.0, 80.0]})
+    assert list(params) == ["mass_rate_0y_kg_per_s", "mass_rate_10y_kg_per_s"]
+
+
+def test_a_constant_template_keeps_the_one_mass_rate_variable() -> None:
+    """A number gives ``mass_rate_kg_per_s``, as before schedules."""
+    params = _flow_params(149.0)
+    assert list(params) == ["mass_rate_kg_per_s"]
+    cfg = {"sim_config": {"mass_rate": 149.0}}
+    assert params["mass_rate_kg_per_s"].apply(cfg, 80.0)["sim_config"]["mass_rate"] == 80.0
+
+
+def test_a_polynomial_template_gives_one_variable_per_coefficient() -> None:
+    """``c0`` takes the flow bounds, each higher coefficient plus or minus their span; apply and read round-trip."""
+    params = _flow_params({"scheme": "polynomial", "coefficients": [100.0, 0.0, 0.0], "duration": 6.3e8})
+    assert list(params) == ["mass_rate_c0_kg_per_s", "mass_rate_c1_kg_per_s", "mass_rate_c2_kg_per_s"]
+    assert params["mass_rate_c0_kg_per_s"].bounds == (10.0, 150.0)
+    assert params["mass_rate_c2_kg_per_s"].bounds == (-140.0, 140.0)
+    cfg = {
+        "sim_config": {
+            "mass_rate": {"scheme": "polynomial", "coefficients": [100.0, 0.0, 0.0], "duration": 6.3e8},
+        },
+    }
+    apply = params["mass_rate_c2_kg_per_s"].apply
+    cfg = apply(cfg, -25.0)
+    assert apply.read(cfg) == -25.0  # type: ignore[attr-defined]
+    assert cfg["sim_config"]["mass_rate"]["coefficients"] == [100.0, 0.0, -25.0]

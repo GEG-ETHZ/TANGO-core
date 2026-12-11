@@ -86,6 +86,38 @@ Two more rules are checked when the workflow is built:
 - A subsystem must be a contiguous run of `component_idx`, so the circuit passes through it once per step.
 - A component whose state partly lives in an external simulator (RAFT) can take only one step per interval, because that simulator commits a step only once the interval has converged.
 
+## A mass rate that changes over the run
+
+`sim_config.mass_rate` is one number for the whole run, a schedule, or a polynomial. A schedule gives rates at given times (in seconds), linear between them and held flat before the first time and after the last:
+
+```yaml
+sim_config:
+  mass_rate:
+    scheme: schedule
+    times: [0, 63_072_000, 630_720_000]   # 0, 2 and 20 years
+    values: [40.0, 60.0, 60.0]            # kg/s
+```
+
+The circuit carries one rate per sync interval: the schedule's time average over that interval. So with yearly steps, a ramp from 40 to 60 kg/s over the first two years runs at 45 kg/s in the first year and 55 kg/s in the second, and the mass circulated over the run is the schedule's whatever the grid. To follow a schedule more closely, use shorter steps where it changes. `mass_rate: 147.0` is shorthand for `{scheme: constant, value: 147.0}`.
+
+A polynomial gives a smooth rate with a few coefficients, in time normalized by a `duration`:
+
+```yaml
+sim_config:
+  mass_rate:
+    scheme: polynomial
+    coefficients: [40.0, 20.0]   # kg/s: 40 + 20 τ, τ = t / duration
+    duration: 63_072_000         # s, 2 years; the rate holds at 60 kg/s after it
+```
+
+The rate is `Σ c_k τ^k` with `τ = t / duration` up to `duration`, and its value at `duration` after it. Every coefficient is in kg/s: `c0` is the starting rate, and `c_k` the size of the k-th term at `duration`. This example runs the same as the schedule's ramp above, and each interval again runs at the polynomial's exact average over it.
+
+The rate must be positive over the whole run. A schedule's values are checked when the config is read. A polynomial can dip to zero or below between its ends, so the workflow finds its lowest rate over the run exactly (at an end, or where its derivative is zero) and raises `MassRateError` before running if that is not positive. An optimizer counts this as an infeasible design and keeps searching.
+
+A component whose model holds only for a constant rate (`requires_constant_mass_rate`) refuses a schedule or polynomial whose rate changes, with a `ConfigError`.
+
+An opt app can search the shape of the rate; see [Optimization](../guides/optimization.md#searching-the-shape-of-the-mass-rate).
+
 ## What a step does
 
 Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, and RAFT's clock. No component stores a step length of its own.
