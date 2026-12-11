@@ -88,9 +88,18 @@ Two more rules are checked when the workflow is built:
 
 ## What a step does
 
-Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, and RAFT's clock. No component stores a step length of its own.
+Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, the Gringarten reservoir's record of past injection temperatures, and RAFT's clock. No component stores a step length of its own.
 
 After an interval is accepted, every component records each of its steps in it: it appends its state to its history and the step to its `time_history`, so entry `i` of every history list belongs to step `i` of `time_history`, also under `save_interval` thinning. A component that took several steps in the interval keeps a copy of its state after each earlier step (`hold_step_record`), since later steps and later passes overwrite `state`; the copies from the accepted pass are recorded in order. Components on different grids therefore have histories of different lengths, each with its own time axis.
+
+## When a plant is shut in
+
+A plant whose produced fluid has cooled until its net output turns negative is shut in ([One run, end to end](one-run.md)). The grid sets how precisely that time is known:
+
+- The check runs once per sync interval, after the interval has converged, on each component's state at its last step in the interval. The earlier steps a subsystem takes within the interval are not checked.
+- When the check fails, or an interval fails to solve because a well's fluid turns two-phase, the whole interval is dropped: the shut-in time (`Workflow.shut_in.time`, the economics' `shut_in_time`) is the interval's start, and the plant is counted as operating up to there.
+
+So the time the plant operated is understated by up to one sync interval: with yearly steps, by up to a year, for a plant whose output turns negative just before the end of an interval. The LCOE leaves that interval out: its annuity is over the shorter time, and its average power omits the interval's output. On a single grid each step is an interval; with several subsystems the interval is the span between sync times, which can be much longer than any one step. Grids that share no step end but the last make the whole run one interval, and negative output is then always raised, as in a first interval. To place a shut-in more precisely, use shorter steps where it is expected, for example with a `times` grid that refines the later years.
 
 ## Combining steps
 

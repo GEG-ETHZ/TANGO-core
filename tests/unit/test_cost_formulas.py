@@ -479,13 +479,13 @@ _SURFACE_COST_PINS: dict[str, tuple[float, float, float]] = {
     "CO2_AGS_ORC_electric.yml": (2440823.721918928, 8384626.710651917, 987314.649341166),
     "CO2_AGS_direct_heat.yml": (1126846.834616096, 6777594.027208533, 0.0),
     "CO2_AGS_electric.yml": (7478242.287114186, 8547450.250493165, 2409147.817948526),
-    "CO2_EGS_ORC_electric.yml": (4150245.3235198315, 569926.8838191801, 1128309.9418540017),
-    "CO2_EGS_direct_heat.yml": (1040954.4889539955, 492472.7955603902, -24502.484378112644),
-    "CO2_EGS_electric.yml": (17154474.63866405, 853774.6649891473, 6467327.231880629),
+    "CO2_EGS_ORC_electric.yml": (4083843.204185466, 173713.71418808607, 1128644.7647299187),
+    "CO2_EGS_direct_heat.yml": (1026283.2583489745, 150105.70808680696, -24372.029590703074),
+    "CO2_EGS_electric.yml": (13144321.906930175, 193489.99273778815, 3333290.1099978373),
     "CPG_direct_heat.yml": (3224704.2231143215, 628412.7418120608, -104082.61894184412),
     "CPG_electric.yml": (8269550.988603442, 1072395.9234325432, 1392986.420126196),
-    "EGS_direct_heat.yml": (0.0, 303006.2140812491, -780051.368121928),
-    "EGS_electric.yml": (18522762.129679434, 301802.8649273129, 6106250.354480337),
+    "EGS_direct_heat.yml": (0.0, 92356.29405196472, -683832.2655408602),
+    "EGS_electric.yml": (14015683.155187069, 91261.38537556276, 4187949.464175604),
     "hydro_ORC_electric.yml": (9796105.963757006, 653872.757526172, 7384122.015053317),
     "hydro_df_electric.yml": (23223551.116622478, 423371.3875362393, 7954866.10593522),
     "hydro_direct_heat.yml": (28975.87419921746, 447722.2540509238, -1762537.2841970122),
@@ -504,9 +504,9 @@ _LOOP_FRICTION_PINS: dict[str, float] = {
     "CO2_AGS_ORC_electric.yml": 327839.5240323699,
     "CO2_AGS_direct_heat.yml": 4818392.201954399,
     "CO2_AGS_electric.yml": 280109.2217650482,
-    "CO2_EGS_ORC_electric.yml": 1722698.2463725118,
-    "CO2_EGS_direct_heat.yml": 1297561.25612472,
-    "CO2_EGS_electric.yml": 1466644.8040636645,
+    "CO2_EGS_ORC_electric.yml": 1433170.5913813165,
+    "CO2_EGS_direct_heat.yml": 1204743.8565885301,
+    "CO2_EGS_electric.yml": 8111022.008081335,
     "CPG_direct_heat.yml": 1805944.1639914345,
     "CPG_electric.yml": 1823516.5941740319,
     "EGS_direct_heat.yml": 0.0,
@@ -911,6 +911,8 @@ def _costs_with_save_interval(save_interval: int | None) -> tuple[dict[str, list
     """
     cfg = yaml.safe_load((_TEMPLATES / "EGS_electric.yml").read_text(encoding="utf-8"))
     cfg["sim_config"]["num_tsteps"] = 6
+    # Above the template's production wellhead pressure (4.4 MPa in year 1), so the downhole pump runs.
+    cfg["sim_config"]["target_extraction_pressure"] = 5_000_000
     for block in cfg["components"].values():
         block["save_interval"] = save_interval
     wf = Workflow(cfg)

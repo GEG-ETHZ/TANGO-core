@@ -25,6 +25,7 @@ import pandas as pd
 import pytest
 
 from tango_core import pymoo_api
+from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.pymoo_api import OptApp, ParamSpec
 from tango_core.workflows.workflow import Workflow
 
@@ -73,6 +74,40 @@ def test_param_apply_round_trips(name: str) -> None:
         cfg = spec.apply(cfg, value)
         assert spec.read is not None
         assert spec.read(cfg) == pytest.approx(value), f"{name}: {spec.name}"
+
+
+_POWER_OBJECTIVES = {"negative_mean_power_W": "net_power_W", "negative_mean_thermal_power_W": "net_thermal_W"}
+"""Each app's mean-power objective and the economic output it must equal."""
+
+
+@pytest.mark.parametrize("name", _APP_NAMES)
+def test_power_objective_is_the_net_output_the_lcoe_divides_by(name: str) -> None:
+    """The mean-power objective is the economics' time-weighted net output, the LCOE's denominator.
+
+    It is averaged over the time the plant operated, so a design shut in
+    early is penalized only through its LCOE. Run on an uneven grid (a
+    short step, then a long one), where a plain mean of the per-step
+    history would differ.
+    """
+    app = _load(name)
+    cfg = app.base_config()
+    sim_config = cfg["sim_config"]
+    sim_config.pop("num_tsteps", None)
+    sim_config.pop("dt_years", None)
+    times = [0.25 * YEAR_TO_SECOND, 2.0 * YEAR_TO_SECOND]
+    sim_config["time_stepping"] = {
+        "subsystems": {
+            "all": {"components": list(cfg["components"]), "grid": {"scheme": "times", "times": times}},
+        },
+    }
+    wf = Workflow(cfg)
+    wf.run()
+
+    state = wf.to_dict()["economic"]["state"]
+    objectives = [o for o in app.objective_specs if o.name in _POWER_OBJECTIVES]
+    assert len(objectives) == 1, f"{name}: expected one mean-power objective"
+    objective = objectives[0]
+    assert objective.evaluate(wf) == pytest.approx(-state[_POWER_OBJECTIVES[objective.name]], rel=1e-12)
 
 
 @pytest.mark.slow

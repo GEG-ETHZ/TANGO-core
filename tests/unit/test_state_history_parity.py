@@ -21,6 +21,7 @@ import typing
 
 import pytest
 
+from tango_core.components.reservoir.gringarten import GringartenReservoirHistory, GringartenReservoirState
 from tango_core.components.reservoir.lumped import LumpedReservoirHistory, LumpedReservoirState
 from tango_core.components.surface.graph import GraphSurfaceHistory, GraphSurfaceState
 from tango_core.components.well.grouped_subsurface import GroupedSubsurfaceHistory, GroupedSubsurfaceState
@@ -51,6 +52,7 @@ _PAIRS: list[tuple[type, type]] = [
     (ProductionWellWithPumpState, ProductionWellWithPumpHistory),
     (NumericalWellState, NumericalWellHistory),
     (LumpedReservoirState, LumpedReservoirHistory),
+    (GringartenReservoirState, GringartenReservoirHistory),
     (GraphSurfaceState, GraphSurfaceHistory),
     (GroupedSubsurfaceState, GroupedSubsurfaceHistory),
     (RaftWrapperState, RaftWrapperHistory),

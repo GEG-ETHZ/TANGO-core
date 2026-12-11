@@ -69,6 +69,7 @@ from tango_core.core.economic_constants import (
     X_IC_WELLS,
     X_PC_WELLS,
 )
+from tango_core.core.errors import NegativeNetPowerError
 from tango_core.core.locked_state import LockedState
 from tango_core.core.policies import MainProduct, ProjectMaturity
 from tango_core.core.state_methods import StateMethods
@@ -123,11 +124,20 @@ class EconomicState(StateMethods):
     CAPEX_total: LockedState[float] = field(default_factory=_ls)
     """Sum of all CAPEX categories above ($)."""
     net_power_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Run-averaged net electric power after parasitic loads (W)."""
+    """Net electric power after parasitic loads, averaged over the time the plant operated,
+    up to a shut-in (W)."""
     net_thermal_W: LockedState[float] = field(default_factory=_ls)  # noqa: N815
-    """Run-averaged net thermal power (W)."""
+    """Net thermal power, averaged over the time the plant operated, up to a shut-in (W)."""
+    shut_in_time: LockedState[float] = field(default_factory=lambda: _ls(float("inf")))
+    """When the plant stopped operating before the end of the run (s); infinite if it never did.
+    The start of the sync interval whose check failed, so known to within one interval.
+    See ``SystemDirect.run``."""
+    operating_fraction: LockedState[float] = field(default_factory=lambda: _ls(1.0))
+    """Share of the lifetime the plant operated, 1 without a shut-in (dimensionless); up to one
+    sync interval short, like ``shut_in_time``."""
     LCOE: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
-    """Levelized cost of the main product, electricity or heat ($/kWh); NaN when undefined."""
+    """Levelized cost of the main product, electricity or heat ($/kWh), over the years the plant
+    operated; NaN when undefined. See ``_compute_lcoe``."""
     specific_investment_cost: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
     """CAPEX_total per unit of main-product power ($/kW) -- see ``_compute_specific_investment_cost``."""
     OPEX: LockedState[float] = field(default_factory=lambda: _ls(float("nan")))
@@ -185,23 +195,37 @@ class DoubletEconomicComponent(EconomicComponent):
     state: EconomicState = Field(default_factory=EconomicState)
     """Final economic results, computed once after the last timestep."""
 
-    def solve(self, components: Mapping[str, FlowComponent], lifetime: float) -> None:
+    def solve(
+        self,
+        components: Mapping[str, FlowComponent],
+        lifetime: float,
+        *,
+        operating_fraction: float = 1.0,
+        shut_in_time: float = math.inf,
+    ) -> None:
         """Compute CAPEX and LCOE from the other components' results.
 
         Args:
             components: Every flow component in the run, keyed by YAML name.
-            lifetime: Project lifetime (s), where the run's time grid ends;
-                the discounting runs over it.
+            lifetime: Project lifetime (s), where the run's time grid ends.
+            operating_fraction: Share of the lifetime the plant operated
+                before a shut-in, 1 if it ran to the end. The discounting
+                runs over that share of the lifetime.
+            shut_in_time: When the plant was shut in (s), infinite if it
+                ran to the end.
 
         Raises:
-            ValueError: ``lifetime`` is not a positive finite number.
+            ValueError: ``lifetime`` is not a positive finite number, or
+                ``operating_fraction`` is not in (0, 1].
 
         """
         if not (math.isfinite(lifetime) and lifetime > 0.0):
             raise ValueError(
                 f"The project lifetime must be a positive finite number of seconds, got {lifetime!r}.",
             )
-        project_years = lifetime / YEAR_TO_SECOND
+        if not 0.0 < operating_fraction <= 1.0:
+            raise ValueError(f"The operating fraction must be in (0, 1], got {operating_fraction!r}.")
+        operating_years = operating_fraction * lifetime / YEAR_TO_SECOND
         s = self.state
 
         drilling = [quantity for c in components.values() for quantity in c.drilling_quantities()]
@@ -240,6 +264,7 @@ class DoubletEconomicComponent(EconomicComponent):
         fixed_om = sum((i.fixed_om_usd_per_year for i in items if i.om_basis is OmBasis.FIXED), start=0.0)
         parasitic_w = sum((i.parasitic_power_W for i in averaged), start=0.0)
 
+        # Averaged over the accepted steps, which end at a shut-in: the time the plant operated.
         net_power_w, net_thermal_w = self._read_net_power(surface, parasitic_w)
         annual_om = self._compute_opex(capex_total, om_capex, fixed_om, net_power_w, net_thermal_w)
 
@@ -251,11 +276,64 @@ class DoubletEconomicComponent(EconomicComponent):
         s.CAPEX_total.update(capex_total)
         s.net_power_W.update(net_power_w)
         s.net_thermal_W.update(net_thermal_w)
-        s.LCOE.update(self._compute_lcoe(capex_total, annual_om, net_power_w, net_thermal_w, project_years))
+        s.shut_in_time.update(shut_in_time)
+        s.operating_fraction.update(operating_fraction)
+        s.LCOE.update(self._compute_lcoe(capex_total, annual_om, net_power_w, net_thermal_w, operating_years))
         s.specific_investment_cost.update(
             self._compute_specific_investment_cost(capex_total, net_power_w, net_thermal_w),
         )
         s.OPEX.update(annual_om)
+
+    def check_net_output(self, components: Mapping[str, FlowComponent]) -> None:
+        """Raise if the plant's net electric power, after its parasitic loads, is negative in the interval just solved.
+
+        Checked only for ``main_product: electricity``. It is the net power
+        ``net_power_W`` averages, for the step last solved
+        (``SizingBasis.LAST_STEP``): the surface plant's net power less the
+        parasitic power of every component's cost items (cooling-tower fans,
+        downhole pumps), which the surface plant's own check
+        (``GraphSurface.check_operable``) does not see.
+
+        Args:
+            components: Every flow component in the run, keyed by YAML name.
+
+        Raises:
+            NegativeNetPowerError: With the surface plant's net power and each parasitic load.
+        """
+        if self.main_product is not MainProduct.ELECTRICITY:
+            return
+        net_w, surface_w, loads = self._net_power_now(components)
+        if net_w < 0:
+            listed = ", ".join(f"{name} {power_w:.1f} W" for name, power_w in loads.items()) or "none"
+            raise NegativeNetPowerError(
+                f"plant net_power_W={net_w:.1f} W after parasitic loads is negative: surface plant "
+                f"{surface_w:.1f} W, less parasitic loads ({listed}) -- the plant consumes more electricity "
+                "than it generates.",
+            )
+
+    def _net_power_now(
+        self,
+        components: Mapping[str, FlowComponent],
+    ) -> tuple[float, float, dict[str, float]]:
+        """``(net, surface plant, parasitic loads by item)`` electric power (W) in the step last solved.
+
+        ``net`` is the surface plant's net power less every parasitic load:
+        the sum ``solve`` averages over the run. Loads are keyed
+        ``<component>:<item>``; those of 0 W are left out.
+        """
+        surface = next((c for c in components.values() if isinstance(c, SurfaceComponent)), None)
+        if surface is None:
+            return 0.0, 0.0, {}
+        context = CostContext(startup_pump_power_fraction=self.startup_pump_power_fraction)
+        loads = {
+            f"{name}:{item.name}": item.parasitic_power_W
+            for name, c in components.items()
+            for item in c.cost_items(SizingBasis.LAST_STEP, context)
+            if item.parasitic_power_W != 0.0
+        }
+        parasitic_w = sum(loads.values(), start=0.0)
+        net_w, _thermal_w = self._read_net_power(surface, parasitic_w, SizingBasis.LAST_STEP)
+        return net_w, net_w + parasitic_w, loads
 
     def _loop_friction_loss(self, components: Mapping[str, FlowComponent]) -> float:
         """The pressure (Pa) a pump must supply to start the circuit's flow, per ``startup_pump_sizing``.
@@ -380,8 +458,13 @@ class DoubletEconomicComponent(EconomicComponent):
     # LCOE (economic.py:588-634)
     # ------------------------------------------------------------------
 
-    def _read_net_power(self, surface: SurfaceComponent | None, parasitic_w: float) -> tuple[float, float]:
-        """Run-averaged net electric and thermal power (W).
+    def _read_net_power(
+        self,
+        surface: SurfaceComponent | None,
+        parasitic_w: float,
+        basis: SizingBasis = SizingBasis.AVERAGE,
+    ) -> tuple[float, float]:
+        """Net electric and thermal power (W), run-averaged for ``SizingBasis.AVERAGE``.
 
         Net electric power is the surface's own net output less the
         parasitic power of every component's cost items: the cooling
@@ -396,10 +479,11 @@ class DoubletEconomicComponent(EconomicComponent):
         Args:
             surface: The plant, or ``None`` for a run without one (net output 0).
             parasitic_w: Summed ``parasitic_power_W`` of every component's cost items.
+            basis: The same basis the cost items were sized on.
         """
         if surface is None:
             return 0.0, 0.0
-        output = surface.net_output(SizingBasis.AVERAGE)
+        output = surface.net_output(basis)
         return output.electric_W - parasitic_w, output.thermal_W
 
     def _compute_lcoe(
@@ -410,11 +494,17 @@ class DoubletEconomicComponent(EconomicComponent):
         net_thermal_w: float,
         project_years: float,
     ) -> float:
-        r"""``(CAPEX*CRF + O&M) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``.
+        r"""``(CAPEX*CRF + O&M) / (main_product*W_TO_KW*CF*YEAR_TO_HOUR)``, over the years the plant operated.
 
-        ``annual_om`` is the net annual O&M from ``_compute_opex``.
-        ``project_years`` is ``t`` in the capital recovery factor: the
-        project lifetime, where the run's time grid ends.
+        ``CRF = d(1+d)^t / ((1+d)^t - 1)`` is the capital recovery factor:
+        the annuity that repays CAPEX at discount rate ``d`` over ``t``
+        years. ``t`` is ``project_years``, the time the plant operated: the
+        project lifetime, where the run's time grid ends, or the time up to
+        a shut-in. ``annual_om``, the net annual O&M from ``_compute_opex``,
+        and the main product's power (averaged over the same years) are per
+        operating year, so a shut-in plant repays its full CAPEX, and pays
+        O&M, over the years it produced, and nothing is charged after it
+        stops.
 
         Guards ``CAPEX <= 0`` and also ``main_power_w <= 0`` → NaN, since a
         negative net power (a real, observed case, ~53/500 designs in the

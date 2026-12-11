@@ -18,11 +18,12 @@ from tango_core.core.time_stepping import TimeStep
 class ReservoirComponent(FlowComponent):
     """Abstract base for all reservoir components.
 
-    External simulators (CMG, MOOSE) are meant to implement this interface
-    as adapters; none exists yet, so ``LumpedReservoir`` is the only
-    implementation. The native implementation assumes incompressible 1D
-    Darcy flow;
-    external simulators may relax this assumption during transients.
+    Implemented by ``LumpedReservoir`` and ``GringartenReservoir``. External
+    simulators (CMG, MOOSE) are meant to implement this interface as
+    adapters; none exists yet. The native implementations assume
+    incompressible steady flow, through porous rock (``LumpedReservoir``) or
+    through fractures (``GringartenReservoir``); external simulators may
+    relax this assumption during transients.
     """
 
     prev: int = Field(frozen=True)
@@ -31,12 +32,6 @@ class ReservoirComponent(FlowComponent):
     """Circuit index of the downstream component."""
     reservoir_depth: PositiveFloat = Field(frozen=True)
     """Depth of the reservoir mid-point (m)."""
-    thickness: PositiveFloat = Field(frozen=True)
-    """Reservoir thickness (m)."""
-    permeability: PositiveFloat = Field(frozen=True)
-    """Reservoir permeability (m²)."""
-    porosity: PositiveFloat = Field(frozen=True)
-    """Reservoir porosity (dimensionless)."""
     hydro_static_pressure: PositiveFloat = Field(frozen=True)
     """Hydrostatic pressure at reservoir depth (Pa), used only for the
     fracking-safety ceiling. Derived from the config as ``brine_density ×
@@ -55,6 +50,24 @@ class ReservoirComponent(FlowComponent):
     """Gravitational acceleration (m/s²) — defaults to core/constants.py's
     GRAVITY, overridable per reservoir since gravity varies regionally."""
 
+    @property
+    def allowed_over_pressure(self) -> float:
+        """Pressure the injection may add above hydrostatic before the rock fractures (Pa)."""
+        return self.over_pressure_percentage / 100.0 * self.hydro_static_pressure
+
     @abstractmethod
     def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """Compute and return the reservoir outlet state from the injection inlet state."""
+
+    @abstractmethod
+    def fracking_flow_threshold(self, wellbore_diameter: float, mu: float, rho: float) -> float:
+        """Largest mass rate the reservoir takes before its pressure drop exceeds ``allowed_over_pressure`` (kg/s).
+
+        The flow-induced half of the fracking limit, checked by
+        ``SystemBCIteration``. Each reservoir answers from its own flow model.
+
+        Args:
+            wellbore_diameter: Injection well diameter (m).
+            mu: Fluid dynamic viscosity at the injection well outlet (Pa·s).
+            rho: Fluid density at the injection well outlet (kg/m³).
+        """

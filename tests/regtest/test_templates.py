@@ -43,6 +43,7 @@ from tango_core.workflows.workflow import Workflow
 
 TEMPLATES_DIR = Path(__file__).parents[2] / "templates"
 
+
 # (filename, golden LCOE)
 # Values captured by actually running each config at its own
 # sim_config.num_tsteps -- see this module's own docstring for how/why.
@@ -54,27 +55,30 @@ _CONFIGS: list[tuple[str, float]] = [
     ("CO2_AGS_direct_heat.yml", 0.3919058212077556),
     ("CO2_AGS_electric.yml", 1.6748155016317554),
     ("CO2_AGS_ORC_electric.yml", 4.051784989029458),
-    ("CO2_EGS_direct_heat.yml", 0.2808758971826794),
-    ("CO2_EGS_electric.yml", 0.4216569820790041),
-    ("CO2_EGS_ORC_electric.yml", 1.389032062027773),
+    ("CO2_EGS_direct_heat.yml", 0.1480586714461803),
+    ("CO2_EGS_electric.yml", 0.3123410411607279),  # opt app Pareto pick at abf6bab (F37)
+    ("CO2_EGS_ORC_electric.yml", 0.802879484728631),
     ("CPG_direct_heat.yml", 0.06173547537113644),
     ("CPG_electric.yml", 0.3433984224181629),
-    ("EGS_direct_heat.yml", 0.09220403151106003),
-    ("EGS_electric.yml", 1.2633637234907646),
-    ("hydro_df_electric.yml", 0.5059953276238849),
+    ("EGS_direct_heat.yml", 0.05510589006147014),
+    ("EGS_electric.yml", 0.3696602152639796),  # opt app Pareto pick at abf6bab (F37)
+    ("hydro_df_electric.yml", 0.33335727276350396),
     ("hydro_direct_heat.yml", 0.03602239414088796),
     ("hydro_ORC_electric.yml", 0.36866952744674497),
-    ("hydro_sf_electric.yml", 0.5472183124280516),
+    ("hydro_sf_electric.yml", 0.38549452813781704),
     # A change detector only: five-spot economics and well flows are still
     # those of a single doublet (#109), so this LCOE isn't a valid cost.
     ("hydro_sf_electric_5spot.yml", 0.8348767163053652),
 ]
 
 
+_IDS = [name for name, _ in _CONFIGS]
+
+
 def test_every_template_is_covered() -> None:
     """Every templates/*.yml is in _CONFIGS above."""
     on_disk = {p.name for p in TEMPLATES_DIR.glob("*.yml")}
-    covered = {name for name, _ in _CONFIGS}
+    covered = set(_IDS)
     missing = on_disk - covered
     assert not missing, (
         f"templates/ has file(s) with no regression coverage: {sorted(missing)} -- "
@@ -105,7 +109,7 @@ _MIN_RELATIVE_SPREAD = 1e-2
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize(("filename", "reference_lcoe"), _CONFIGS, ids=[c[0] for c in _CONFIGS])
+@pytest.mark.parametrize(("filename", "reference_lcoe"), _CONFIGS, ids=_IDS)
 def test_template_full_run(
     filename: str,
     reference_lcoe: float,

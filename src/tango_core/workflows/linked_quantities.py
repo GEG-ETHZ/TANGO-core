@@ -23,8 +23,9 @@ name:
 - **Doublet** (``reservoir``, ``injection_well``, ``production_well_lower``,
   ``production_well_upper``): ``reservoir_depth`` = injection well length =
   upper + lower production segment lengths; the lower segment starts where
-  the upper one ends; ``well_eff_diameter`` is the mean of the injection and
-  production well diameters; ``hydro_static_pressure`` = ``brine_density``
+  the upper one ends; ``well_eff_diameter``, for a reservoir that has one,
+  is the mean of the injection and production well diameters;
+  ``hydro_static_pressure`` = ``brine_density``
   x ``gravity`` x ``reservoir_depth``.
 - **AGS closed loop** (``injection_well``, ``horizontal_well``,
   ``production_well``): both vertical wells have the loop's depth as their
@@ -45,6 +46,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.core.constants import GRAVITY
 from tango_core.core.errors import ConfigError
 
@@ -100,6 +102,18 @@ def _dotted(path: Path) -> str:
     return ".".join(path)
 
 
+def _declares(component: Any, field: str) -> bool:
+    """Whether the class a component block names (by ``type`` and ``variant``) has the config field ``field``.
+
+    An unknown type or variant counts as declaring it, so ``Workflow`` still
+    reports the bad name itself rather than a missing linked value.
+    """
+    if not isinstance(component, dict):
+        return True
+    cls = COMPONENT_REGISTRY.get((str(component.get("type")), str(component.get("variant", "lumped"))))
+    return cls is None or field in cls.model_fields
+
+
 def _relations(cfg: dict[str, Any]) -> list[_Relation]:
     components = cfg.get("components")
     if not isinstance(components, dict):
@@ -132,15 +146,6 @@ def _relations(cfg: dict[str, Any]) -> list[_Relation]:
                 inverse=lambda lower, u: lower + u,
             ),
             _Relation(
-                (*c, "reservoir", "well_eff_diameter"),
-                (
-                    _Source((*c, "injection_well", "diameter")),
-                    _Source((*c, "production_well_lower", "diameter")),
-                ),
-                lambda inj, prod: 0.5 * (inj + prod),
-                "the reservoir impedance uses the mean of the injection and production well diameters",
-            ),
-            _Relation(
                 (*c, "reservoir", "hydro_static_pressure"),
                 (
                     _Source((*c, "reservoir", "brine_density"), default=1000.0),
@@ -151,6 +156,18 @@ def _relations(cfg: dict[str, Any]) -> list[_Relation]:
                 "hydrostatic pressure at the reservoir is brine_density x gravity x reservoir_depth",
             ),
         ]
+        if _declares(components["reservoir"], "well_eff_diameter"):
+            relations.append(
+                _Relation(
+                    (*c, "reservoir", "well_eff_diameter"),
+                    (
+                        _Source((*c, "injection_well", "diameter")),
+                        _Source((*c, "production_well_lower", "diameter")),
+                    ),
+                    lambda inj, prod: 0.5 * (inj + prod),
+                    "the reservoir impedance uses the mean of the injection and production well diameters",
+                ),
+            )
     loop_prefixes: list[Path] = []
     if {"injection_well", "horizontal_well", "production_well"} <= set(components):
         loop_prefixes.append(c)
