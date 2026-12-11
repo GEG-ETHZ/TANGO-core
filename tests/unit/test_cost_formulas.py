@@ -535,12 +535,14 @@ _NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
 def test_template_surface_costs_are_unchanged(template: str) -> None:
     """The surface's cost items give each template the plant and pipe CAPEX and net power it had before.
 
-    The run also gives each template's loop friction, the pressure a startup pump must supply.
+    Sized on the average, the basis these were captured on. The run also gives each template's loop
+    friction, the pressure a startup pump must supply.
     """
     if template in _NEEDS_RAFT:
         pytest.importorskip("geg_raft")
     cfg = yaml.safe_load((_TEMPLATES / template).read_text(encoding="utf-8"))
     cfg["sim_config"]["num_tsteps"] = 2
+    cfg["economic"]["sizing_basis"] = "average"
     wf = Workflow(cfg)
     wf.run()
     economic = wf._economic
@@ -849,7 +851,7 @@ def test_heat_exchanger_priced_on_area() -> None:
     """``cost_basis: area`` records TESPy's kA and prices the area ``kA / U``; the economic CAPEX includes it."""
     u_w_per_m2k = 800.0
     cfg = _orc_with("evaporator", cost_basis="area", overall_heat_transfer_coefficient_W_per_m2K=u_w_per_m2k)
-    cfg["economic"].update(hx_area_cost_usd_per_m2=300.0, hx_fixed_cost_usd=1.0e4)
+    cfg["economic"].update(hx_area_cost_usd_per_m2=300.0, hx_fixed_cost_usd=1.0e4, sizing_basis="average")
     wf = Workflow(cfg)
     wf.run()
     surface = wf._orchestrator.components["surface"]
@@ -916,13 +918,21 @@ def _costs_with_save_interval(save_interval: int | None) -> tuple[dict[str, list
     wf = Workflow(cfg)
     wf.run()
     components = wf._orchestrator.components
-    items = {name: c.cost_items(SizingBasis.AVERAGE, CostContext()) for name, c in components.items()}
+    items = {
+        name: [
+            *c.cost_items(SizingBasis.AVERAGE, CostContext()),
+            *c.cost_items(SizingBasis.PEAK, CostContext()),
+        ]
+        for name, c in components.items()
+    }
     return items, wf.to_dict()["economic"]["state"]
 
 
 @pytest.mark.parametrize("save_interval", [3, None])
 def test_recording_less_of_the_run_does_not_change_costs(save_interval: int | None) -> None:
-    """Every cost item and economic result is the same at ``save_interval: 3`` or ``None`` as at 1."""
+    """Every cost item, on the average and the peak, and every economic result is the same at
+    ``save_interval: 3`` or ``None`` as at 1.
+    """
     items, economic = _costs_with_save_interval(save_interval)
     reference_items, reference_economic = _costs_with_save_interval(1)
     assert items == reference_items

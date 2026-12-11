@@ -404,7 +404,7 @@ class LumpedProductionWellWithPump(WellComponent):
     """Per-timestep record of the well state."""
 
     def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
-        """Report the downhole pump's electricity draw, averaged over every one of this well's steps.
+        """Report the downhole pump's electricity draw, reduced by ``basis`` over every one of this well's steps.
 
         Args:
             basis: Which part of the run sizes the pump.

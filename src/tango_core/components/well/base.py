@@ -154,6 +154,8 @@ class WellComponent(FlowComponent):
         match basis:
             case SizingBasis.AVERAGE:
                 power_w = self.sizing.mean("pump_power_watts")
+            case SizingBasis.PEAK:
+                power_w = self.sizing.peak("pump_power_watts")
             case SizingBasis.LAST_STEP:
                 power_w = self.state.pump_power_watts.get_fresh()
         return CostItem(

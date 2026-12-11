@@ -10,7 +10,7 @@ flowchart TB
   solve["component.solve(inlet, step): advance by step.dt"]:::code
   sync["sync_stream: a stream into another subsystem, by its SyncRule"]:::code
   rec["record(interval): sizing every step; history + time_history every save_interval"]:::code
-  econ["economics: each component's time-weighted means, from sizing"]:::econ
+  econ["economics: each component's peaks and time-weighted means, from sizing"]:::econ
   cfg --> steps --> solve --> rec --> econ
   solve --> sync --> solve
   classDef code  fill:#FFFFFF,stroke:#DADCE0,color:#202124,font-size:15px
