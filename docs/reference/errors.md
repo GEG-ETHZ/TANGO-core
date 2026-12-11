@@ -39,6 +39,10 @@ Paths are under `src/tango_core/`. A *config* cause means a different config can
 
 `TangoError`, `TESPyError`, and `LockedStateError` are base classes: they are never raised themselves, and catching one catches its whole family. `ComponentSolveError` is defined and exported but has no `raise` site.
 
+## A plant that stops operating
+
+Three run-stage errors can end a plant's operation without ending the run. Two are `NegativeNetPowerError` and `NegativeNetThermalError`, raised when a converged interval's net output is negative: net heat, or net power after every parasitic load (the surface plant's pumps, cooling towers, condensers and downhole pumps). After the first sync interval, when the produced fluid reaching the surface plant is cooler than in the first interval, the plant is shut in instead: `Workflow.run()` returns normally, and `Workflow.shut_in` gives the time, the error and the two temperatures ([One run, end to end](../runtime/one-run.md)). The list is `SHUT_IN_ERRORS` in `orchestrators/system_direct.py`. The third is `SaturationError`, raised while an interval solves when a well's fluid turns two-phase: after the first interval, when the produced fluid of the last accepted interval was cooler than in the first, the plant is shut in at that interval's start (`SHUT_IN_SOLVE_ERRORS`). Cooled CO2, approaching its critical temperature, goes two-phase in the production well before its net power turns negative. In the first interval, or when the fluid has not cooled, all three are raised. Every other error is raised whenever it occurs, including those a cooling plant may meet, such as the rest of the `InvalidPowerStateError` family (a pump that would have to generate power), `WellPressureCollapseError`, `CoolPropError`, `ConvergenceError` and the `TESPyError` family: the error, not a shut-in, is what shows whether cooling, a model limit or a bug caused it.
+
 ## Catching errors
 
 ```python
@@ -58,6 +62,6 @@ except TangoError as exc:
 
 Not every failure is a `TangoError`. A few invalid configs raise a plain `ValueError` or `KeyError`, for example an unknown node type in the plant graph, and a bug can raise anything. `tango_core run` ends both with exit code `1` and a traceback.
 
-An optimization treats the run-stage errors with a *config* cause as an infeasible design and keeps searching; `ConfigError` and the `LockedStateError` family stop it. The list is `INFEASIBLE_DESIGN_EXCEPTIONS` in [`pymoo_api`](optimization.md).
+An optimization treats the run-stage errors with a *config* cause as an infeasible design and keeps searching; `ConfigError` and the `LockedStateError` family stop it. A design whose plant is shut in after its first interval is not infeasible: its LCOE is an annuity over the years it operated. The list is `INFEASIBLE_DESIGN_EXCEPTIONS` in [`pymoo_api`](optimization.md).
 
 How an error collects the component, the step, and the iteration on its way up is described in [Error tracebacks](../ERROR_TRACEBACKS.md).

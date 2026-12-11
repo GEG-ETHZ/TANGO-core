@@ -334,9 +334,9 @@ def fracking_flow(
     m  = ρ · q                                    (mass flow, kg/s)
 
     Args:
-        thickness: Reservoir thickness (m) — ``ReservoirComponent.thickness``.
+        thickness: Reservoir thickness (m) — ``LumpedReservoir.thickness``.
         permeability: Reservoir permeability (m²) —
-            ``ReservoirComponent.permeability``.
+            ``LumpedReservoir.permeability``.
         hydro_static_pressure: Nominal hydrostatic pressure at reservoir
             depth (Pa) — ``ReservoirComponent.hydro_static_pressure``.
         over_pressure_percentage: Allowed over-pressure as a percentage of

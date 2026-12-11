@@ -12,7 +12,7 @@ flowchart TB
   L5("5 · Component sweep<br/>idx 0 → N<br/>solve(inlet)")
   w1("NumericalWell<br/>one pass, cells")
   w2("Pump well<br/>secant ≤ 20")
-  r1("LumpedReservoir<br/>closed form")
+  r1("Reservoir<br/>no iteration")
   s1("GraphSurface<br/>TESPy Newton")
 
   L1 -- "each candidate, in a pool" --> L2
@@ -44,7 +44,7 @@ flowchart TB
 | 4 | Injection-enthalpy loop with Aitken relaxation | `_converge_injection_enthalpy` | 20 iterations, \|Δh\| < 1 kJ/kg |
 | 5 | Component sweep in `component_idx` order | `component.solve(inlet, step)` | One pass |
 
-Inside a component, only two solvers iterate: the pump well's secant search on discharge pressure (`secant_solve`, at most 20 steps, each re-marching the well) and TESPy's Newton solve in `GraphSurface`. The numerical well is a single explicit pass over its cells, and the lumped reservoir is closed form.
+Inside a component, only two solvers iterate: the pump well's secant search on discharge pressure (`secant_solve`, at most 20 steps, each re-marching the well) and TESPy's Newton solve in `GraphSurface`. The numerical well is a single explicit pass over its cells, the lumped reservoir is closed form, and the Gringarten reservoir evaluates its Laplace inversion a fixed number of times, without iterating.
 
 Details: [the boundary-condition iteration](bc-iteration.md), [one run end to end](one-run.md), and [time stepping](time-stepping.md).
 

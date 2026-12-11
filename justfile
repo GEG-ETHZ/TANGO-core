@@ -314,7 +314,7 @@ slurm *args:
     done
 
 # Run on your laptop, from the checkout to sync into. Euler host and repo default to `euler` and
-# ~/tango-core; override with TANGO_EULER_HOST / TANGO_EULER_DIR. See `just slurm-fetch --help`.
+# ~/tango-core; override with --host=/--dir= or TANGO_EULER_HOST / TANGO_EULER_DIR. See `just slurm-fetch --help`.
 # Copy finished Euler results (outputs, logs, dvc.lock, DVC cache) back here (`just slurm-fetch --help` for options)
 [unix]
 slurm-fetch *args:
@@ -327,10 +327,19 @@ slurm-fetch *args:
     push=""
     all=""
     apps=""
+    # Read --dir/--host first, so --help shows the host and path they set.
     for arg in {{args}}; do
         case "$arg" in
+            --dir=*) remote="${arg#--dir=}" ;;
+            --host=*) host="${arg#--host=}" ;;
+        esac
+    done
+    if [ -z "$remote" ] || [ -z "$host" ]; then echo "--dir= and --host= need a value."; exit 1; fi
+    for arg in {{args}}; do
+        case "$arg" in
+            --dir=*|--host=*) ;;
             -h|--help)
-                echo "Usage: just slurm-fetch [--dry-run] [--push] [--list] (--all | app ...)"
+                echo "Usage: just slurm-fetch [--dir=PATH] [--host=HOST] [--dry-run] [--push] [--list] (--all | app ...)"
                 echo ""
                 echo "Copy each app's outputs/, job logs (*.out/*.err), and dvc.lock from the Euler checkout"
                 echo "($host:$remote) into this checkout, then Euler's DVC cache, which \`dvc push\` needs."
@@ -338,6 +347,10 @@ slurm-fetch *args:
                 echo "The DVC cache is only added to, never pruned."
                 echo ""
                 echo "  app ...     apps to fetch"
+                echo "  --dir=PATH  the tango-core checkout on Euler, relative to your home or absolute"
+                echo "              (default \$TANGO_EULER_DIR, else tango-core), e.g. a worktree:"
+                echo "              --dir=tango-core/dev-egs-gringarten"
+                echo "  --host=HOST the ssh host for Euler (default \$TANGO_EULER_HOST, else euler)"
                 echo "  --all       fetch every app under applications/ that has a *_job.sh, skipping"
                 echo "              apps whose job is still queued or running"
                 echo "  --dry-run   show what would change, change nothing"
@@ -349,8 +362,7 @@ slurm-fetch *args:
                 echo ""
                 echo "An app with a job still queued or running on Euler (squeue lists tango_<app>) has"
                 echo "half-written outputs: a named app makes the whole fetch refuse, while --all skips it"
-                echo "and fetches the rest. Override the host or repo path with TANGO_EULER_HOST /"
-                echo "TANGO_EULER_DIR."
+                echo "and fetches the rest."
                 exit 0 ;;
             -n|--dry-run) dry="-n" ;;
             --all) all=1 ;;
