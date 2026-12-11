@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from tango_core.components.economic.doublet import DoubletEconomicComponent
+from tango_core.components.reservoir.gringarten import GringartenReservoir
 from tango_core.components.reservoir.lumped import LumpedReservoir
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.grouped_subsurface import NumericalGroupedSubsurface, RaftGroupedSubsurface
@@ -41,6 +42,7 @@ COMPONENT_REGISTRY: dict[tuple[str, str], type[Component]] = {
     ("injection_well", "lumped"): LumpedInjectionWell,
     ("injection_well", "numerical"): NumericalInjectionWell,
     ("reservoir", "lumped"): LumpedReservoir,
+    ("reservoir", "gringarten"): GringartenReservoir,
     ("production_well", "lumped"): LumpedProductionWell,
     ("production_well", "numerical"): NumericalProductionWell,
     ("production_well_with_pump", "lumped"): LumpedProductionWellWithPump,

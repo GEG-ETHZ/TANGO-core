@@ -561,15 +561,15 @@ class GraphSurface(SurfaceComponent):
     history: GraphSurfaceHistory = Field(default_factory=GraphSurfaceHistory)
     """Per-timestep record of the plant state."""
 
-    def record(self, timestep: int) -> None:
-        """Raise if the converged timestep delivers negative power or heat, then record it.
+    def check_operable(self) -> None:
+        """Raise if the converged timestep delivers negative power or heat.
 
         A plant with a turbine delivers negative power when the turbine no
         longer covers the plant's own pumps, and a plant with ``role:
         net_thermal`` exchangers delivers negative heat when the produced
         fluid has cooled so far (e.g. once the reservoir is depleted) that
-        those exchangers would heat it instead. Both are checked here, once
-        per timestep on the converged state, rather than in ``solve()``: the
+        those exchangers would heat it instead. Both are checked once per
+        timestep on the converged state, rather than in ``solve()``: the
         injection-enthalpy iteration's first pass starts a closed loop from
         the cold seed, whose produced fluid is legitimately too cool for a
         solve or two before the loop converges.
@@ -587,17 +587,26 @@ class GraphSurface(SurfaceComponent):
         has_generator = any(type(node).__name__ == "Turbine" for node in self._net_electric_nodes)
         if has_generator and net_power_W < 0:
             raise NegativeNetPowerError(
-                f"surface plant net_power_W={net_power_W:.1f} W is negative at timestep {timestep} -- "
+                f"surface plant net_power_W={net_power_W:.1f} W is negative -- "
                 "the surface plant is a net consumer, not producer, of electricity (turbine output no "
                 "longer covers its own surface pump parasitic load).",
             )
         net_thermal_W = self.state.net_thermal_W.get_fresh()
         if self._net_thermal_nodes and net_thermal_W < 0:
             raise NegativeNetThermalError(
-                f"surface plant net_thermal_W={net_thermal_W:.1f} W is negative at timestep {timestep} -- "
+                f"surface plant net_thermal_W={net_thermal_W:.1f} W is negative -- "
                 "the produced fluid is too cool for the plant to deliver any heat (its net_thermal "
                 "exchangers would heat the fluid instead).",
             )
+
+    def record(self, timestep: int) -> None:
+        """Check the timestep is operable (``check_operable``), then record it.
+
+        Raises:
+            NegativeNetPowerError: with the net electric output.
+            NegativeNetThermalError: with the net thermal output.
+        """
+        self.check_operable()
         super().record(timestep)
 
     # ------------------------------------------------------------------
@@ -933,14 +942,14 @@ class GraphSurface(SurfaceComponent):
 
     def _mean_node_detail(self, basis: SizingBasis) -> dict[str, dict[str, float]]:
         """Each node's quantities (``P``, ``Q``, ...), reduced by ``basis`` over every step that reported them."""
+        if basis is SizingBasis.LAST_STEP:
+            return {name: dict(quantities) for name, quantities in self.state.node_detail.get_fresh().items()}
         detail: dict[str, dict[str, float]] = {}
         for name, running in self.sizing.quantities.items():
             if not name.startswith(_NODE_DETAIL_PREFIX):
                 continue
             node_name, _, quantity = name.removeprefix(_NODE_DETAIL_PREFIX).rpartition("/")
-            match basis:
-                case SizingBasis.AVERAGE:
-                    detail.setdefault(node_name, {})[quantity] = running.mean()
+            detail.setdefault(node_name, {})[quantity] = running.mean()
         return detail
 
     def net_output(self, basis: SizingBasis) -> NetOutput:
@@ -949,12 +958,16 @@ class GraphSurface(SurfaceComponent):
         Both are already net of every ``role: net_electric`` node (turbines
         positive, pumps negative). For ``SizingBasis.AVERAGE`` each is the
         mean over this surface's steps, weighted by step length, whatever its
-        ``save_interval``. A surface that took no steps reports 0.
+        ``save_interval``. A surface that took no steps reports 0. For
+        ``SizingBasis.LAST_STEP`` each is the step last solved.
         """
         match basis:
             case SizingBasis.AVERAGE:
                 electric_w = self.sizing.mean("net_power_W")
                 thermal_w = self.sizing.mean("net_thermal_W")
+            case SizingBasis.LAST_STEP:
+                electric_w = self.state.net_power_W.get_fresh()
+                thermal_w = self.state.net_thermal_W.get_fresh()
         return NetOutput(electric_W=electric_w, thermal_W=thermal_w)
 
     def init(self) -> None:

@@ -108,11 +108,14 @@ class ValveCannotRaisePressureError(InvalidPowerStateError):
 class NegativeNetPowerError(InvalidPowerStateError):
     """Raised when a power plant with a turbine is a net consumer of electricity.
 
-    The turbine's output no longer covers the plant's own pump load, e.g.
-    once the reservoir has cooled. ``GraphSurface.record()`` checks it once
-    per timestep on the converged state, not on every solve: the
-    injection-enthalpy iteration's first passes start from a cold seed and
-    can be briefly negative before the loop converges.
+    The turbine's output no longer covers the plant's own loads, e.g. once
+    the reservoir has cooled. Checked once per timestep on the converged
+    state, not on every solve (the injection-enthalpy iteration's first
+    passes start from a cold seed and can be briefly negative before the
+    loop converges): by ``GraphSurface.check_operable`` for the surface
+    plant's pumps, and by ``DoubletEconomicComponent.check_operable`` once
+    the cooling-tower/condenser parasitic power and the downhole pumps are
+    subtracted too.
     """
 
 

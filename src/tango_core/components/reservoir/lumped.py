@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, PositiveFloat
 from scipy.special import erfc  # type: ignore[import-untyped]
 
 from tango_core.components.reservoir.base import ReservoirComponent
@@ -45,6 +45,7 @@ from tango_core.core.fluid_utils import (
     fluid_density,
     fluid_enthalpy,
     fluid_viscosity,
+    fracking_flow,
 )
 from tango_core.core.locked_state import LockedState
 from tango_core.core.specs import Common
@@ -275,6 +276,12 @@ class LumpedReservoir(ReservoirComponent):
     """Shared fluid/rock parameters — a reference to the SAME Common
     instance every other component in the Workflow holds, not an
     independent copy. See core/specs.py."""
+    thickness: PositiveFloat = Field(frozen=True)
+    """Reservoir thickness (m)."""
+    permeability: PositiveFloat = Field(frozen=True)
+    """Reservoir permeability (m²)."""
+    porosity: PositiveFloat = Field(frozen=True)
+    """Reservoir porosity (dimensionless)."""
     well_spacing: float = Field(default=707.0, frozen=True)
     """Injector-to-producer horizontal distance (m) — from layout: block."""
     well_eff_diameter: float = Field(default=0.41, frozen=True)
@@ -330,6 +337,19 @@ class LumpedReservoir(ReservoirComponent):
             P_initial=self.brine_density * self.gravity * self.reservoir_depth,
             rock_volume=volume - fluid_volume,
             rock_C_v=self.common.rock_density * self.common.rock_cp,
+        )
+
+    def fracking_flow_threshold(self, wellbore_diameter: float, mu: float, rho: float) -> float:
+        """Radial Darcy flow from the injector that uses up ``allowed_over_pressure`` (kg/s); see ``fracking_flow``."""
+        return fracking_flow(
+            thickness=self.thickness,
+            permeability=self.permeability,
+            hydro_static_pressure=self.hydro_static_pressure,
+            over_pressure_percentage=self.over_pressure_percentage,
+            well_spacing=self.well_spacing,
+            wellbore_diameter=wellbore_diameter,
+            mu=mu,
+            rho=rho,
         )
 
     def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
