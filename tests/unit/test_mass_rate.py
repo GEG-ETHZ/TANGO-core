@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
 
-"""Tests for ``sim_config.mass_rate``: a constant rate or a schedule (``tango_core.core.mass_rate``)."""
+"""Tests for ``sim_config.mass_rate``: a constant rate, a schedule or a polynomial (``tango_core.core.mass_rate``)."""
 
 from __future__ import annotations
 
@@ -14,8 +14,9 @@ import yaml
 
 from tango_core.components.reservoir.lumped import LumpedReservoir
 from tango_core.core.constants import YEAR_TO_SECOND
-from tango_core.core.errors import ConfigError
-from tango_core.core.mass_rate import ConstantMassRate, MassRateSchedule, MassRateScheme
+from tango_core.core.errors import ConfigError, MassRateError
+from tango_core.core.mass_rate import ConstantMassRate, MassRatePolynomial, MassRateSchedule, MassRateScheme
+from tango_core.pymoo_api import INFEASIBLE_DESIGN_EXCEPTIONS
 from tango_core.workflows.workflow import Workflow
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
@@ -24,6 +25,10 @@ _YEARS = 4
 
 def _schedule(times: list[float], values: list[float]) -> MassRateSchedule:
     return MassRateSchedule(scheme=MassRateScheme.SCHEDULE, times=times, values=values)
+
+
+def _polynomial(coefficients: list[float], duration_years: float) -> dict[str, Any]:
+    return {"scheme": "polynomial", "coefficients": coefficients, "duration": duration_years * YEAR_TO_SECOND}
 
 
 def _config(mass_rate: Any = None) -> dict[str, Any]:
@@ -148,3 +153,85 @@ def test_a_mass_rate_without_injection_mode_is_refused(mass_rate: Any) -> None:
     del config["sim_config"]["injection_mode"]
     with pytest.raises(ConfigError, match="mass_rate is given but injection_mode is not"):
         Workflow(config)
+
+
+# ---------------------------------------------------------------------------
+# The polynomial scheme
+# ---------------------------------------------------------------------------
+
+
+def test_a_polynomial_is_in_normalized_time_and_holds_after_its_duration() -> None:
+    """``40 + 20 τ`` over two years: 40 at the start, 60 at two years and after, exact yearly averages."""
+    rate = MassRatePolynomial.model_validate(_polynomial([40.0, 20.0], 2.0))
+    assert rate.at(0.0) == 40.0
+    assert rate.at(YEAR_TO_SECOND) == pytest.approx(50.0)
+    assert rate.at(5 * YEAR_TO_SECOND) == pytest.approx(60.0)
+    yearly = [rate.mean_over(i * YEAR_TO_SECOND, (i + 1) * YEAR_TO_SECOND) for i in range(4)]
+    assert yearly == pytest.approx([45.0, 55.0, 60.0, 60.0])
+    # An interval spanning the end of the duration: one year at a mean of 55, one held at 60.
+    assert rate.mean_over(YEAR_TO_SECOND, 3 * YEAR_TO_SECOND) == pytest.approx(57.5)
+
+
+def test_a_quadratic_polynomial_averages_exactly() -> None:
+    """The mean of ``τ²`` over [0, 1] is 1/3, exactly, from the antiderivative."""
+    rate = MassRatePolynomial.model_validate(_polynomial([0.0, 0.0, 30.0], 1.0))
+    assert rate.mean_over(0.0, YEAR_TO_SECOND) == pytest.approx(10.0)
+    assert not rate.is_constant
+
+
+def test_a_polynomial_runs_at_its_yearly_averages() -> None:
+    """Each sync interval of a run takes the polynomial's average over it."""
+    wf = Workflow(_config(_polynomial([40.0, 20.0], 2.0)))
+    wf.run()
+    assert wf._orchestrator.components["reservoir"].history.mass_rate == pytest.approx(
+        [45.0, 55.0, 60.0, 60.0],
+    )
+
+
+def test_a_constant_polynomial_runs_the_same_as_the_number() -> None:
+    """Coefficients ``[60, 0, 0]`` are a constant rate: the same LCOE as ``mass_rate: 60.0``."""
+    constant = Workflow(_config(60.0))
+    constant.run()
+    polynomial = Workflow(_config(_polynomial([60.0, 0.0, 0.0], 10.0)))
+    assert polynomial._sim_config.mass_rate is not None
+    assert polynomial._sim_config.mass_rate.is_constant
+    polynomial.run()
+    assert polynomial.to_dict()["economic"]["state"]["LCOE"] == pytest.approx(
+        constant.to_dict()["economic"]["state"]["LCOE"],
+        rel=1e-12,
+    )
+
+
+def test_a_polynomial_round_trips_through_to_dict_and_yaml() -> None:
+    """A dumped polynomial is plain YAML and builds the same polynomial again."""
+    dumped = Workflow(_config(_polynomial([40.0, 20.0], 2.0))).to_dict()
+    reloaded = Workflow(yaml.safe_load(yaml.safe_dump(dumped)))
+    assert reloaded._sim_config.mass_rate == MassRatePolynomial.model_validate(_polynomial([40.0, 20.0], 2.0))
+
+
+def test_a_polynomial_dipping_below_zero_fails_the_run_as_an_infeasible_design() -> None:
+    """``10 − 40 τ + 40 τ²`` is 10 at both ends, but 0 at τ = ½: not positive, so the design is infeasible."""
+    with pytest.raises(MassRateError, match=r"falls to 0 kg/s at 2 years"):
+        Workflow(_config(_polynomial([10.0, -40.0, 40.0], 4.0)))
+    with pytest.raises(MassRateError, match=r"falls to -10 kg/s"):
+        Workflow(_config(_polynomial([10.0, -80.0, 80.0], 4.0)))
+    assert not issubclass(MassRateError, ConfigError)
+    assert MassRateError in INFEASIBLE_DESIGN_EXCEPTIONS
+
+
+def test_only_the_run_counts_for_the_minimum() -> None:
+    """A dip after the run ends does not matter; one past ``duration`` cannot happen, the rate is held."""
+    # 40 − 60 τ reaches 0 at τ = 2/3, i.e. year 6 of a 9-year duration; the run is 4 years.
+    Workflow(_config(_polynomial([40.0, -60.0], 9.0)))
+    rate = MassRatePolynomial.model_validate(_polynomial([40.0, -60.0], 9.0))
+    assert rate.minimum_over(4 * YEAR_TO_SECOND) == pytest.approx((4 * YEAR_TO_SECOND, 40.0 - 60.0 * 4 / 9))
+
+
+def test_a_changing_polynomial_is_refused_where_a_constant_rate_is_needed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A component needing a constant rate refuses a changing polynomial and accepts a constant one."""
+    monkeypatch.setattr(LumpedReservoir, "requires_constant_mass_rate", True)
+    with pytest.raises(ConfigError, match="reservoir"):
+        Workflow(_config(_polynomial([40.0, 20.0], 2.0)))
+    Workflow(_config(_polynomial([60.0, 0.0], 2.0)))

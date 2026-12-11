@@ -142,6 +142,17 @@ class PassivePressureRiseError(InvalidPowerStateError):
     """
 
 
+class MassRateError(TangoError):
+    """Raised when ``sim_config.mass_rate`` is zero or negative somewhere over the run.
+
+    A ``polynomial`` rate can dip below zero between its ends even when its
+    coefficients look reasonable; ``Workflow`` finds the lowest rate over the
+    run exactly and raises this before running. Not a ``ConfigError``: an
+    optimizer searching a polynomial's coefficients treats it as an
+    infeasible design and keeps searching.
+    """
+
+
 class CoolingLimitError(TangoError):
     """Raised when a surface-plant component cools its fluid below what the site can reject heat to.
 

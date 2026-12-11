@@ -3,11 +3,16 @@
 
 """Multi-objective optimization of the single-flash hydrothermal electric example.
 
-Searches mass flow rate, injection pressure, target extraction pressure, the
-injection and production well diameters, the surface pipe diameter, and the
-flash valve's outlet (separator) pressure with NSGA2 to minimize LCOE and
-maximize mean net electric power. Production temperature, specific investment
-cost, and OPEX are reporting-only read-outs.
+Searches the mass flow rate's shape over the run, injection pressure, target
+extraction pressure, the injection and production well diameters, the surface
+pipe diameter, and the flash valve's outlet (separator) pressure with NSGA2 to
+minimize LCOE and maximize mean net electric power. Production temperature,
+specific investment cost, and OPEX are reporting-only read-outs.
+
+The mass rate's decision variables follow the template's
+``sim_config.mass_rate`` (``_flow_params``), so its shape is set in YAML, not
+here: a number gives one variable, the rate; a schedule one per listed time,
+the rate at that time; a polynomial one per coefficient.
 
 Not tuned: the turbine/condenser pressure, which follows from the site's
 cooling limit (surface temperature plus ``approach_temperature``), so it is a
@@ -30,15 +35,22 @@ works but bypasses DVC's tracking.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import yaml
+
+from tango_core.core.constants import YEAR_TO_SECOND
+from tango_core.core.mass_rate import AnyMassRate, MassRatePolynomial, MassRateSchedule
 from tango_core.core.policies import InjectionPolicy
+from tango_core.core.specs import SimConfig
 from tango_core.pymoo_api import ObjectiveScatter, ObjectiveSpec, OptApp, ParamSpec
 from tango_core.workflows.workflow import Workflow
 
 HERE = Path(__file__).parent
+CONFIG_PATH = HERE.parents[1] / "templates" / "hydro_sf_electric.yml"
 
 
 # ---------------------------------------------------------------------------
@@ -103,12 +115,80 @@ class _WellDiameterApply:
         return float(cfg["components"][self.wells[0]]["diameter"])
 
 
+@dataclass
+class _MassRateEntryApply:
+    """Picklable ``ParamSpec.apply`` for one entry of a scheduled or polynomial mass rate.
+
+    Sets ``sim_config.mass_rate[field][index]``: the rate at one scheduled
+    time (``field="values"``) or one polynomial coefficient
+    (``field="coefficients"``).
+    """
+
+    field: str
+    index: int
+
+    def __call__(self, cfg: dict[str, Any], value: float) -> dict[str, Any]:
+        cfg["sim_config"]["mass_rate"][self.field][self.index] = float(value)
+        return cfg
+
+    def read(self, cfg: dict[str, Any]) -> float:
+        return float(cfg["sim_config"]["mass_rate"][self.field][self.index])
+
+
+def _template_mass_rate() -> AnyMassRate:
+    """The template's ``sim_config.mass_rate``, parsed (a bare number as the constant scheme)."""
+    sim_config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))["sim_config"]
+    mass_rate = SimConfig(**sim_config).mass_rate
+    if mass_rate is None:
+        raise ValueError(f"{CONFIG_PATH.name} has no sim_config.mass_rate to search")
+    return mass_rate
+
+
+def _flow_params(mass_rate: AnyMassRate, flow_bounds: tuple[float, float]) -> dict[str, ParamSpec]:
+    """The mass rate's decision variables, by name, for the shape ``mass_rate`` has.
+
+    - A constant: ``mass_rate_kg_per_s``, within ``flow_bounds``.
+    - A schedule: ``mass_rate_<years>y_kg_per_s`` per scheduled time, each
+      within ``flow_bounds``; the rate is linear between them, so every
+      design stays within them at every time.
+    - A polynomial: ``mass_rate_c<k>_kg_per_s`` per coefficient, ``c0`` (the
+      starting rate) within ``flow_bounds`` and each higher one within
+      plus or minus their span, so any one term can move the rate across the
+      whole range by ``duration``. A design whose rate dips to zero or below
+      is infeasible (``MassRateError``).
+    """
+    lo, hi = flow_bounds
+    if isinstance(mass_rate, MassRateSchedule):
+        return {
+            f"mass_rate_{t / YEAR_TO_SECOND:.3g}y_kg_per_s": ParamSpec(
+                name=f"mass_rate_{t / YEAR_TO_SECOND:.3g}y_kg_per_s",
+                apply=_MassRateEntryApply("values", i),
+                bounds=flow_bounds,
+            )
+            for i, t in enumerate(mass_rate.times)
+        }
+    if isinstance(mass_rate, MassRatePolynomial):
+        span = hi - lo
+        return {
+            f"mass_rate_c{k}_kg_per_s": ParamSpec(
+                name=f"mass_rate_c{k}_kg_per_s",
+                apply=_MassRateEntryApply("coefficients", k),
+                bounds=flow_bounds if k == 0 else (-span, span),
+            )
+            for k in range(len(mass_rate.coefficients))
+        }
+    return {"mass_rate_kg_per_s": _param("mass_rate_kg_per_s", flow_bounds, "sim_config.mass_rate")}
+
+
+# Up to 150 kg/s: with the old 100 kg/s cap the whole front sat on it.
+# The front's high-power end now reaches 150 kg/s, but more flow doesn't
+# pay: LCOE rises again by 175 kg/s, and by 200 kg/s the fluid boils in
+# the production well below the pump (SaturationError).
+FLOW_BOUNDS_KG_PER_S = (10.0, 150.0)
+FLOW_PARAMS = _flow_params(_template_mass_rate(), FLOW_BOUNDS_KG_PER_S)
+
 DEFAULT_BOUNDS: dict[str, tuple[float, float]] = {
-    # Up to 150 kg/s: with the old 100 kg/s cap the whole front sat on it.
-    # The front's high-power end now reaches 150 kg/s, but more flow doesn't
-    # pay: LCOE rises again by 175 kg/s, and by 200 kg/s the fluid boils in
-    # the production well below the pump (SaturationError).
-    "mass_rate_kg_per_s": (10.0, 150.0),
+    **{name: spec.bounds for name, spec in FLOW_PARAMS.items()},
     "injection_pressure_Pa": (1.0e6, 8.0e6),
     # Floor: just above water's saturation pressure (1.25 MPa) at the
     # estimated reservoir temperature, 288 K + 5000 m x 0.035 K/m ~ 190 degC,
@@ -136,6 +216,8 @@ DEFAULT_BOUNDS: dict[str, tuple[float, float]] = {
 def param_specs(bounds: dict[str, tuple[float, float]]) -> list[ParamSpec]:
     """Decision variables.
 
+    - The mass rate's variables come from the template's shape
+      (``_flow_params``), with these bounds.
     - ``target_extraction_pressure_Pa`` is ``sim_config``'s single shared
       value, threaded to the surface and the pump-bearing production well.
     - ``production_well_diameter_m`` sets both production well sections
@@ -145,7 +227,7 @@ def param_specs(bounds: dict[str, tuple[float, float]]) -> list[ParamSpec]:
       separator and turbine-inlet pressure.
     """
     return [
-        _param("mass_rate_kg_per_s", bounds["mass_rate_kg_per_s"], "sim_config.mass_rate"),
+        *(dataclasses.replace(spec, bounds=bounds[name]) for name, spec in FLOW_PARAMS.items()),
         _param(
             "injection_pressure_Pa",
             bounds["injection_pressure_Pa"],
@@ -249,7 +331,7 @@ REPORTS = [
 APP = OptApp(
     title="hydro_sf_electric",
     description="Multi-objective optimization of the single-flash hydrothermal electric example.",
-    config_path=HERE.parents[1] / "templates" / "hydro_sf_electric.yml",
+    config_path=CONFIG_PATH,
     app_dir=HERE,
     injection_mode=InjectionPolicy.MANUAL_FRACKING_CHECK,
     default_bounds=DEFAULT_BOUNDS,
@@ -261,7 +343,7 @@ APP = OptApp(
         "negative_production_temperature_C": "production_temperature_C",
     },
     column_labels={
-        "mass_rate_kg_per_s": "par:mass_rate [kg/s]",
+        **{name: f"par:{name.removesuffix('_kg_per_s')} [kg/s]" for name in FLOW_PARAMS},
         "injection_pressure_Pa": "par:injection_pressure [Pa]",
         "target_extraction_pressure_Pa": "par:target_extraction_pressure [Pa]",
         "injection_well_diameter_m": "par:injection_well_diameter [m]",

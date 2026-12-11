@@ -84,7 +84,7 @@ from tango_core.core.accelerators import aitken_relax
 from tango_core.core.constants import PA_TO_MPA, W_TO_MW
 from tango_core.core.errors import ConfigError, ConvergenceError, CoolPropError, FrackingViolationError
 from tango_core.core.fluid_state import FluidState
-from tango_core.core.mass_rate import ConstantMassRate, MassRateSchedule, as_mass_rate
+from tango_core.core.mass_rate import AnyMassRate, as_mass_rate
 from tango_core.core.policies import InjectionPolicy
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import SyncInterval, TimeStepping, time_weighted_mean
@@ -161,7 +161,7 @@ class SystemBCIteration(SystemDirect):
         self,
         components: dict[str, FlowComponent],
         time_stepping: TimeStepping,
-        mass_rate: float | ConstantMassRate | MassRateSchedule,
+        mass_rate: float | AnyMassRate,
         bc_checkpoint_idx: int,
         policy: InjectionPolicy = InjectionPolicy.MANUAL,
         max_inner_iterations: int = DEFAULT_MAX_INNER_ITER,

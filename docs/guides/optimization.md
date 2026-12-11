@@ -41,6 +41,20 @@ breaks a physical limit counts as infeasible instead of stopping the search.
 
 The examples above are included from `applications/opt_hydro_sf_electric/opt_hydro_sf_electric.py` and from `OptApp.run_optimization` in `src/tango_core/pymoo_api.py`, so they always match the code.
 
+## Searching the shape of the mass rate
+
+An opt app can take its mass-rate decision variables from its template's `sim_config.mass_rate` (see [Time stepping](../runtime/time-stepping.md#a-mass-rate-that-changes-over-the-run)), so the shape searched is set in the YAML, not in the app:
+
+| Template's `mass_rate` | Decision variables | Bounds |
+|---|---|---|
+| a number | `mass_rate_kg_per_s` | the app's flow bounds |
+| a schedule | `mass_rate_<years>y_kg_per_s`, one per listed time | the app's flow bounds, for each |
+| a polynomial | `mass_rate_c<k>_kg_per_s`, one per coefficient | `c0`: the flow bounds; each higher one: plus or minus their span |
+
+The template's values are the design point the baseline and `--smoke` runs use; the search varies them. A schedule keeps every design within the flow bounds at every time, since the rate is linear between the times. A polynomial can leave them between its ends: above the upper bound, the run decides whether it works; at zero or below, the design is infeasible (`MassRateError`).
+
+`opt_hydro_sf_electric` does this (`_flow_params`): its template gives a schedule at years 0, 5, 10, 15 and 20. To search different times, or a polynomial, change `templates/hydro_sf_electric.yml`; DVC then reruns the search, since the template is one of its dependencies. More variables may need a larger `pop_size` or more generations.
+
 ## Stopping and restarting
 
 An optimization can run for hours, so what survives an interruption matters.

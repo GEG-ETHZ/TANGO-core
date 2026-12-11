@@ -33,7 +33,7 @@ from pydantic import (
 from tango_core.components.reservoir.wellpattern_impedance import WellPattern
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.fluid_state import COOLPROP_BACKEND, CoolPropBackend
-from tango_core.core.mass_rate import ConstantMassRate, MassRate, MassRateSchedule, MassRateScheme
+from tango_core.core.mass_rate import AnyMassRate, ConstantMassRate, MassRate, MassRateScheme
 from tango_core.core.policies import InjectionPolicy
 from tango_core.core.time_stepping import FixedGrid, GridScheme, Subsystem, TimeStepping
 
@@ -454,8 +454,11 @@ class SimConfig(BaseModel):
     injection_mode is present, and refused without it: SystemDirect does
     not set the circuit's flow, so the rate would be ignored. A number is one rate for the whole run;
     ``{scheme: schedule, times: [...], values: [...]}`` gives rates at
-    times (s), linear between them, and each sync interval runs at their
-    time average over it (see ``tango_core.core.mass_rate``)."""
+    times (s), linear between them;
+    ``{scheme: polynomial, coefficients: [...], duration: ...}`` gives
+    ``Σ c_k (t / duration)^k``, held after ``duration``. Each sync interval
+    runs at the scheme's time average over it, and the rate must be
+    positive over the whole run (see ``tango_core.core.mass_rate``)."""
     bc_checkpoint_idx: int | None = None
     """Required when injection_mode is present."""
 
@@ -498,7 +501,7 @@ class SimConfig(BaseModel):
         return value
 
     @field_serializer("mass_rate")
-    def dump_constant_mass_rate(self, value: ConstantMassRate | MassRateSchedule | None) -> Any:
+    def dump_constant_mass_rate(self, value: AnyMassRate | None) -> Any:
         """Write a constant rate back as the bare number, so a dumped config reads as it was written."""
         if isinstance(value, ConstantMassRate):
             return value.value

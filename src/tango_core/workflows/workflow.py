@@ -18,6 +18,7 @@ from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.core.component import Component, FlowComponent
 from tango_core.core.errors import ConfigError
+from tango_core.core.mass_rate import check_mass_rate_positive
 from tango_core.core.specs import Common, Description, Layout, SimConfig
 from tango_core.orchestrators.system_bc_iteration import SystemBCIteration
 from tango_core.orchestrators.system_direct import SystemDirect
@@ -164,6 +165,8 @@ class Workflow:
         if self._sim_config.injection_mode is not None:
             _check_loop_has_pressure_source(config["components"])
         _check_mass_rate_supported(self._sim_config, components)
+        if self._sim_config.mass_rate is not None:
+            check_mass_rate_positive(self._sim_config.mass_rate, self._sim_config.end)
 
         # mass_rate/bc_checkpoint_idx requirements are both
         # enforced by SimConfig.check_injection_mode_requirements above

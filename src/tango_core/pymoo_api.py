@@ -40,7 +40,7 @@ Adapted to tango's actual seams:
   else raises.** ``_evaluate_one`` catches exactly ``INFEASIBLE_DESIGN_EXCEPTIONS``
   (``CoolPropError``, ``FrackingViolationError``, ``ConvergenceError``,
   ``InvalidPowerStateError``, ``CoolingLimitError``, ``SaturationError``,
-  ``WellPressureCollapseError``) —
+  ``WellPressureCollapseError``, ``MassRateError``) —
   the ``tango_core`` errors that genuinely mean "this sampled design is
   infeasible," not "something is broken." A bare ``except Exception``
   would also swallow ``ConfigError`` (almost always a bug in a
@@ -102,6 +102,7 @@ from tango_core.core.errors import (
     FrackingViolationError,
     InertParameterError,
     InvalidPowerStateError,
+    MassRateError,
     SaturationError,
     WellPressureCollapseError,
 )
@@ -122,7 +123,8 @@ from tango_core.workflows.workflow import Workflow
 # DoubletEconomicComponent.net_power_W and could flip a subtraction into an
 # addition, silently producing a deceptively low LCOE for an infeasible
 # design instead of excluding it), CoolingLimitError (a cooler or condenser
-# below the site's cooling limit). Also what tango_core.surrogate_api counts as an
+# below the site's cooling limit), MassRateError (a searched polynomial mass
+# rate that dips to zero or below during the run). Also what tango_core.surrogate_api counts as an
 # infeasible sample, so the two can't drift apart. Deliberately NOT ConfigError (raised
 # almost entirely during config loading/parsing — hitting it from a
 # ParamSpec-mutated config points at a bug in a ParamSpec.apply, not an
@@ -137,6 +139,7 @@ INFEASIBLE_DESIGN_EXCEPTIONS: tuple[type[Exception], ...] = (
     FrackingViolationError,
     ConvergenceError,
     InvalidPowerStateError,
+    MassRateError,
     SaturationError,
     WellPressureCollapseError,
 )
