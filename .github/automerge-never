@@ -1,0 +1,21 @@
+# Paths the review-verdict merger never merges: a change here waits for a person.
+# Read from main, never from the pull request. The merger already holds back its fixed
+# list in every repository: .github/, .claude/, AGENTS.md, CLAUDE.md, prompts/, skills/,
+# CODEOWNERS, licence files and build files. List here only what this repository adds.
+# Gitignore-style patterns, one per line. Changing this file is itself a reviewed change.
+
+# Licensing and citation of the published package
+LICENSES/
+REUSE.toml
+CITATION.cff
+tools/check_licenses.py
+tools/licenses.json
+tools/conda_and_pip_package_licenses.csv
+# The release gate and the data remote
+tools/check_full_tests_before_tag_push.py
+.dvc/
+# Secret scanning and shell setup
+.gitleaks.toml
+.pre-commit-config.yaml
+.envrc
+.zprofile

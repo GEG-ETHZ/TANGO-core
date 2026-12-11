@@ -1,0 +1,17 @@
+# Who reviews a change to the paths the review-verdict merger never merges
+# (.github/automerge-never). Widening what merges without a person is a person's review.
+
+/.github/automerge-never @danielvogler
+/.github/CODEOWNERS @danielvogler
+/LICENSES/ @danielvogler
+/REUSE.toml @danielvogler
+/CITATION.cff @danielvogler
+/tools/check_licenses.py @danielvogler
+/tools/licenses.json @danielvogler
+/tools/conda_and_pip_package_licenses.csv @danielvogler
+/tools/check_full_tests_before_tag_push.py @danielvogler
+/.dvc/ @danielvogler
+/.gitleaks.toml @danielvogler
+/.pre-commit-config.yaml @danielvogler
+/.envrc @danielvogler
+/.zprofile @danielvogler
