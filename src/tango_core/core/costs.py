@@ -26,6 +26,11 @@ class SizingBasis(StrEnum):
 
     AVERAGE = "average"
     """Time-weighted mean over the component's steps: each value counts by the length of its step."""
+    LAST_STEP = "last_step"
+    """The step last solved, read from the component's ``state`` before the step is accepted.
+
+    For checking that step's net output (``EconomicComponent.check_net_output``), not for
+    sizing equipment."""
 
 
 class StartupPumpSizing(StrEnum):
