@@ -6,8 +6,9 @@
 Searches mass flow rate, injection pressure, target extraction pressure,
 injection and production well diameters, surface pipe diameter, and flash
 (separator) pressure with NSGA2 to minimize LCOE and maximize mean net electric
-power. Production temperature, specific investment cost, and OPEX are
-reporting-only read-outs.
+power. Production temperature, specific investment cost, OPEX, and the years
+the plant operated before a shut-in are reporting-only read-outs. A design shut
+in before ``--min-operating-years`` (default 3) is infeasible.
 
 Not tuned: the turbine/condenser pressure, which follows from the site's
 cooling limit (surface temperature plus ``approach_temperature``), so it is a
@@ -30,12 +31,14 @@ bypasses DVC's tracking.
 
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.policies import InjectionPolicy
-from tango_core.pymoo_api import ObjectiveScatter, ObjectiveSpec, OptApp, ParamSpec
+from tango_core.pymoo_api import ConstraintSpec, ObjectiveScatter, ObjectiveSpec, OptApp, ParamSpec
 from tango_core.workflows.workflow import Workflow
 
 HERE = Path(__file__).parent
@@ -82,9 +85,8 @@ def _param(name: str, bounds: tuple[float, float], *paths: str) -> ParamSpec:
 class _WellDiameterApply:
     """Picklable ``ParamSpec.apply`` for a wellbore diameter, set on every well segment in ``wells``.
 
-    ``reservoir.well_eff_diameter``, the average of the injection and
-    production well diameters, is derived from these
-    (``tango_core.workflows.linked_quantities``).
+    The fractured (``gringarten``) reservoir does not depend on well
+    diameter: its fracture flow has no near-wellbore term.
     """
 
     wells: tuple[str, ...]
@@ -100,18 +102,21 @@ class _WellDiameterApply:
 
 
 DEFAULT_BOUNDS: dict[str, tuple[float, float]] = {
-    # Up to 200 kg/s: with the old 100 kg/s cap the whole front sat on it, and
-    # the optimum lies near 150 kg/s (LCOE ~11% lower than at 100 kg/s for the
-    # front's ideal-corner design); by 200 kg/s LCOE is rising steeply again.
-    "mass_rate_kg_per_s": (10.0, 200.0),
+    # Up to 120 kg/s, about the highest rate reported for an EGS well. With a
+    # 200 kg/s cap the front spanned 139-200 kg/s and every design on it was shut
+    # in after 4-6 years (.agent/FINDINGS.md F37).
+    "mass_rate_kg_per_s": (10.0, 120.0),
     "injection_pressure_Pa": (500000.0, 8000000.0),
     # (0.7, 1.5)x the config's own value.
     # The front sits on the 1.05 MPa floor, but the production pump is already
     # off there, so going lower changes nothing.
     "target_extraction_pressure_Pa": (1050000.0, 2250000.0),
-    # 6-24 inch wellbores.
-    "injection_well_diameter_m": (0.15, 0.6),
-    "production_well_diameter_m": (0.15, 0.6),
+    # About the inner diameter of the 7 in. production casing Fervo drill (0.1525 m,
+    # Norbeck et al. 2023) and of high-rate offshore CO2 storage wells (~0.16 m), with
+    # some room above. Wider wells were picked when they could (0.28-0.37 m), which
+    # cost more and carry flows no well is reported to (.agent/FINDINGS.md F37).
+    "injection_well_diameter_m": (0.15, 0.2),
+    "production_well_diameter_m": (0.15, 0.2),
     # The front sits on the 0.2 m floor: pipe friction is free while the
     # surface plant throttles the fluid anyway (flash valve or
     # circulation_control), so a smaller pipe is only cheaper. The real limit,
@@ -131,8 +136,7 @@ def param_specs(bounds: dict[str, tuple[float, float]]) -> list[ParamSpec]:
       value, threaded to the surface and the pump-bearing production well.
     - ``production_well_diameter_m`` sets both production well sections
       together: ``DoubletEconomicComponent`` costs them as one well and
-      requires one diameter. ``reservoir.well_eff_diameter``, their
-      average, is derived from both.
+      requires one diameter.
     - ``surface_pipe_diameter_m`` sets both the surface pipe's friction
       pressure drop and its cost.
     - ``flash_pressure_MPa`` is ``flash_valve``'s outlet, which sets the
@@ -215,6 +219,64 @@ class _NegativeProductionTemperatureEvaluate:
         return -(t_outlet_k[-1] - 273.15)
 
 
+MIN_OPERATING_YEARS = 3.0
+"""Shortest operating life (years) a design may have before it is shut in (``Workflow.shut_in``)."""
+
+
+def _operating_years(wf: Workflow) -> float:
+    """Years the plant operated: up to its shut-in, or the whole lifetime if it ran to the end."""
+    shut_in = wf.shut_in
+    end = shut_in.time if shut_in is not None else wf._sim_config.end
+    return end / YEAR_TO_SECOND
+
+
+@dataclass
+class _OperatingYearsEvaluate:
+    """Picklable ``ObjectiveSpec.evaluate``: the years the plant operated (see ``_operating_years``)."""
+
+    def __call__(self, wf: Workflow) -> float:
+        return _operating_years(wf)
+
+
+@dataclass
+class _OperatingLifeConstraintEvaluate:
+    """Picklable ``ConstraintSpec.evaluate``: years short of ``min_years`` (``<= 0`` is satisfied).
+
+    A plant shut in after a year or two is not a plant anyone would build,
+    however low its levelized cost over those years (.agent/FINDINGS.md
+    F37). A violation magnitude rather than a flat sign, so NSGA2 can climb
+    back toward feasibility (see ``ConstraintSpec``).
+    """
+
+    min_years: float
+
+    def __call__(self, wf: Workflow) -> float:
+        return self.min_years - _operating_years(wf)
+
+
+def constraint_specs(args: argparse.Namespace) -> list[ConstraintSpec]:
+    """The minimum operating life, at ``--min-operating-years``."""
+    return [
+        ConstraintSpec(
+            name="operating_life_constraint",
+            evaluate=_OperatingLifeConstraintEvaluate(args.min_operating_years),
+        ),
+    ]
+
+
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """``--min-operating-years``."""
+    parser.add_argument(
+        "--min-operating-years",
+        type=float,
+        default=MIN_OPERATING_YEARS,
+        help=(
+            f"Shortest operating life (years, default {MIN_OPERATING_YEARS}) before a shut-in; a design "
+            "shut in sooner is infeasible."
+        ),
+    )
+
+
 # Mean rather than total energy: the economic component's mean is time-weighted
 # over a fixed project lifetime, so the two carry the same optimization signal,
 # and a mean in W is easier to read.
@@ -232,6 +294,7 @@ REPORTS = [
         evaluate=_EconomicStateEvaluate("specific_investment_cost"),
     ),
     ObjectiveSpec(name="OPEX", evaluate=_EconomicStateEvaluate("OPEX")),
+    ObjectiveSpec(name="operating_years", evaluate=_OperatingYearsEvaluate()),
 ]
 
 APP = OptApp(
@@ -244,6 +307,8 @@ APP = OptApp(
     param_factory=param_specs,
     objective_specs=OBJECTIVES,
     report_specs=REPORTS,
+    constraint_factory=constraint_specs,
+    configure_parser=add_arguments,
     display_rename={
         "negative_mean_power_W": "mean_power_W",
         "negative_production_temperature_C": "production_temperature_C",
@@ -261,6 +326,7 @@ APP = OptApp(
         "production_temperature_C": "rep:production_temperature [°C]",
         "specific_investment_cost": "rep:specific_investment_cost [$/kW]",
         "OPEX": "rep:OPEX [$/yr]",
+        "operating_years": "rep:operating_years [yr]",
         "ideal_distance": "ideal_distance [normalized, 0 = ideal corner]",
     },
     scatter=ObjectiveScatter(
