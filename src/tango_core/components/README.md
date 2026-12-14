@@ -34,7 +34,7 @@ External simulators (CMG, MOOSE and others) would enter as new `ReservoirCompone
 | Subpackage | Base class | Implementations |
 |---|---|---|
 | `well/` | `WellComponent` (`base.py`) | `lumped.py`: `LumpedInjectionWell`, `LumpedProductionWell`, `LumpedProductionWellWithPump`. `numerical.py`: `NumericalWell`, `NumericalInjectionWell`, `NumericalProductionWell`, `NumericalProductionWellWithPump` |
-| `reservoir/` | `ReservoirComponent` (`base.py`) | `lumped.py`: `LumpedReservoir`. `wellpattern_impedance.py`: `WellPattern` |
+| `reservoir/` | `ReservoirComponent` (`base.py`) | `lumped.py`: `LumpedReservoir`. `gringarten.py`: `GringartenReservoir`, heat extraction from parallel fractures (EGS). `wellpattern_impedance.py`: `WellPattern` |
 | `surface/` | `SurfaceComponent` (`base.py`) | `graph.py`: `GraphSurface` |
 | `economic/` | `EconomicComponent` (`base.py`) | `doublet.py`: `DoubletEconomicComponent` |
 | `registry.py` | — | `COMPONENT_REGISTRY` |

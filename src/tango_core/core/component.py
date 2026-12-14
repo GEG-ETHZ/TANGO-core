@@ -351,6 +351,18 @@ class Component(BaseModel, ABC, StateMethods):
         tell that simulator to keep its last trial solve. Default: no-op.
         """
 
+    def check_operable(self) -> None:
+        """Raise if the timestep just solved leaves this component unable to operate; called before it is accepted.
+
+        For a limit that only applies to a converged timestep, not to every
+        solve within it (e.g. a plant's net output, which a convergence loop
+        may pass through negative values on its way to the answer). The
+        orchestrator calls it once the timestep has converged, before
+        ``accept_timestep``; an ``InvalidPowerStateError`` raised here after
+        the first timestep shuts the plant in rather than failing the run
+        (see ``SystemDirect.run``). Default: no-op.
+        """
+
 
 class FlowComponent(Component):
     """Abstract base for a component the working fluid flows through: wells, reservoir, surface plant.

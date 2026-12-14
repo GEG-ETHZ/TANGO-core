@@ -23,8 +23,9 @@ name:
 - **Doublet** (``reservoir``, ``injection_well``, ``production_well_lower``,
   ``production_well_upper``): ``reservoir_depth`` = injection well length =
   upper + lower production segment lengths; the lower segment starts where
-  the upper one ends; ``well_eff_diameter`` is the mean of the injection and
-  production well diameters; ``hydro_static_pressure`` = ``brine_density``
+  the upper one ends; ``well_eff_diameter``, for a reservoir that has one,
+  is the mean of the injection and production well diameters;
+  ``hydro_static_pressure`` = ``brine_density``
   x ``gravity`` x ``reservoir_depth``.
 - **AGS closed loop** (``injection_well``, ``horizontal_well``,
   ``production_well``): both vertical wells have the loop's depth as their
@@ -50,6 +51,14 @@ from tango_core.core.errors import ConfigError
 
 _REL_TOL = 1e-9
 """Relative tolerance for given values to count as agreeing (float noise only)."""
+
+_RESERVOIRS_WITHOUT_WELL_EFF_DIAMETER = frozenset({("reservoir", "gringarten")})
+"""The ``(type, variant)`` of each reservoir class that has no ``well_eff_diameter`` field.
+
+Listed here, not read from the component registry, because this package
+loads no solver. ``tests/unit/test_linked_quantities.py`` fails when the
+list and the registry disagree.
+"""
 
 Path = tuple[str, ...]
 
@@ -100,6 +109,18 @@ def _dotted(path: Path) -> str:
     return ".".join(path)
 
 
+def _has_well_eff_diameter(component: Any) -> bool:
+    """Whether the reservoir a component block names (by ``type`` and ``variant``) has a ``well_eff_diameter``.
+
+    An unknown type or variant counts as having one, so ``Workflow`` still
+    reports the bad name itself rather than a missing linked value.
+    """
+    if not isinstance(component, dict):
+        return True
+    key = (str(component.get("type")), str(component.get("variant", "lumped")))
+    return key not in _RESERVOIRS_WITHOUT_WELL_EFF_DIAMETER
+
+
 def _relations(cfg: dict[str, Any]) -> list[_Relation]:
     components = cfg.get("components")
     if not isinstance(components, dict):
@@ -132,15 +153,6 @@ def _relations(cfg: dict[str, Any]) -> list[_Relation]:
                 inverse=lambda lower, u: lower + u,
             ),
             _Relation(
-                (*c, "reservoir", "well_eff_diameter"),
-                (
-                    _Source((*c, "injection_well", "diameter")),
-                    _Source((*c, "production_well_lower", "diameter")),
-                ),
-                lambda inj, prod: 0.5 * (inj + prod),
-                "the reservoir impedance uses the mean of the injection and production well diameters",
-            ),
-            _Relation(
                 (*c, "reservoir", "hydro_static_pressure"),
                 (
                     _Source((*c, "reservoir", "brine_density"), default=1000.0),
@@ -151,6 +163,18 @@ def _relations(cfg: dict[str, Any]) -> list[_Relation]:
                 "hydrostatic pressure at the reservoir is brine_density x gravity x reservoir_depth",
             ),
         ]
+        if _has_well_eff_diameter(components["reservoir"]):
+            relations.append(
+                _Relation(
+                    (*c, "reservoir", "well_eff_diameter"),
+                    (
+                        _Source((*c, "injection_well", "diameter")),
+                        _Source((*c, "production_well_lower", "diameter")),
+                    ),
+                    lambda inj, prod: 0.5 * (inj + prod),
+                    "the reservoir impedance uses the mean of the injection and production well diameters",
+                ),
+            )
     loop_prefixes: list[Path] = []
     if {"injection_well", "horizontal_well", "production_well"} <= set(components):
         loop_prefixes.append(c)

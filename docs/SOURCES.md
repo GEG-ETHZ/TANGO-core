@@ -18,6 +18,16 @@ details were checked against the DOI registry's metadata; "as cited in"
 means the value was confirmed in a source that cites it, not in the original
 itself. Keep entries alphabetical by key.
 
+## AbateWhitt1995
+
+Abate, J. & Whitt, W. (1995). Numerical inversion of Laplace transforms of
+probability distributions. *ORSA Journal on Computing*, 7(1), 36–43.
+<https://doi.org/10.1287/ijoc.7.1.36>
+
+- **Used for:** the Euler algorithm that inverts the Gringarten fracture
+  drawdown from Laplace space (`components/reservoir/gringarten.py`).
+- **Verified:** Crossref.
+
 ## Adams2015
 
 Adams, B.M., Kuehn, T.H., Bielicki, J.M., Randolph, J.B., & Saar, M.O.
@@ -128,6 +138,21 @@ Technology Evaluation Model* [Software].
   "the 2016 GETEM tool (DOE 2016)" and implements the full correlation.
   The GETEM manual itself was not checked (`.agent/FINDINGS.md` F29).
 
+## Gringarten1975
+
+Gringarten, A.C., Witherspoon, P.A., & Ohnishi, Y. (1975). Theory of heat
+extraction from fractured hot dry rock. *Journal of Geophysical Research*,
+80(8), 1120–1124. <https://doi.org/10.1029/JB080i008p01120>
+
+- **Used for:** heat extraction from parallel fractures in impermeable rock,
+  the `gringarten` reservoir (`components/reservoir/gringarten.py`) used by
+  the EGS templates.
+- **Verified:** Crossref. The model's Laplace-space solution was re-derived
+  from its governing equations (fracture energy balance, 1-D conduction into
+  the rock to a no-flux midplane) and checked against its single-fracture
+  erfc limit and the total heat in the rock (`tests/unit/test_gringarten_reservoir.py`);
+  the paper's own notation was not compared line by line.
+
 ## Haaland1983
 
 Haaland, S.E. (1983). Simple and explicit formulas for the friction factor
@@ -137,6 +162,36 @@ in turbulent pipe flow. *Journal of Fluids Engineering*, 105(1), 89–90.
 - **Used for:** the default explicit Darcy friction factor
   (`core/fluid_utils.py`, `core/physics_models.py`).
 - **Verified:** Crossref.
+
+## McConville2023
+
+McConville, E. (2023). *Fervo's Commercialization Plans for Enhanced
+Geothermal Systems (EGS)*. Presentation, 2023 EGI Technical Conference,
+Salt Lake City, UT, 19 September 2023.
+<https://egi.utah.edu/wp-content/uploads/2023/09/09.45-Emma-McConville-Fervo_EGI_Sept-19-2023.pdf>
+
+- **Used for:** the fracture conductivity behind the EGS templates'
+  `fracture_aperture`: "300 – 400 md-ft", implied by a 150 psi pressure
+  drop across the Project Red reservoir at 15,000 bbl/day through 100
+  fracture flow zones (slide 12). Under the cubic law a conductivity k·w =
+  w³/12 is a hydraulic aperture of 0.10–0.11 mm; the templates use
+  0.12 mm (see their reservoir blocks).
+- **Verified:** read directly (conference slides, not peer reviewed).
+
+## Singh2025
+
+Singh, A., Galban, G., McClure, M., Briggs, K., & Norbeck, J. (2025).
+Designing the record-breaking Enhanced Geothermal System at Project Cape.
+*Proceedings of the 2025 Unconventional Resources Technology Conference*
+(URTeC 4245311). <https://doi.org/10.15530/urtec-2025-4245311>
+
+- **Used for:** the EGS templates' fracture geometry, from Fervo's Project
+  Cape design: 4,700 ft laterals (p. 2), a median propped fracture height of
+  ~550 ft (p. 4), 30 ft cluster spacing (p. 5), and the implemented
+  "500 ft x 200 ft well spacing", 500 ft being the horizontal
+  injector-producer spacing within a bench (p. 19).
+- **Verified:** Crossref; values read directly from the paper. The heights
+  are those of the paper's calibrated simulation, not measurements.
 
 ## SwameeJain1976
 
@@ -162,6 +217,17 @@ geothermal energy).
   achievable in most configurations". Used rather than the 70% pump-only
   figure because downhole pump power is billed as electricity.
 - **Verified:** read directly.
+
+## Witherspoon1980
+
+Witherspoon, P.A., Wang, J.S.Y., Iwai, K., & Gale, J.E. (1980). Validity of
+cubic law for fluid flow in a deformable rock fracture. *Water Resources
+Research*, 16(6), 1016–1024. <https://doi.org/10.1029/WR016i006p01016>
+
+- **Used for:** the cubic law for flow through a fracture, Q = w³·H·ΔP /
+  (12·μ·L), that sets the `gringarten` reservoir's pressure drop and
+  flow-induced fracking threshold (`components/reservoir/gringarten.py`).
+- **Verified:** Crossref.
 
 ## Zhang2011
 

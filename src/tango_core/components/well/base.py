@@ -138,11 +138,12 @@ class WellComponent(FlowComponent):
         return self.sizing.first(FRICTION_LOSS_QUANTITY)
 
     def _downhole_pump_item(self, basis: SizingBasis) -> CostItem:
-        """The downhole pump's electricity draw, sized on ``basis`` over every one of this well's steps.
+        """The downhole pump's electricity draw, sized on ``basis`` over this well's steps.
 
         Read from ``sizing``'s ``pump_power_watts``, which a pumped well's
-        ``_sizing_quantities`` reports. Its capital cost is not modeled, so
-        the item carries the parasitic power only.
+        ``_sizing_quantities`` reports, or for ``SizingBasis.LAST_STEP``
+        from ``state``. Its capital cost is not modeled, so the item
+        carries the parasitic power only.
 
         Args:
             basis: Which part of the run sizes the pump.
@@ -153,6 +154,8 @@ class WellComponent(FlowComponent):
         match basis:
             case SizingBasis.AVERAGE:
                 power_w = self.sizing.mean("pump_power_watts")
+            case SizingBasis.LAST_STEP:
+                power_w = self.state.pump_power_watts.get_fresh()
         return CostItem(
             name="downhole_pump",
             category=CostCategory.DRILLING,
