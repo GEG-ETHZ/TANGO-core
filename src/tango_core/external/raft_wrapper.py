@@ -334,6 +334,22 @@ class RaftWrapper(BaseModel, StateMethods):
     # Setup
     # ------------------------------------------------------------------
 
+    def cost_items(self, basis: OmBasis, context: ComponentCostContext) -> list[CostItem]:
+        """No cost items; the wrapped component reports costs."""
+        return []
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """No drilling quantities; the wrapped component reports costs."""
+        return []
+
+    def startup_friction_loss_Pa(self) -> float:
+        """No friction loss; the wrapped component reports costs."""
+        return 0.0
+
+    def _sizing_quantities(self) -> SizingQuantities:
+        """No sizing quantities; the wrapped component reports costs."""
+        return SizingQuantities()
+
     def prepare(self, common: Common, geometry: LoopGeometry) -> None:
         """Load the template, check it against the tango config and the coupling, and set the well size.
 
