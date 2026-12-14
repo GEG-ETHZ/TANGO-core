@@ -4,11 +4,11 @@
 
 FlexGEO milestone MS4.2 (end of January 2027) needs a first coupled run in which the surface plant is the reversible ORC / heat pump developed in FlexGEO task T2.2, not TANGO's own TESPy ORC. TANGO's ORC is one fixed design point today (#123): only the working-fluid flow changes over the years, it has no off-design behavior, and it cannot run as a heat pump.
 
-The T2.2 authors at NTUA (Laboratory of Applied Thermodynamics) have published surrogate models of their system, [RevORCHP-SM](https://github.com/trx09009/RevORCHP-SM-1.0.2) 1.0.2: scikit-learn models of the design and off-design performance of a 0.5 to 1 MW reversible module, for both ORC and heat-pump operation. Their detailed thermodynamic model is slower and has not been shared yet.
+The T2.2 authors at NTUA (Laboratory of Applied Thermodynamics) have published surrogate models of their system, [RevORCHP-SM](https://github.com/trx09009/RevORCHP-SM-1.0.2) 1.0.2: scikit-learn models of the design and off-design performance of a 0.5 to 1 MW reversible module, for both ORC and heat-pump operation. Their detailed thermodynamic model is slower and has not been shared yet. On 2026-12-14 they tagged `v1.0.2` "TANGO release": an installable package with tests and CI, a portable build without scikit-learn, a batch API with validity and status fields, and a provisional plant cost function.
 
 The preferred long-term coupling is the detailed model, if it runs fast enough at hourly resolution. To meet MS4.2, this change couples the surrogate first, behind an interface that the detailed model can later implement.
 
-The surrogate package cannot be used from TANGO as published: it is a set of scripts rather than an installable package, it pins exact versions that conflict with TANGO's (`pandas==3.0.2` against TANGO's `pandas<3.0`; `scikit-learn==1.8.0`, which the pickled models need), and it evaluates one operating point per call. Following the external-coupling rules (`.agent/rules/external-coupling.md`) and the integration process proposed in `add-external-model-integration`, TANGO does not patch or vendor it. What the package should provide is proposed to its authors as an OpenSpec change in their repository, `prepare-for-tango-coupling`, with the work split between them and the TANGO team as agreed there; TANGO depends only on releases they publish.
+As first published (2026-11-10), the surrogate package could not be used from TANGO: it was a set of scripts rather than an installable package, it pinned exact versions that conflict with TANGO's (`pandas==3.0.2` against TANGO's `pandas<3.0`; `scikit-learn==1.8.0`, which the pickled models need), and it evaluated one operating point per call. The `v1.0.2` tag resolves all three. Following the external-coupling rules (`.agent/rules/external-coupling.md`) and the integration process proposed in `add-external-model-integration`, TANGO does not patch or vendor it. What the package should provide is proposed to its authors as an OpenSpec change in their repository, `prepare-for-tango-coupling`, with the work split between them and the TANGO team as agreed there; TANGO depends only on releases they publish.
 
 ## What Changes
 
@@ -17,7 +17,7 @@ The surrogate package cannot be used from TANGO as published: it is a set of scr
 - Model the plant as N identical nominal modules sharing the flow equally, the scaling the surrogate's authors document.
 - Evaluate the plant on representative days inside each TANGO step (one day per month at hourly resolution by default, about 288 evaluations per simulated year), using a monthly-hourly ambient temperature profile and an ORC/heat-pump mode schedule from the config, and return time-weighted results.
 - Check every value that crosses the interface against the model's validity bounds, with a configurable policy (`error` by default, or `warn`), and record the model's own warnings without judging them.
-- Report net electric power and delivered heat through the surface's `net_output`, and have the surface report its own plant cost per module from config (the surrogate gives no equipment detail), in line with component-owned costs (#17).
+- Report net electric power and delivered heat through the surface's `net_output`, and have the surface report its own plant cost from the authors' plant cost function (the surrogate gives no equipment detail), in line with component-owned costs (#17).
 - Add the external package as an optional uv dependency group, `revorc`, imported lazily, with a `ConfigError` naming the install command when it is missing.
 
 ### Non-goals

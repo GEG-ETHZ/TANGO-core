@@ -3,8 +3,8 @@
 ## 0. Prerequisites outside TANGO
 
 - [ ] 0.1 Agree the interface with the model's authors: go through the open questions 1 to 7 in `design.md` and record the answers there.
-- [ ] 0.2 Agree `prepare-for-tango-coupling` with the authors, then follow its pull requests to a tagged release. Record the release TANGO depends on.
-- [ ] 0.3 Resolve the version conflicts (D2): raise TANGO's pandas range to allow 3.x and move the lock to numpy 2; run `just check` and the regression tests (`just test --all`) on pandas 3.0.2, numpy 2.4 and scikit-learn 1.8.0 (the fast unit tests already pass). If the regression tests fail, check whether the models run on pandas 2.x instead; failing both, use the subprocess fallback. Tell the person before continuing.
+- [x] 0.2 Agree `prepare-for-tango-coupling` with the authors, then follow its pull requests to a tagged release. Record the release TANGO depends on. Done 2026-12-14: the authors implemented it themselves and tagged `v1.0.2` (commit `9f85ca681ffbf10e143378754def6ea8ce9e8474`, portable build in `#subdirectory=portable`); recorded in `design.md`.
+- [ ] 0.3 Move TANGO's lock to numpy 2 (D2; pandas stays below 3, and the portable build needs no scikit-learn), then run `just check` and the regression tests (`just test --all`). If the regression tests change, tell the person before continuing.
 - [x] 0.4 Decide whether #17 (component-owned costs) lands first or this change uses the stopgap hook (D8). Decided 2026-12-07: `add-component-costs` lands first; no stopgap.
 
 ## 1. Spike
@@ -16,11 +16,11 @@
 
 - [ ] 2.1 Add `external/revorc_wrapper.py`: `RevOrcBackend` protocol, `OperatingPoints`/`Results` arrays, `SurrogateBackend`, lazy import raising `ConfigError` with the install command. Verify with unit tests using a stub backend, and with a test that simulates the missing package.
 - [ ] 2.2 Add the interface checks (D7) and `SurfaceModelDomainError`. Verify with unit tests for each scenario under "Inputs are checked before the call" and "Results are checked after the call".
-- [ ] 2.3 Add the `revorc` dependency group, pinned to an upstream release, and the mypy override. Verify `uv sync --group revorc` and `just check`.
+- [ ] 2.3 Add the `revorc` dependency group, pinned to the portable build of the `v1.0.2` tag (with its commit SHA), and the mypy override. Verify `uv sync --group revorc`, that the installed commit matches, and `just check`.
 
 ## 3. Surface component
 
-- [ ] 3.1 Add `RevOrcSurface` with its config fields (`n_modules`, ambient profile, mode schedule, `min_brine_outlet_T`, `out_of_range`, backend), `State` and `History`, registered as `("surface", "revorc")`. Verify config validation tests, including the geofluid and heat-pump-load scenarios.
+- [ ] 3.1 Add `RevOrcSurface` with its config fields (`n_modules`, ambient profile, mode schedule, `min_brine_outlet_T`, `out_of_range`, backend), `State` and `History`, registered as `("surface", "revorc")`. Verify config validation tests, including the geofluid, heat-pump-load and OFF-hour-between-modes scenarios.
 - [ ] 3.2 Implement `solve`: inlet conversion, module split, representative hours for the step, one `evaluate` call, time-weighted recording, outlet stream. Verify the "modules", "representative days" and "mass rate" scenarios with a stub backend.
 - [ ] 3.3 Add the test against the real package (skipped without the group) for the "published example" scenario.
 

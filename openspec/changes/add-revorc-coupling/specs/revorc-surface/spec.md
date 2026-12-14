@@ -75,6 +75,20 @@ Each representative hour SHALL have a mode, `orc`, `hp` or `off`, from the confi
 - **WHEN** a schedule marks an hour as `hp` without a heating load
 - **THEN** config validation fails, naming the hour
 
+### Requirement: An OFF hour separates heat-pump and ORC operation
+
+Between `hp` and `orc` hours of the same module, in either direction, the schedule SHALL have at least one full `off` hour, including across steps and across the wrap-around of a repeated representative day. A schedule that breaks this SHALL fail config validation, naming the hour.
+
+#### Scenario: Reversal without an OFF hour
+
+- **WHEN** a representative day ends in `hp` and starts in `orc`
+- **THEN** config validation fails, naming the first hour of the day
+
+#### Scenario: Reversal through an OFF hour
+
+- **WHEN** an `hp` hour is followed by an `off` hour and then an `orc` hour
+- **THEN** the schedule is accepted
+
 ### Requirement: Inputs are checked before the call
 
 Before calling the backend, every input SHALL be checked against the backend's validity bounds. With `out_of_range: error` (the default), an input outside its bound SHALL raise a `SurfaceModelDomainError` naming the input, its value and the bound. With `out_of_range: warn`, the point SHALL be evaluated and recorded as out of range. With `out_of_range: fallback`, the point SHALL be evaluated by the detailed-model backend and recorded as such. Inputs SHALL NOT be clipped.
@@ -100,12 +114,12 @@ Non-finite results, a brine outlet temperature below the minimum sent, and a hea
 
 ### Requirement: Economics read the plant
 
-The surface SHALL report its net electric power and delivered heat through `net_output(basis)`, and its plant cost through `cost_items(basis, context)`: one `SURFACE_PLANT` item whose CAPEX and fixed O&M are the per-module values given in the config, times `n_modules`.
+The surface SHALL report its net electric power and delivered heat through `net_output(basis)`, and its plant cost through `cost_items(basis, context)`: one `SURFACE_PLANT` item whose CAPEX comes from the external package's plant cost function for the installed capacity, converted to USD, and whose fixed O&M is the per-module value given in the config, times `n_modules`.
 
 #### Scenario: Plant CAPEX is not zero
 
-- **WHEN** a `revorc` run finishes with 3 modules and a per-module CAPEX of C
-- **THEN** the surface plant CAPEX used in the LCOE or LCOH is 3 C
+- **WHEN** a `revorc` run finishes with 3 nominal 1 MW modules, the package's v1.0.2 cost function and an EUR-to-USD rate r
+- **THEN** the surface plant CAPEX used in the LCOE or LCOH is 1,800,000 × r USD
 
 #### Scenario: Plant O&M is its own
 
