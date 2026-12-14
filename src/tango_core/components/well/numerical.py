@@ -72,6 +72,12 @@ import numpy.typing as npt
 from pydantic import Field, PositiveInt, SerializerFunctionWrapHandler, model_serializer, model_validator
 
 from tango_core.components.well.base import WellComponent
+from tango_core.config.specs import (
+    NumericalInjectionWellSpec,
+    NumericalProductionWellSpec,
+    NumericalProductionWellWithPumpSpec,
+    NumericalWellSpec,
+)
 from tango_core.core.errors import (
     ConfigError,
     InvalidPowerStateError,
@@ -82,12 +88,7 @@ from tango_core.core.fluid_state import FluidState
 from tango_core.core.fluid_utils import reynolds_number
 from tango_core.core.locked_state import LockedState
 from tango_core.core.numerics import PUMP_BOOST_MAX_ITER, PUMP_BOOST_TOL_PA, secant_solve
-from tango_core.core.physics_models import (
-    FrictionModel,
-    HeatTransferModel,
-    compute_friction_factor,
-    compute_heat_loss,
-)
+from tango_core.core.physics_models import compute_friction_factor, compute_heat_loss
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
@@ -340,19 +341,16 @@ def set_well_length(well_cfg: dict[str, Any], well_length: float, side_effect: W
     expunge_derived_fields(well_cfg)
 
 
-class NumericalWell(WellComponent):
+class NumericalWell(WellComponent, NumericalWellSpec):
     """Discretized wellbore: one marching scheme for injection, production,
     and (future) deviated/horizontal wells.
 
-    See module docstring for governing equations, the ``angle_from_vert_deg``
-    convention, and the ``T_r`` deviated-well caveat.
+    Its config fields come from ``NumericalWellSpec``
+    (``tango_core.config.specs``). See module docstring for governing
+    equations, the ``angle_from_vert_deg`` convention, and the ``T_r``
+    deviated-well caveat.
     """
 
-    angle_from_vert_deg: float = Field(default=0.0, frozen=True)
-    """0 = straight down (injection), 180 = straight up (production), 90 =
-    horizontal. Values in between describe a deviated well."""
-
-    # ---- YAML configuration fields ----
     common: Common = Field(frozen=True)
     """Shared fluid/rock parameters — a reference to the SAME Common
     instance every other component in the Workflow holds (Pydantic does not
@@ -360,40 +358,25 @@ class NumericalWell(WellComponent):
     Common itself is frozen, so there is exactly one place these values can
     come from and no way for this well to silently diverge from the
     reservoir or any other well. See core/specs.py."""
-    num_cells: PositiveInt = Field(frozen=True)
-    """Axial discretization cell count. ``well_length``, ``num_cells`` and
-    ``cell_length`` are linked (``well_length = num_cells * cell_length``);
-    a config may give ``num_cells``, ``cell_length``, both (they must agree)
-    or neither (``num_cells`` then defaults to ``TARGET_CELL_LENGTH_M`` per
-    cell, rounded up to the nearest 10 -- see that constant's docstring).
-    Resolved by the ``_resolve_discretization`` validator below. To change
-    ``well_length`` in a config dict, use ``set_well_length``, which makes
-    the caller choose which of the other two absorbs the change."""
+    # num_cells, cell_length and wellhead_depth are redeclared from
+    # NumericalWellSpec, where they are optional because they are filled in
+    # when left out: the march needs a value for each, so here num_cells and
+    # cell_length are required (``_resolve_discretization`` fills them before
+    # field validation) and wellhead_depth falls back to 0, a well that
+    # reaches the surface.
+    num_cells: PositiveInt = Field(frozen=True)  # ty: ignore[incompatible-mutable-override]
+    """Axial discretization cell count; see ``NumericalWellSpec.num_cells``."""
     discretization_given: tuple[str, ...] = Field(default=(), frozen=True, exclude=True)
     """Which of ``num_cells``/``cell_length`` the config itself gave (set by
     ``_resolve_discretization``). Serialization writes only those, so a
     ``to_dict()`` copy re-derives a default cell count from its own
     ``well_length`` rather than pinning the original one."""
-    cell_length: float = Field(frozen=True)
-    """Flow-path length per cell (m), exactly ``well_length / num_cells``.
-    Given alone in a config, it is a target: ``num_cells`` becomes the
-    smallest count whose cells are no longer than it, and this field is
-    then set to the exact resulting length. Used for friction and heat-loss
-    geometry, deliberately *not* scaled by angle, since those depend on
-    distance traveled."""
-    wellhead_depth: float = Field(default=0.0, frozen=True)
-    """True vertical depth (m) of the well's shallow end, whichever way the
-    fluid flows: the top of an injection or production well (0 for a well
-    that reaches the surface; the bottom of the upper segment for the lower
-    segment of a split production well), or the depth of a horizontal well.
-    The rock temperature at each cell (``T_r``) is measured from here."""
-    gravity_scale_factor: float = Field(default=1.0, frozen=True)
-    """Multiplier on ``gravity`` in the march's pressure and enthalpy steps (dimensionless); 1.0 is
-    real gravity."""
-    friction_model: FrictionModel = Field(default=FrictionModel.HAALAND, frozen=True)
-    """Friction-factor correlation for the pressure loss."""
-    heat_transfer_model: HeatTransferModel = Field(default=HeatTransferModel.ZHANG_2011, frozen=True)
-    """Correlation for heat exchange between the fluid and the surrounding rock."""
+    cell_length: float = Field(frozen=True)  # ty: ignore[incompatible-mutable-override]
+    """Flow-path length per cell (m), exactly ``well_length / num_cells``; see
+    ``NumericalWellSpec.cell_length``."""
+    wellhead_depth: float = Field(default=0.0, frozen=True)  # ty: ignore[incompatible-mutable-override]
+    """True vertical depth (m) of the well's shallow end; see
+    ``NumericalWellSpec.wellhead_depth``."""
 
     @model_validator(mode="before")
     @classmethod
@@ -694,7 +677,7 @@ class NumericalWell(WellComponent):
 # ---------------------------------------------------------------------------
 
 
-class NumericalInjectionWell(NumericalWell):
+class NumericalInjectionWell(NumericalWell, NumericalInjectionWellSpec):
     """Discretized injection wellbore: surface → reservoir bottom.
 
     Thin ``NumericalWell`` subclass — only sets the ``angle_from_vert_deg``
@@ -702,11 +685,8 @@ class NumericalInjectionWell(NumericalWell):
     scheme.
     """
 
-    angle_from_vert_deg: float = 0.0
-    """Well angle from vertical (degrees); 0, straight down, for injection."""
 
-
-class NumericalProductionWell(NumericalWell):
+class NumericalProductionWell(NumericalWell, NumericalProductionWellSpec):
     """Discretized production wellbore: reservoir bottom → surface.
 
     Thin ``NumericalWell`` subclass — only sets the ``angle_from_vert_deg``
@@ -718,7 +698,11 @@ class NumericalProductionWell(NumericalWell):
     heat-loss to the cooler rock above).
     """
 
-    angle_from_vert_deg: float = 180.0
+    # Redeclared from NumericalProductionWellSpec: pydantic takes an
+    # inherited field from the first base that has it, and NumericalWell
+    # (listed first, so that its required fields win) has the spec's
+    # straight-down default.
+    angle_from_vert_deg: float = Field(default=180.0, frozen=True)  # ty: ignore[incompatible-mutable-override]
     """Well angle from vertical (degrees); 180, straight up, for production."""
 
 
@@ -727,7 +711,7 @@ class NumericalProductionWell(NumericalWell):
 # ---------------------------------------------------------------------------
 
 
-class NumericalProductionWellWithPump(NumericalProductionWell):
+class NumericalProductionWellWithPump(NumericalProductionWell, NumericalProductionWellWithPumpSpec):
     """Upper production wellbore with numerical heat loss and an optional pump.
 
     Inherits the full Zhang 2011 marching heat-loss model from
@@ -751,17 +735,6 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
           of hot brine at an overall efficiency of 0.55).
     """
 
-    pump_efficiency: float = Field(default=0.55, gt=0.0, lt=1.0)
-    """Pump efficiency (dimensionless): the isentropic enthalpy rise divided by
-    the actual one, which is also the electricity drawn per unit mass. Strictly
-    between 0 and 1. Defaults to **0.55**, the overall
-    electric submersible pump (ESP) string efficiency of van 't Spijker &
-    Ungemach (2016) (see ``docs/SOURCES.md#vantspijker2016``): pump 70% ×
-    motor 90% × cable 97% × transformer 99% × frequency converter 94%. The
-    overall figure is used, not the 70% pump-only one, because downhole pump
-    power is billed as electricity drawn at the surface. See the class's
-    Assumptions section for what this means for the fluid's enthalpy, and
-    ``solve()``'s docstring for the pump model this scales."""
     target_extraction_pressure: float = 0.0
     """Target outlet pressure after pump boost (Pa). 0 = no active pump.
     Sourced from ``sim_config.target_extraction_pressure`` — the SAME

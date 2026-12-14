@@ -11,8 +11,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import Field, PositiveFloat
 
+from tango_core.config.specs import WellSpec
 from tango_core.core.component import FlowComponent
-from tango_core.core.constants import GRAVITY
 from tango_core.core.costs import (
     FRICTION_LOSS_QUANTITY,
     CostCategory,
@@ -61,28 +61,24 @@ def default_asset_group(role: WellRole, component_idx: int) -> str:
     return f"{role}:{component_idx}"
 
 
-class WellComponent(FlowComponent):
+class WellComponent(FlowComponent, WellSpec):
     """Abstract base for all wellbore components (injection and production).
 
     Concrete implementations: LumpedInjectionWell, NumericalInjectionWell,
     LumpedProductionWell, NumericalProductionWell, LumpedProductionWellWithPump.
 
-    All wellbore geometry fields live here — subclasses add fluid/physics fields.
+    The wellbore geometry fields come from ``WellSpec``
+    (``tango_core.config.specs``); subclasses add fluid/physics fields.
     """
 
     prev: int = Field(frozen=True)
     """Circuit index of the upstream component."""
     next: int = Field(frozen=True)
     """Circuit index of the downstream component."""
-    well_length: PositiveFloat = Field(frozen=True)
+    # Redeclared from WellSpec, where it is optional because a circuit
+    # derives it: a well that runs needs its length, so here it is required.
+    well_length: PositiveFloat = Field(frozen=True)  # ty: ignore[incompatible-mutable-override]
     """Total wellbore length from wellhead to bottom (m)."""
-    diameter: PositiveFloat = Field(frozen=True)
-    """Wellbore inner diameter (m)."""
-    pipe_roughness: PositiveFloat = Field(frozen=True)
-    """Absolute pipe wall roughness for Darcy-Weisbach friction (m)."""
-    gravity: PositiveFloat = Field(default=GRAVITY, frozen=True)
-    """Gravitational acceleration (m/s²) — defaults to core/constants.py's
-    GRAVITY, overridable per well since gravity varies regionally."""
 
     @abstractmethod
     def solve(self, inlet: Stream, step: TimeStep) -> Stream:

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from pydantic import Field, PositiveFloat
 
+from tango_core.config.specs import SurfaceSpec
 from tango_core.core.component import FlowComponent
 from tango_core.core.costs import SizingBasis
 from tango_core.core.specs import Common
@@ -29,7 +30,7 @@ class NetOutput:
     """Net thermal power delivered (W)."""
 
 
-class SurfaceComponent(FlowComponent):
+class SurfaceComponent(FlowComponent, SurfaceSpec):
     """Abstract base for surface / power-plant components.
 
     The surface component is always at component_idx=0 (the BC checkpoint).
@@ -37,7 +38,8 @@ class SurfaceComponent(FlowComponent):
     Concrete implementation: GraphSurface, which builds its TESPy network
     from a YAML power_plant.nodes/edges block rather than hardcoding a fixed
     topology — see components/surface/graph.py for the single-flash,
-    direct-heat, or any other plant design.
+    direct-heat, or any other plant design. Its config fields come from
+    ``SurfaceSpec`` (``tango_core.config.specs``).
     """
 
     prev: int = Field(frozen=True)
@@ -49,28 +51,6 @@ class SurfaceComponent(FlowComponent):
     instance every other component in the Workflow holds, not an
     independent copy. Provides surface_temperature/surface_pressure
     (ambient BC state). See core/specs.py."""
-    injection_pressure: PositiveFloat
-    """Injection wellhead pressure (Pa): the pressure the plant delivers at its outlet.
-
-    Fixed for the whole run, except when a ``grouped_subsurface`` is the
-    circuit entry: that loop solves for the injection pressure it needs, and
-    ``SystemBCIteration`` sets it here every pass (``set_injection_pressure``),
-    so the configured value is only the first timestep's starting guess and
-    ``.results.yml`` holds the last timestep's solved value. Not frozen,
-    unlike the other fields here, for that reason, and because tests and
-    tools set it directly on a built component (see Component's class
-    docstring).
-    """
-    pipe_diameter: PositiveFloat = Field(frozen=True)
-    """Surface pipe inner diameter (m)."""
-    pipe_roughness: PositiveFloat = Field(frozen=True)
-    """Absolute pipe wall roughness (m)."""
-    approach_temperature: PositiveFloat = Field(frozen=True)
-    """Heat exchanger approach temperature (K).
-
-    Residual gap between the cooled fluid's final temperature and the ambient
-    temperature into which heat is being rejected.
-    """
     target_extraction_pressure: PositiveFloat = Field(frozen=True)
     """Minimum required extraction pressure at the surface inlet (Pa).
     Sourced from ``sim_config.target_extraction_pressure`` — the SINGLE

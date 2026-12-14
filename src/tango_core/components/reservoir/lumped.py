@@ -38,6 +38,7 @@ from scipy.special import erfc  # type: ignore[import-untyped]
 
 from tango_core.components.reservoir.base import ReservoirComponent
 from tango_core.components.reservoir.wellpattern_impedance import WellPattern
+from tango_core.config.specs import LumpedReservoirSpec
 from tango_core.core.costs import FRICTION_LOSS_QUANTITY
 from tango_core.core.fluid_state import FluidState
 from tango_core.core.fluid_utils import (
@@ -265,10 +266,11 @@ class LumpedReservoirHistory:
 # ---------------------------------------------------------------------------
 
 
-class LumpedReservoir(ReservoirComponent):
+class LumpedReservoir(ReservoirComponent, LumpedReservoirSpec):
     """0-D lumped reservoir: doublet radial-flow impedance + Adams 2015 thermal depletion.
 
-    Implements the DOUBLET well pattern.
+    Implements the DOUBLET well pattern. Its config fields come from
+    ``LumpedReservoirSpec`` (``tango_core.config.specs``).
     """
 
     # ---- YAML configuration fields ----
@@ -284,20 +286,18 @@ class LumpedReservoir(ReservoirComponent):
     """Reservoir porosity (dimensionless)."""
     well_spacing: float = Field(default=707.0, frozen=True)
     """Injector-to-producer horizontal distance (m) — from layout: block."""
-    well_eff_diameter: float = Field(default=0.41, frozen=True)
-    """Effective well diameter for the impedance calculation (m): the mean
-    of the injection and production well diameters. Derived from the config
-    (see ``tango_core.config.linked_quantities``); a config value that
-    disagrees raises ``ConfigError``.
-    """
+    # Redeclared from LumpedReservoirSpec, where it is optional because a
+    # circuit derives it: the impedance needs a value, and a config whose
+    # labels do not link it falls back to 0.41 m.
+    well_eff_diameter: float = Field(default=0.41, frozen=True)  # ty: ignore[incompatible-mutable-override]
+    """Effective well diameter for the impedance calculation (m); see
+    ``LumpedReservoirSpec.well_eff_diameter``."""
     well_pattern: WellPattern | None = Field(frozen=True)
     """Well pattern for analytic impedance solution — threaded from
     ``Layout.well_pattern`` (already validated/coerced there) via
     ``_build_components``'s ``layout_extras`` mechanism."""
     wp: WellPattern = Field(default=WellPattern.Doublet, exclude=True)
     """Resolved ``well_pattern`` object"""
-    net_to_gross_ratio: float = Field(default=1.0, frozen=True)
-    """Net-to-gross ratio for effective reservoir thickness (dimensionless)."""
 
     # ---- Derived constants (computed once by init(), never touched by solve()) ----
     # Excluded from serialization: pure functions of the inputs, recomputed
