@@ -163,6 +163,7 @@ class Workflow:
 
         if self._sim_config.injection_mode is not None:
             _check_loop_has_pressure_source(config["components"])
+        _check_mass_rate_supported(self._sim_config, components)
 
         # mass_rate/bc_checkpoint_idx requirements are both
         # enforced by SimConfig.check_injection_mode_requirements above
@@ -378,6 +379,23 @@ def _check_common_identity(components: dict[str, FlowComponent], common: Common)
 # case a dedicated "Pump" type is ever registered, so this check doesn't
 # need updating the day that happens.
 _PRESSURE_SOURCE_NODE_TYPES = frozenset({"Compressor", "Pump", "PumpOrValve"})
+
+
+def _check_mass_rate_supported(sim_config: SimConfig, components: dict[str, FlowComponent]) -> None:
+    """Refuse a changing mass rate when a component's model needs a constant one.
+
+    Raises:
+        ConfigError: ``sim_config.mass_rate`` changes over the run and a
+            component has ``requires_constant_mass_rate``.
+    """
+    if sim_config.mass_rate is None or sim_config.mass_rate.is_constant:
+        return
+    needs_constant = sorted(name for name, c in components.items() if c.requires_constant_mass_rate)
+    if needs_constant:
+        raise ConfigError(
+            f"sim_config.mass_rate changes over the run, but {', '.join(needs_constant)} "
+            "model(s) only a constant mass flow rate; give mass_rate as one number.",
+        )
 
 
 def _check_loop_has_pressure_source(components_cfg: dict[str, dict[str, Any]]) -> None:
