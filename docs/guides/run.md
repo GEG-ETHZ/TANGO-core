@@ -35,7 +35,7 @@ Every run needs either `--save-dir DIR` or `--no-save`, which writes nothing; wi
 
 | Code | Meaning |
 |---|---|
-| `0` | Success |
+| `0` | Success, including a run whose plant was shut in after its first interval ([Errors](../reference/errors.md#a-plant-that-stops-operating)) |
 | `1` | The config did not load: a `ConfigError` while reading and validating it |
 | `2` | The simulation failed: any `TangoError` during the run, for example it did not converge or violated the fracking limit. A `ConfigError` from a check that needs solved values also ends here |
 

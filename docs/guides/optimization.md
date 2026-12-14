@@ -34,6 +34,15 @@ infeasible instead of ranking it.
 **`Minimization`** ties them to a base workflow and runs the search, in
 parallel when `n_processes` is above one. A run that fails to converge or
 breaks a physical limit counts as infeasible instead of stopping the search.
+A plant whose net output turns negative, or whose well's fluid turns
+two-phase, after its first timestep because its produced fluid has cooled
+is shut in instead
+([One run, end to end](../runtime/one-run.md)), and its LCOE is an annuity
+over the years it operated; any other failure, in any timestep, makes the design
+infeasible. An app's mean-power objective is the economics' `net_power_W` or
+`net_thermal_W`, the output the LCOE divides by, averaged over the same
+years: a design that is shut in early is penalized through its LCOE alone,
+not by averaging zero output into its mean power.
 
 ```python
 --8<-- "src/tango_core/pymoo_api.py:minimization"

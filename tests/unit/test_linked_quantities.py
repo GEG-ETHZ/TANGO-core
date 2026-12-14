@@ -46,6 +46,13 @@ def test_doublet_values_are_derived_from_reservoir_depth_and_pump_depth() -> Non
     assert out["reservoir"]["hydro_static_pressure"] == pytest.approx(rho * GRAVITY * 4000.0)
 
 
+def test_a_reservoir_without_an_effective_diameter_gets_none() -> None:
+    """The fractured reservoir has no well_eff_diameter, so none is derived for it; the other relations still hold."""
+    out = resolve_linked_quantities(_load("EGS_electric.yml"))["components"]
+    assert "well_eff_diameter" not in out["reservoir"]
+    assert out["injection_well"]["well_length"] == out["reservoir"]["reservoir_depth"]
+
+
 def test_reservoir_depth_can_come_from_the_injection_well() -> None:
     """Either end of an equality may be the one given."""
     cfg = _load("hydro_sf_electric.yml")
