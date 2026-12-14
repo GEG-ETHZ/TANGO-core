@@ -477,9 +477,9 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
     """Closed loop simulated by a subsurface-loop module: wells and surrounding rock (variant ``external``).
 
     The module is named by the name its package registers (``module``) and reached in TANGO's
-    process or over REST (``connection``), through the loop's wrapper (``loop_model``, see
-    ``tango_core.external.loop_wrapper``), which holds the model's per-timestep ``state`` and
-    ``history``. The loop's contract describes it as one well with one diameter and roughness, so
+    process or over REST, as the run's modules file says (``tango_core.external.modules_file``),
+    through the loop's wrapper (``loop_model``, see ``tango_core.external.loop_wrapper``), which
+    holds the model's per-timestep ``state`` and ``history``. The loop's contract describes it as one well with one diameter and roughness, so
     the three segments must share them; the segments give only geometry.
     """
 
