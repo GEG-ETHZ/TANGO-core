@@ -56,7 +56,14 @@ sim_config:
                                           # any component declaring this field
                                           # (surface, pump-bearing production wells)
   injection_mode: manual-fracking-check  # InjectionPolicy: manual | manual-fracking-check
-  mass_rate: 149.0           # kg/s
+  # The mass rate at years 0, 5, 10, 15 and 20, linear between them. Every
+  # value is the 149 kg/s the plant ran at as a constant, so this runs as
+  # before; it gives opt_hydro_sf_electric one decision variable per time,
+  # so the search can shape the flow over the run. Times in s (365-day years).
+  mass_rate:
+    scheme: schedule
+    times: [0, 157_680_000, 315_360_000, 473_040_000, 630_720_000]
+    values: [149.0, 149.0, 149.0, 149.0, 149.0]   # kg/s
   bc_checkpoint_idx: 4       # component_idx of the BC checkpoint (surface); must match surface.component_idx below
 
 economic:

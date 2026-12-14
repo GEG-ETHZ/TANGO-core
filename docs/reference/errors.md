@@ -31,6 +31,7 @@ A failure happens at one of three stages:
 | [`NegativeNetThermalError`](core.md#tango_core.core.errors.NegativeNetThermalError)<br/>an `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
 | [`PassivePressureRiseError`](core.md#tango_core.core.errors.PassivePressureRiseError)<br/>an `InvalidPowerStateError` | run | `components/surface/graph.py` | config |
 | [`CoolingLimitError`](core.md#tango_core.core.errors.CoolingLimitError) | run | `components/surface/graph.py` | config |
+| [`MassRateError`](core.md#tango_core.core.errors.MassRateError) | load | `core/mass_rate.py`, from `workflows/workflow.py` | config |
 | [`StaleAccessError`](core.md#tango_core.core.errors.StaleAccessError)<br/>a `LockedStateError` | run | `core/locked_state.py` | bug in a component |
 | [`FreshAccessError`](core.md#tango_core.core.errors.FreshAccessError)<br/>a `LockedStateError` | run | `core/locked_state.py` | bug in a component |
 | [`DoubleWriteError`](core.md#tango_core.core.errors.DoubleWriteError)<br/>a `LockedStateError` | run | `core/locked_state.py` | bug in a component |
