@@ -17,8 +17,9 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from http import HTTPStatus
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -158,6 +159,16 @@ def add_route(
     app.add_api_route(route.path, endpoint, methods=[route.method], status_code=status_code)
 
 
+def model_title(contract: ContractSpec, model_name: str) -> str:
+    """Return the title of a server's OpenAPI document: its contract and the model it serves."""
+    return f"TANGO {contract.name} model: {model_name}"
+
+
+def contract_title(contract: ContractSpec) -> str:
+    """Return the title of a contract's published OpenAPI document, which names no model."""
+    return f"TANGO {contract.name} contract"
+
+
 def module_app(
     contract: ContractSpec,
     model_name: str,
@@ -172,7 +183,7 @@ def module_app(
         trial_mode=contract.trial_mode,
     )
     app = FastAPI(
-        title=f"TANGO {contract.name} model: {model_name}",
+        title=model_title(contract, model_name),
         version=contract.version,
         separate_input_output_schemas=False,
         responses=ERROR_ANSWERS,
@@ -222,11 +233,14 @@ def create_surface_plant_app(
 
     def create_session(setup: PlantSetup, log_level: SessionLogLevel = None) -> PlantSessionCreated:
         """Open a session and report the model's effective settings; nothing is started."""
-        return sessions.create(setup, log_level)
+        return PlantSessionCreated.model_validate(sessions.create(setup, log_level), from_attributes=True)
 
     def evaluate(session_id: str, request: PlantEvaluateRequest) -> PlantEvaluateResponse:
         """Evaluate the inputs with the session's model; the same request always gets the same answer."""
-        return sessions.evaluate(session_id, request)
+        return PlantEvaluateResponse.model_validate(
+            sessions.evaluate(session_id, request),
+            from_attributes=True,
+        )
 
     add_route(app, CREATE_SESSION, create_session, HTTPStatus.CREATED)
     add_route(app, EVALUATE, evaluate)
@@ -252,11 +266,11 @@ def create_subsurface_loop_app(
 
     def create_session(setup: LoopSetup, log_level: SessionLogLevel = None) -> LoopSessionCreated:
         """Open a session and report the model's effective settings; nothing is started."""
-        return sessions.create(setup, log_level)
+        return LoopSessionCreated.model_validate(sessions.create(setup, log_level), from_attributes=True)
 
     def run_trial(session_id: str, request: LoopTrialRequest) -> LoopTrialResponse:
         """Run one trial from the committed state; the model starts on the session's first trial."""
-        return sessions.trial(session_id, request)
+        return LoopTrialResponse.model_validate(sessions.trial(session_id, request), from_attributes=True)
 
     def trial_diagnostics(session_id: str) -> LoopTrialDiagnostics:
         """Report the model's profile along the well and its own statistics of the pending trial; both optional."""
@@ -285,3 +299,54 @@ def add_commit_routes(app: FastAPI, sessions: SessionRegistry) -> None:
 
     add_route(app, COMMIT, commit_trial)
     add_route(app, STATUS, session_status)
+
+
+OpenApiDocument = dict[str, Any]
+"""An OpenAPI document, as FastAPI writes it and as JSON reads it."""
+
+
+def no_model() -> NoReturn:
+    """Refuse to build a model: a contract's document is written without one.
+
+    Raises:
+        RuntimeError: Always.
+    """
+    raise RuntimeError("A contract's OpenAPI document is written without a model; none is built.")
+
+
+def contract_document(app: FastAPI, contract: ContractSpec) -> OpenApiDocument:
+    """Return ``app``'s OpenAPI document under the title of ``contract``, in place of its model's."""
+    document = app.openapi()
+    return {**document, "info": {**document["info"], "title": contract_title(contract)}}
+
+
+def subsurface_loop_document() -> OpenApiDocument:
+    """Return the subsurface-loop contract's OpenAPI document: what every loop module's server serves."""
+    return contract_document(create_subsurface_loop_app(no_model, model_name=""), SUBSURFACE_LOOP)
+
+
+def surface_plant_document() -> OpenApiDocument:
+    """Return the surface-plant contract's OpenAPI document: what every plant module's server serves."""
+    return contract_document(create_surface_plant_app(no_model, model_name=""), SURFACE_PLANT)
+
+
+@dataclass(frozen=True)
+class ContractDocument:
+    """One kind's published OpenAPI document: its contract, and how the SDK builds it."""
+
+    contract: ContractSpec
+    """The kind's contract."""
+    build: Callable[[], OpenApiDocument]
+    """Build the document from the kind's server."""
+
+    @property
+    def file_name(self) -> str:
+        """The published file's name: the contract's name, as JSON."""
+        return f"{self.contract.name}.json"
+
+
+CONTRACT_DOCUMENTS = (
+    ContractDocument(SUBSURFACE_LOOP, subsurface_loop_document),
+    ContractDocument(SURFACE_PLANT, surface_plant_document),
+)
+"""Each kind's OpenAPI document, which the SDK publishes as a file (``packages/tango-module-sdk/openapi/``)."""

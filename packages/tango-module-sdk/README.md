@@ -78,6 +78,30 @@ in-process adapter. The kind is the entry's type (`SurfacePlantModule`, `Subsurf
 never a string. A server can build its sessions from the same entry, as RevORC's does
 (`modules/revorc/src/tango_revorc_module/module.py`).
 
+## The contracts as OpenAPI files
+
+Each kind's contract is published as one OpenAPI 3.1 file, so a module can be written in any
+language and a client generated from it:
+
+| Kind | File |
+|---|---|
+| Subsurface loop | [`openapi/subsurface-loop.json`](openapi/subsurface-loop.json) |
+| Surface plant | [`openapi/surface-plant.json`](openapi/surface-plant.json) |
+
+Each file is the document every server of that kind serves at `/openapi.json`. Only the title
+differs: the file names the contract, and a server names the model it serves.
+`info.version` is the contract's version. The messages carry the contract's names
+(`LoopTrialRequest`, `PlantEvaluateResponse`, ...) and their field docstrings.
+
+The SDK builds the documents from its own server (`CONTRACT_DOCUMENTS` in `server.py`). After
+a contract changes, write the files again from the repository root, and commit them:
+
+```sh
+uv run python tools/gen_openapi.py
+```
+
+`tests/test_openapi_files.py` fails while a file differs from what the SDK builds.
+
 ## Checking a module against its kind's contract
 
 A module's own tests call its kind's check from `tango_module_sdk.conformance`, with the
@@ -118,11 +142,13 @@ call them.
 | `src/tango_module_sdk/module_logging.py` | A module's log level, held on its package's logger for one call: the level TANGO asks for when it opens a session (`LogLevel`, the `log_level` query parameter of `CREATE_SESSION`) |
 | `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
 | `src/tango_module_sdk/modules.py` | A module's entry of each kind (`SubsurfaceLoopModule`, `SurfacePlantModule`), the entry-point group they register under, and the model interface of each kind |
-| `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types |
+| `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types; `CONTRACT_DOCUMENTS`, each kind's OpenAPI document |
+| `openapi/` | Each kind's OpenAPI file, written by `tools/gen_openapi.py` |
 | `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
 | `tests/test_conformance_subsurface_loop.py`, `tests/test_conformance_surface_plant.py` | The checks pass a module that keeps its contract and name the rule another breaks |
 | `tests/test_module_logging.py` | A session's log level holds for each of its calls, and for that call alone |
 | `tests/test_modules.py` | Each entry carries its kind's contract, and its model has its kind's interface |
+| `tests/test_openapi_files.py` | Each published OpenAPI file is its kind's document, under the contract's title and names |
 | `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither; only the server and the conformance checks import a web framework |
 | `tests/test_routes.py` | The published method and path of every route |
 | `tests/test_subsurface_loop.py` | The loop's messages: frozen, finite, and a JSON Schema that names units |

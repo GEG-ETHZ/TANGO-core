@@ -182,9 +182,14 @@ SURFACE_PLANT = ContractSpec(
 )
 """A plant at the surface, evaluated at batches of operating points, keeping nothing between calls."""
 
-PlantSessionCreated = SessionCreated[PlantSettings]
-"""A new session and the plant module's settings."""
-PlantEvaluateRequest = EvaluateRequest[OperatingPoints]
-"""One evaluation of a batch of operating points."""
-PlantEvaluateResponse = EvaluateResponse[PlantResults]
-"""The results of one evaluation."""
+
+class PlantSessionCreated(SessionCreated[PlantSettings]):
+    """A new session and the plant module's settings."""
+
+
+class PlantEvaluateRequest(EvaluateRequest[OperatingPoints]):
+    """One evaluation of a batch of operating points."""
+
+
+class PlantEvaluateResponse(EvaluateResponse[PlantResults]):
+    """The results of one evaluation."""

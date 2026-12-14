@@ -38,7 +38,8 @@ repository, so where the connector goes on `main` is still open.
 4. **The API is TANGO's message models.** Request and answer bodies are `LoopSetup`,
    `LoopSettings`, `LoopTrialInputs` and `LoopTrialResult` inside a small envelope, so the
    OpenAPI document (`/openapi.json`, `/docs`) is generated from them, field docstrings
-   included, and both sides validate with the same rules.
+   included, and both sides validate with the same rules. The SDK publishes each kind's
+   document as a file (`packages/tango-module-sdk/openapi/`).
 
 5. **A second module type uses the same SDK.** RevORC, served from its own environment
    (`modules/revorc/`, with the versions it was tested with), gives exactly the same results

@@ -1,0 +1,1246 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TANGO subsurface-loop contract",
+    "version": "2"
+  },
+  "paths": {
+    "/v1/info": {
+      "get": {
+        "summary": "Service Info",
+        "description": "Name the contract, its version, and the model behind this server.",
+        "operationId": "service_info_v1_info_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}": {
+      "delete": {
+        "summary": "Delete Session",
+        "description": "Release the session, with its model and run directory; an unknown session changes nothing.",
+        "operationId": "delete_session_v1_sessions__session_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions": {
+      "post": {
+        "summary": "Create Session",
+        "description": "Open a session and report the model's effective settings; nothing is started.",
+        "operationId": "create_session_v1_sessions_post",
+        "parameters": [
+          {
+            "name": "log_level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LogLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How much the module logs during this session's calls; without it, the server's own level.",
+              "title": "Log Level"
+            },
+            "description": "How much the module logs during this session's calls; without it, the server's own level."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoopSetup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoopSessionCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}/trial": {
+      "post": {
+        "summary": "Run Trial",
+        "description": "Run one trial from the committed state; the model starts on the session's first trial.",
+        "operationId": "run_trial_v1_sessions__session_id__trial_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoopTrialRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoopTrialResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}/diagnostics": {
+      "get": {
+        "summary": "Trial Diagnostics",
+        "description": "Report the model's profile along the well and its own statistics of the pending trial; both optional.",
+        "operationId": "trial_diagnostics_v1_sessions__session_id__diagnostics_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoopTrialDiagnostics"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}/commit": {
+      "post": {
+        "summary": "Commit Trial",
+        "description": "Commit the pending trial; the commit of the last committed trial again changes nothing.",
+        "operationId": "commit_trial_v1_sessions__session_id__commit_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}/status": {
+      "get": {
+        "summary": "Session Status",
+        "description": "Report where the session stands, for example after a commit whose answer was lost.",
+        "operationId": "session_status_v1_sessions__session_id__status_get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CommitRequest": {
+        "properties": {
+          "trial_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Trial Id",
+            "description": "The id of the trial to commit: the session's pending trial."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trial_id"
+        ],
+        "title": "CommitRequest",
+        "description": "Commit the pending trial: ``POST /v1/sessions/{session_id}/commit`` (repeatable models).\n\nSending the commit of the last committed trial again changes nothing, so a client\nwhose commit response was lost can send it again or ask for the session's status."
+      },
+      "ErrorBody": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ErrorKind",
+            "description": "What failed."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "What happened, in words a user can act on."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "ErrorBody",
+        "description": "One error."
+      },
+      "ErrorKind": {
+        "type": "string",
+        "enum": [
+          "configuration",
+          "convergence",
+          "physics",
+          "protocol",
+          "infrastructure"
+        ],
+        "title": "ErrorKind",
+        "description": "What failed, so the client can raise the matching error in TANGO."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody",
+            "description": "The error."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "description": "The body of every error the server answers with."
+      },
+      "InjectionWellheadInputs": {
+        "properties": {
+          "mass_rate": {
+            "type": "number",
+            "title": "Mass Rate",
+            "description": "Mass rate into the loop (kg/s)."
+          },
+          "temperature": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Temperature",
+            "description": "Temperature of the injected fluid (K)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mass_rate",
+          "temperature"
+        ],
+        "title": "InjectionWellheadInputs",
+        "description": "What TANGO fixes at the injection wellhead for one trial."
+      },
+      "LogLevel": {
+        "type": "string",
+        "enum": [
+          "DEBUG",
+          "INFO",
+          "WARNING",
+          "ERROR"
+        ],
+        "title": "LogLevel",
+        "description": "How much a module logs, which TANGO sets when it opens a session (``LOG_LEVEL_PARAMETER``).\n\nThe names are Python's logging levels; the module decides what each means for its model,\nfor example RAFT's console verbosity."
+      },
+      "LoopGeometry": {
+        "properties": {
+          "injection_length": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Injection Length",
+            "description": "Length of the vertical injection well (m)."
+          },
+          "horizontal_length": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Horizontal Length",
+            "description": "Length of the horizontal well (m)."
+          },
+          "production_length": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Production Length",
+            "description": "Length of the vertical production well (m)."
+          },
+          "diameter": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Diameter",
+            "description": "Inner diameter (m), the same along the whole loop."
+          },
+          "pipe_roughness": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Pipe Roughness",
+            "description": "Absolute wall roughness (m), the same along the whole loop."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "injection_length",
+          "horizontal_length",
+          "production_length",
+          "diameter",
+          "pipe_roughness"
+        ],
+        "title": "LoopGeometry",
+        "description": "The loop TANGO describes to the model: three well segments with one diameter and roughness."
+      },
+      "LoopSessionCreated": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id",
+            "description": "The session's id, in the path of every later request."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LoopSettings",
+            "description": "What the model is set up for, as its in-process ``describe`` reports it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "settings"
+        ],
+        "title": "LoopSessionCreated",
+        "description": "A new session and the loop model's effective settings."
+      },
+      "LoopSettings": {
+        "properties": {
+          "fluid": {
+            "type": "string",
+            "title": "Fluid",
+            "description": "The fluid, by TANGO's name (``common.fluid_name``)."
+          },
+          "rock_density": {
+            "type": "number",
+            "title": "Rock Density",
+            "description": "Rock density (kg/m3)."
+          },
+          "rock_specific_heat": {
+            "type": "number",
+            "title": "Rock Specific Heat",
+            "description": "Rock specific heat capacity (J/(kg K))."
+          },
+          "rock_thermal_conductivity": {
+            "type": "number",
+            "title": "Rock Thermal Conductivity",
+            "description": "Rock thermal conductivity (W/(m K))."
+          },
+          "surface_temperature": {
+            "type": "number",
+            "title": "Surface Temperature",
+            "description": "Undisturbed temperature at the surface (K), the top of the initial temperature profile."
+          },
+          "thermal_gradient": {
+            "type": "number",
+            "title": "Thermal Gradient",
+            "description": "Geothermal gradient of the initial temperature profile (K/m)."
+          },
+          "segment_lengths": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 3,
+            "minItems": 3,
+            "title": "Segment Lengths",
+            "description": "Lengths (m) of the injection, horizontal and production segments the model is built for."
+          },
+          "injection_wellhead_conditions": {
+            "items": {
+              "$ref": "#/components/schemas/WellheadCondition"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Injection Wellhead Conditions",
+            "description": "What the model holds fixed at the injection wellhead."
+          },
+          "production_wellhead_conditions": {
+            "items": {
+              "$ref": "#/components/schemas/WellheadCondition"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Production Wellhead Conditions",
+            "description": "What the model holds fixed at the production wellhead."
+          },
+          "mass_rate_rel_tol": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Mass Rate Rel Tol",
+            "description": "How closely the model's solver conserves mass: TANGO accepts the mass rate the model returns\nat either wellhead within this relative tolerance of the loop's, and refuses the trial otherwise."
+          },
+          "liquid_only": {
+            "type": "boolean",
+            "title": "Liquid Only",
+            "description": "The model represents compressed liquid only: TANGO refuses an outlet at or above saturation,\nor above the critical temperature, as a ``SaturationError``.",
+            "default": false
+          },
+          "setting_sources": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/SiteSetting"
+            },
+            "type": "object",
+            "title": "Setting Sources",
+            "description": "Where in the model's own config each site setting comes from (RAFT: ``rock_density`` is\n``material.solid.density``), so a mismatch names the key to change; a setting left out is\nnamed as itself."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "fluid",
+          "rock_density",
+          "rock_specific_heat",
+          "rock_thermal_conductivity",
+          "surface_temperature",
+          "thermal_gradient",
+          "segment_lengths",
+          "injection_wellhead_conditions",
+          "production_wellhead_conditions",
+          "mass_rate_rel_tol"
+        ],
+        "title": "LoopSettings",
+        "description": "What a loop model reports about its own setup, for TANGO to compare with its config.\n\nThe last three fields say how TANGO is to check the model: how closely it conserves mass,\nwhether it represents liquid only, and where in its own config each site setting comes from."
+      },
+      "LoopSetup": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Template",
+            "description": "The module's template, a file in its template folder (RAFT: its config template, which\nnames its mesh); TANGO names it, the module reads it."
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/LoopGeometry",
+            "description": "The loop TANGO simulates; the model checks its template against it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template",
+          "geometry"
+        ],
+        "title": "LoopSetup",
+        "description": "What TANGO tells a loop model when a session opens: the template to run, and the loop's geometry."
+      },
+      "LoopTrialDiagnostics": {
+        "properties": {
+          "well_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoopWellProfile"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fluid along the well; ``None`` if the model has no profile, and TANGO then draws no\nsubsurface phase diagram."
+          },
+          "statistics": {
+            "patternProperties": {
+              "^[A-Za-z][A-Za-z0-9_]*$": {
+                "$ref": "#/components/schemas/ModelStatistic"
+              }
+            },
+            "type": "object",
+            "title": "Statistics",
+            "description": "The model's own numbers about the trial, by the model's own names (RAFT: its timestep\nstatistics); TANGO records and exports them as given."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "LoopTrialDiagnostics",
+        "description": "What a loop model reports about one trial beyond its result; both parts are optional."
+      },
+      "LoopTrialInputs": {
+        "properties": {
+          "injection_wellhead": {
+            "$ref": "#/components/schemas/InjectionWellheadInputs",
+            "description": "What TANGO fixes where the fluid enters the loop."
+          },
+          "production_wellhead": {
+            "$ref": "#/components/schemas/ProductionWellheadInputs",
+            "description": "What TANGO fixes where the fluid leaves the loop."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "injection_wellhead",
+          "production_wellhead"
+        ],
+        "title": "LoopTrialInputs",
+        "description": "The inputs of one trial."
+      },
+      "LoopTrialRequest": {
+        "properties": {
+          "trial_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Trial Id",
+            "description": "Chosen by the client, new for every trial of the session; the commit names it."
+          },
+          "t_start": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "T Start",
+            "description": "Start of the trial (s): the session's committed time."
+          },
+          "t_end": {
+            "type": "number",
+            "title": "T End",
+            "description": "End of the trial (s), after ``t_start``."
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/LoopTrialInputs",
+            "description": "What the model holds at its boundary during the trial."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trial_id",
+          "t_start",
+          "t_end",
+          "inputs"
+        ],
+        "title": "LoopTrialRequest",
+        "description": "One trial of the loop from the committed state."
+      },
+      "LoopTrialResponse": {
+        "properties": {
+          "trial_id": {
+            "type": "integer",
+            "title": "Trial Id",
+            "description": "The trial's id, as the request gave it."
+          },
+          "t_end": {
+            "type": "number",
+            "title": "T End",
+            "description": "End of the trial (s), as the request gave it."
+          },
+          "result": {
+            "$ref": "#/components/schemas/LoopTrialResult",
+            "description": "What the model answers at its boundary."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "trial_id",
+          "t_end",
+          "result"
+        ],
+        "title": "LoopTrialResponse",
+        "description": "The loop's result of one trial."
+      },
+      "LoopTrialResult": {
+        "properties": {
+          "injection_wellhead": {
+            "$ref": "#/components/schemas/WellheadValues",
+            "description": "The fluid entering the loop; its pressure is the injection pressure the surface plant delivers."
+          },
+          "production_wellhead": {
+            "$ref": "#/components/schemas/WellheadValues",
+            "description": "The fluid leaving the loop."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "injection_wellhead",
+          "production_wellhead"
+        ],
+        "title": "LoopTrialResult",
+        "description": "The result of one trial."
+      },
+      "LoopWellProfile": {
+        "properties": {
+          "distance": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "minItems": 2,
+            "title": "Distance",
+            "description": "Distance (m) along the well of each node, from the injection wellhead."
+          },
+          "pressure": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "minItems": 2,
+            "title": "Pressure",
+            "description": "Pressure (Pa) at each node."
+          },
+          "temperature": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "minItems": 2,
+            "title": "Temperature",
+            "description": "Temperature (K) at each node."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "distance",
+          "pressure",
+          "temperature"
+        ],
+        "title": "LoopWellProfile",
+        "description": "The fluid along the well at the end of a trial, node by node from the injection to the production wellhead.\n\nTANGO draws the subsurface part of its phase diagrams from it, with its own fluid properties."
+      },
+      "ModelStatistic": {
+        "properties": {
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "The number."
+          },
+          "unit": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Unit",
+            "description": "Its unit, as TANGO writes it in a CSV column header: ``\"-\"`` for a count, ``\"s\"`` for seconds."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value",
+          "unit"
+        ],
+        "title": "ModelStatistic",
+        "description": "One number a loop model reports about a trial, such as how many internal timesteps it took."
+      },
+      "ProductionWellheadInputs": {
+        "properties": {
+          "pressure": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Pressure",
+            "description": "Pressure the loop delivers at the production wellhead (Pa)."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pressure"
+        ],
+        "title": "ProductionWellheadInputs",
+        "description": "What TANGO fixes at the production wellhead for one trial."
+      },
+      "ServiceInfo": {
+        "properties": {
+          "contract": {
+            "type": "string",
+            "title": "Contract",
+            "description": "The contract the server speaks, for example ``\"subsurface-loop\"``."
+          },
+          "contract_version": {
+            "type": "string",
+            "title": "Contract Version",
+            "description": "The version of that contract."
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model behind the server, in error messages, for example ``\"RAFT\"``."
+          },
+          "trial_mode": {
+            "$ref": "#/components/schemas/TrialMode",
+            "description": "How the model's calls relate to its state."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "contract",
+          "contract_version",
+          "model",
+          "trial_mode"
+        ],
+        "title": "ServiceInfo",
+        "description": "What a server serves: ``GET /v1/info``."
+      },
+      "SessionStatus": {
+        "properties": {
+          "started": {
+            "type": "boolean",
+            "title": "Started",
+            "description": "Whether the model has started; it starts on the session's first trial."
+          },
+          "committed_time": {
+            "type": "number",
+            "title": "Committed Time",
+            "description": "Time (s) of the committed state; the next trial starts here."
+          },
+          "pending_trial_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Trial Id",
+            "description": "The last successful trial since the last commit; ``None`` if there is none."
+          },
+          "last_committed_trial_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Committed Trial Id",
+            "description": "The trial the last commit kept; ``None`` before the first commit."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "started",
+          "committed_time",
+          "pending_trial_id",
+          "last_committed_trial_id"
+        ],
+        "title": "SessionStatus",
+        "description": "Where a session stands: ``GET /v1/sessions/{session_id}/status``, and the answer to a commit."
+      },
+      "SiteSetting": {
+        "type": "string",
+        "enum": [
+          "fluid",
+          "rock_density",
+          "rock_specific_heat",
+          "rock_thermal_conductivity",
+          "surface_temperature",
+          "thermal_gradient"
+        ],
+        "title": "SiteSetting",
+        "description": "A setting of the site a loop model reports (a ``LoopSettings`` field), which TANGO compares with its config."
+      },
+      "TrialMode": {
+        "type": "string",
+        "enum": [
+          "repeatable",
+          "stateless",
+          "forward_only"
+        ],
+        "title": "TrialMode",
+        "description": "How a model's calls relate to its state; the names of TANGO-core's design (PR #165)."
+      },
+      "WellheadCondition": {
+        "type": "string",
+        "enum": [
+          "mass_rate",
+          "temperature",
+          "pressure"
+        ],
+        "title": "WellheadCondition",
+        "description": "A quantity a loop model holds fixed at a wellhead, as TANGO tells it to."
+      },
+      "WellheadValues": {
+        "properties": {
+          "pressure": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Pressure",
+            "description": "Pressure (Pa)."
+          },
+          "temperature": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Temperature",
+            "description": "Temperature (K)."
+          },
+          "mass_rate": {
+            "type": "number",
+            "title": "Mass Rate",
+            "description": "Mass rate along the flow (kg/s): into the loop at the injection wellhead, out at the production one."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "pressure",
+          "temperature",
+          "mass_rate"
+        ],
+        "title": "WellheadValues",
+        "description": "The state of the fluid at one wellhead at the end of a trial."
+      }
+    }
+  }
+}

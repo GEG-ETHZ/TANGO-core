@@ -251,9 +251,14 @@ SUBSURFACE_LOOP = ContractSpec(
 )
 """A loop of wells through the rock, as RAFT models it: trials from the committed state, then a commit."""
 
-LoopSessionCreated = SessionCreated[LoopSettings]
-"""A new session and the loop model's effective settings."""
-LoopTrialRequest = TrialRequest[LoopTrialInputs]
-"""One trial of the loop from the committed state."""
-LoopTrialResponse = TrialResponse[LoopTrialResult]
-"""The loop's result of one trial."""
+
+class LoopSessionCreated(SessionCreated[LoopSettings]):
+    """A new session and the loop model's effective settings."""
+
+
+class LoopTrialRequest(TrialRequest[LoopTrialInputs]):
+    """One trial of the loop from the committed state."""
+
+
+class LoopTrialResponse(TrialResponse[LoopTrialResult]):
+    """The loop's result of one trial."""
