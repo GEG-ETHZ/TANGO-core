@@ -2,99 +2,104 @@
 
 ## Purpose
 
-States the lifecycle every wrapper of an external model follows, the backend interface through which it reaches its model, the messages it exchanges, and what a component holding a wrapper does with it.
+States the lifecycle every wrapper of an external model follows, the port through which it reaches its model, and what TANGO checks and records for a subsurface-loop model.
 
 ## ADDED Requirements
 
 ### Requirement: One lifecycle for every wrapper
 
-Every wrapper of an external model SHALL derive from the external-model base class, which SHALL run the lifecycle: the setup check, the model's start, trials, and accept. The wrapper SHALL implement only its hooks: choosing its backend, comparing the model's settings with TANGO's, and checking a trial's result.
+Every wrapper of an external model SHALL derive from `ExternalModelWrapper`, which SHALL run the lifecycle: the check of the model's settings, the model's start, trials, and accept. The wrapper SHALL implement only its hooks: choosing its backend, checking the model's settings, checking a trial's result, and recording a trial and an accepted trial.
 
-#### Scenario: A second model
+#### Scenario: Two wrappers, one set of lifecycle tests
 
-- **WHEN** a new external model is wrapped
-- **THEN** its wrapper implements the three hooks and inherits the lifecycle, without copying code from `RaftWrapper`
-
-### Requirement: Every model is reached through one backend interface
-
-A wrapper SHALL reach its model only through a backend implementing `ModelBackend`: `describe`, `start`, `trial` and `commit`. A model's backends SHALL live in its wrapper module, the only module that imports the model's package.
-
-#### Scenario: RAFT
-
-- **WHEN** `RaftWrapper` runs a trial
-- **THEN** it calls the RAFT backend's `trial`, and no module other than `raft_wrapper.py` imports `geg_raft`
-
-#### Scenario: Stand-in backend
-
-- **WHEN** the backend conformance tests run against the RAFT backend on `FakeRaftModel` and against the stand-in backend
+- **WHEN** the tests in `tests/unit/test_model_wrapper_lifecycle.py` run against `ExternalLoopWrapper` on RAFT's module and against the stand-in wrapper in `tests/stand_in_wrapper.py`
 - **THEN** both pass the same tests
 
-### Requirement: Messages are typed, finite and in the model's terms
+### Requirement: Every model is reached through one port
 
-The messages a wrapper exchanges with its backend SHALL be frozen pydantic models that carry temperature, in SI units. A message SHALL reject a non-finite value when it is built.
+A wrapper SHALL reach its model only through a backend implementing `ModelBackend`: `describe`, `start`, `trial` and `commit`. A subsurface-loop wrapper SHALL also read the model's diagnostics through `LoopModelBackend.diagnostics`. tango-core's source SHALL NOT import a module's package by name.
 
-#### Scenario: Non-finite result
+#### Scenario: Two backends, one set of conformance tests
 
-- **WHEN** a backend returns a trial result with a non-finite outlet temperature
-- **THEN** building the result message fails, the trial fails, and no trial is pending
+- **WHEN** the tests in `tests/unit/test_model_backend_conformance.py` run against the stand-in loop backend and against RAFT's module on `FakeRaftModel`, reached in process
+- **THEN** both pass the same tests
 
-#### Scenario: Schema from the messages
+#### Scenario: No module named in tango-core
 
-- **WHEN** the JSON Schema of the subsurface loop's trial inputs is generated
-- **THEN** it lists the mass rate and temperature at `injection_wellhead` and the pressure at `production_wellhead`
+- **WHEN** `src/tango_core/` is searched for `geg_raft` or `tango_raft_module`
+- **THEN** neither is found
 
-### Requirement: The model's configuration is checked, never changed
+### Requirement: Messages are the kind's contract
 
-When the workflow is built, the backend SHALL report the model's effective settings, and the wrapper SHALL compare them with TANGO's and raise `ConfigError` on a mismatch. The backend SHALL change only values TANGO owns, and SHALL NOT start the model.
+The messages a wrapper exchanges with its backend SHALL be the messages of its kind's contract in `tango_module_sdk.contract`. An in-process adapter SHALL raise `ModuleContractError` when a module answers with anything else.
+
+#### Scenario: A plant answers too few results
+
+- **WHEN** a surface-plant module in tango-core's process answers fewer results than it was given operating points
+- **THEN** `ModuleContractError` is raised
+
+### Requirement: The model's settings are checked when the workflow is built
+
+When the workflow is built, the backend SHALL report the model's settings for TANGO's setup, without starting the model, and the wrapper SHALL raise `ConfigError` if they disagree with TANGO's config. The message SHALL name each disagreeing setting by the key in the module's own config when the module reports it.
 
 #### Scenario: Template disagrees with the site
 
-- **WHEN** RAFT's template gives a rock density different from `common.rock_density`
-- **THEN** building the workflow raises a `ConfigError` naming both values, and RAFT is not started
+- **WHEN** a loop module's template gives a rock density different from `common.rock_density`
+- **THEN** building the workflow raises a `ConfigError` naming the module's own key for the rock density, and the model is not started
 
 ### Requirement: The model starts on the first trial
 
-The base class SHALL start the model through the backend's `start` on the first trial, not before.
+The base class SHALL start the model through the backend's `start` on the first trial, and not before.
 
-#### Scenario: Validating a config
+#### Scenario: Prepared and not yet solved
 
-- **WHEN** a config with an external model is validated without being run
-- **THEN** the model is never started
+- **WHEN** a wrapper has been prepared and no trial has run
+- **THEN** the model has not started
 
 ### Requirement: A trial starts from the accepted state
 
 A trial SHALL run from the accepted time over the given step length, starting from the accepted state. The caller SHALL NOT pass a start time. Repeating a trial SHALL NOT advance the accepted time.
 
-#### Scenario: Repeated trial
+#### Scenario: Repeated trials
 
-- **WHEN** the same inputs are solved twice in one interval, with a trial on other inputs between them
-- **THEN** both results are equal and the accepted time is unchanged
+- **WHEN** one interval is solved several times before it is accepted
+- **THEN** every trial starts at the accepted time
+
+#### Scenario: Same inputs after other trials
+
+- **WHEN** a backend runs the same inputs before and after a trial on other inputs, with no commit between them
+- **THEN** both results are equal
 
 ### Requirement: A failed trial leaves nothing to accept
 
-A trial that fails, in the backend or in the wrapper's check of its result, SHALL raise a `TangoError` and SHALL leave no trial pending.
+A trial that fails, in the backend or in the wrapper's check or record of its result, SHALL raise an error and SHALL leave no trial pending. The model's committed state SHALL be unchanged.
 
-#### Scenario: Interface check fails after the model solved
+#### Scenario: The model fails
 
-- **WHEN** RAFT returns an outlet mass rate outside its tolerance of the inlet's
-- **THEN** the trial raises a `ConfigError`, and a following `accept` raises `RuntimeError`
+- **WHEN** a trial fails in the model
+- **THEN** a following `accept` raises `RuntimeError`
+
+#### Scenario: A statistic takes the name of a TANGO record
+
+- **WHEN** a loop module reports a statistic named like one of TANGO's own records of the loop, such as `P_inlet`
+- **THEN** the trial raises `ConfigError` and leaves nothing to accept
 
 ### Requirement: Accept commits the last successful trial once
 
-`accept` SHALL commit the last successful trial through the backend, advance the accepted time by that trial's length, and write `trial_solves` and `solve_seconds` on the wrapper's state. Without a pending trial it SHALL raise `RuntimeError`.
+`accept` SHALL record what the model reports about the pending trial, commit it through the backend, advance the accepted time by that trial's length, and write `trial_solves` and `solve_seconds` on the wrapper's state. Without a pending trial it SHALL raise `RuntimeError`.
 
-#### Scenario: Three trials, one accept
+#### Scenario: Several trials, one accept
 
-- **WHEN** a one-year step is solved three times and then accepted
-- **THEN** the accepted time advances by one year, and `trial_solves` is 3
+- **WHEN** a step is solved several times and then accepted
+- **THEN** the accepted time advances by one step length, `trial_solves` counts the trials, and the counters restart at zero
 
 ### Requirement: Each wrapper declares its trial mode
 
-Each wrapper class SHALL declare its trial mode. A component holding a `repeatable` wrapper SHALL set `keeps_external_state`.
+Each wrapper class SHALL declare its trial mode from the contract's `TrialMode`. A component holding a `repeatable` wrapper SHALL set `keeps_external_state`.
 
-#### Scenario: RAFT
+#### Scenario: The loop
 
-- **WHEN** a `grouped_subsurface` component with variant `raft` is built
+- **WHEN** a `grouped_subsurface` component with variant `external` is built
 - **THEN** its wrapper's trial mode is `repeatable` and the component's `keeps_external_state` is `True`
 
 ### Requirement: Output files
@@ -108,14 +113,55 @@ Each wrapper class SHALL declare its trial mode. A component holding a `repeatab
 
 #### Scenario: No output directory
 
-- **WHEN** no output directory is set and the run finishes
-- **THEN** none of the model's files remain
+- **WHEN** RAFT's module runs in process with no output directory set
+- **THEN** none of RAFT's files are kept
+
+### Requirement: Mass is conserved around the loop
+
+In every trial, the mass rate at both wellheads SHALL agree with the loop's within the relative tolerance the module reports (`mass_rate_rel_tol`). A larger difference SHALL raise `ConfigError` naming the time window.
+
+#### Scenario: The model's own tolerance
+
+- **WHEN** a loop module loses mass between its wellheads by more than the tolerance it reports
+- **THEN** the trial raises `ConfigError`, and a smaller loss within its tolerance passes
+
+### Requirement: A liquid-only model keeps its outlet liquid
+
+For a module that reports `liquid_only`, a production outlet that is not compressed liquid SHALL raise `SaturationError`. For any other module, the phase of the outlet SHALL NOT be checked.
+
+#### Scenario: Boiling outlet
+
+- **WHEN** a loop module's production outlet boils
+- **THEN** the trial raises `SaturationError` if the module reports `liquid_only`, and passes otherwise
+
+### Requirement: The model's own records are kept under its names
+
+The loop wrapper SHALL record the model's statistics of each accepted trial under the model's own names and units, with NaN for a timestep that lacks one, and the model's profile along the well when the model reports one. A model without a profile SHALL record its wellhead values and empty node lists.
+
+#### Scenario: Statistics
+
+- **WHEN** a loop module reports statistics in some timesteps and not in others
+- **THEN** each statistic is a column under its name with its unit, NaN where it was not reported
+
+#### Scenario: No profile along the well
+
+- **WHEN** a loop module reports no profile along the well
+- **THEN** its wellhead values are recorded, its node lists are empty, and its phase diagram draws the loop from its inlet to its outlet
+
+### Requirement: A module's errors become TANGO's errors
+
+A module's configuration, convergence and physics failures SHALL become `ConfigError`, `ConvergenceError` and `ComponentSolveError`, with the module's message, both in tango-core's process and over REST. Any other exception raised in tango-core's process SHALL propagate unchanged.
+
+#### Scenario: A module reports a convergence failure
+
+- **WHEN** a module in tango-core's process raises its contract's convergence error
+- **THEN** tango-core raises `ConvergenceError` with the module's message
 
 ### Requirement: RAFT keeps its results
 
-Moving `RaftWrapper` onto the base class SHALL NOT change any value in `results.yml` from `templates/AGS_ORC_electric_raft.yml`, except wall-time fields.
+Moving RAFT into its module SHALL NOT change any value of the RAFT example's results, except wall-time fields. The records of the loop model MAY move under `loop_model:`, and RAFT's values per element and internal timestep sizes MAY be dropped.
 
 #### Scenario: The RAFT example before and after
 
-- **WHEN** `templates/AGS_ORC_electric_raft.yml` is run on `main` and on this change
-- **THEN** every value in `results.yml` is equal, except `solve_seconds`
+- **WHEN** `templates/AGS_ORC_electric_raft.yml` is run on `main` and on this change, with the same RAFT release
+- **THEN** every value both runs record is equal, except `solve_seconds`

@@ -1,34 +1,50 @@
 # Tasks
 
+Ticked items are done on the branch `exp/universal-connector-prototype`.
+
 ## 1. Agreement
 
-- [ ] 1.1 Review this change with Chad and settle the open questions in `design.md`.
+- [ ] 1.1 Review this change with the TANGO Lead and settle the open questions in `design.md`, the architecture rule first.
 
 ## 2. Tests first
 
-- [ ] 2.1 Add a stand-in backend whose model has state across steps, and a minimal wrapper on it, in `tests/`.
-- [ ] 2.2 Write the backend conformance tests of `design.md` D9, run against the stand-in backend.
-- [ ] 2.3 Write the wrapper lifecycle tests of D9, run against `RaftWrapper` on `FakeRaftModel` and against the stand-in wrapper. All pass against today's `RaftWrapper` except the failed-trial case.
+- [x] 2.1 Add a stand-in loop model whose rock keeps its state across steps, and a stand-in wrapper on it, in `tests/`.
+- [x] 2.2 Write the backend conformance tests (`design.md` D12), run against the stand-in and RAFT's module on `FakeRaftModel`.
+- [x] 2.3 Write the wrapper lifecycle tests (D12), run against `ExternalLoopWrapper` on RAFT's module and the stand-in wrapper.
+- [ ] 2.4 Add a test that the results export saves none of a model's own files when the model runs on a server.
 
-## 3. Base class, backend interface and messages
+## 3. Wrapper and port
 
-- [ ] 3.1 Add the base class, the trial mode and `ModelBackend` in `src/tango_core/external/`.
-- [ ] 3.2 Add the subsurface loop's four messages as frozen pydantic models, with their tests (D9).
-- [ ] 3.3 Add the RAFT backend to `raft_wrapper.py`, and run the conformance tests against it on `FakeRaftModel`.
-- [ ] 3.4 Move `RaftWrapper` onto the base class and the RAFT backend, keeping its public signatures.
-- [ ] 3.5 Have `results_export.py` find wrappers through the base class.
+- [x] 3.1 Add `ExternalModelWrapper`, `ModelBackend` and the work counters in `src/tango_core/external/model_wrapper.py`.
+- [x] 3.2 Add `ExternalLoopWrapper`, its state and history, and the model's statistics in `src/tango_core/external/loop_wrapper.py`, with TANGO's loop checks in `loop_checks.py`.
+- [x] 3.3 Let `LockedState` hold values that contain pydantic models.
+- [x] 3.4 Replace `RaftGroupedSubsurface` with `ExternalLoopSubsurface`, variant `external`.
+- [x] 3.5 Have the results export and the phase diagrams find loop models through `ExternalLoopSubsurface`, and draw a loop without a profile along the well from its inlet to its outlet.
 
-## 4. Verification
+## 4. Modules
 
-- [ ] 4.1 `just check` passes, with `tests/unit/test_raft_wrapper.py` unchanged.
-- [ ] 4.2 `tests/regtest/test_raft_integration.py` and the CI job on the real RAFT package pass.
-- [ ] 4.3 Run `templates/AGS_ORC_electric_raft.yml` on `main` and on this branch; every value in `results.yml` is equal, except `solve_seconds`.
+- [x] 4.1 Find modules through the `tango.modules` entry-point group (`modules.py`).
+- [x] 4.2 Add the in-process adapters for both kinds, with the error mapping shared with the REST client (`in_process.py`).
+- [x] 4.3 Add the modules file, the three ways to run, and the servers TANGO starts (`modules_file.py`, `module_servers.py`, `loop_connection.py`), with `--modules` on `run` and `validate`.
+- [x] 4.4 Add `--module-log-level` (`module_log_levels.py`).
+- [x] 4.5 Move RAFT into its module, `modules/raft/`, with its template and mesh; remove `raft_wrapper.py` and `templates/raft/`.
+- [x] 4.6 Have `tango_core init` copy the modules file and RAFT's template and mesh.
 
-## 5. Documentation
+## 5. Verification
 
-- [ ] 5.1 Add to `src/tango_core/external/README.md` how to wrap a new model (`design.md`, "How a second model plugs in").
-- [ ] 5.2 Run `just docs-build`.
+- [ ] 5.1 Merge `main` into the branch: `ExternalLoopSubsurface` takes the cost methods `GroupedSubsurfaceComponent` gained in #157, and the RAFT names follow the URSON rename if it has landed.
+- [ ] 5.2 `just check` passes after the merge.
+- [ ] 5.3 `tests/regtest/test_raft_integration.py` and the CI job on the real RAFT package pass.
+- [x] 5.4 Before the merge: run `templates/AGS_ORC_electric_raft.yml` for three years on `main` @ `5eada858` and on the branch, in process and over REST, with RAFT v0.2.1. Every value both runs record is equal, except `solve_seconds`: 2,589 values, none different.
+- [ ] 5.5 Repeat 5.4 after the merge.
 
-## 6. Archive
+## 6. Documentation
 
-- [ ] 6.1 After review, archive the change so the spec moves to `openspec/specs/external-model-wrapper/spec.md`.
+- [x] 6.1 Update `docs/components/grouped-subsurface.md`, the generated config and output references, and the install guide for the external variant.
+- [ ] 6.2 Amend `docs/architecture/index.md` as the TANGO Lead decides (open question 1).
+- [ ] 6.3 Add to the docs site how a module plugs in (`design.md`, "How a module plugs in"), linking the module SDK's README.
+- [ ] 6.4 Run `just docs-build`.
+
+## 7. Archive
+
+- [ ] 7.1 After review, archive the change, so its specs move to `openspec/specs/external-model-wrapper/spec.md` and `openspec/specs/external-modules/spec.md`.

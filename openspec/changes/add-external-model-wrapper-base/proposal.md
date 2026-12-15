@@ -2,46 +2,51 @@
 
 ## Why
 
-`RaftWrapper` (`src/tango_core/external/raft_wrapper.py`) is TANGO's only coupling to an external time-marching model, and its interface is written for RAFT alone. The next couplings, RevORC (`add-revorc-coupling`, #158) and possibly MOOSE through its `WebServerControl`, need the same machinery: a trial from the accepted state, an accept once the interval has converged, the model's clock, a lazy start, output files, and the work done per interval. Without a shared base class each wrapper repeats it, and each is held to the coupling rules only by review.
+`RaftWrapper` was TANGO's only coupling to an external time-marching model, and its interface was written for RAFT alone: it imported `geg_raft`, read RAFT's template from `templates/raft/`, and named RAFT in the component, the results export and the phase diagrams. The next couplings need the same machinery: RevORC as a surface plant (#158), and other subsurface models such as GOLEM, or MOOSE through its `WebServerControl`. Models in other languages can only be reached in another process, over REST.
 
-Models in other languages are expected to be reached over a REST API later. If the lifecycle and the messages a model exchanges are defined once, in code, that API can be generated from them instead of written a second time.
+Issue #162 asks for a base class for external-model wrappers, generalized from `RaftWrapper`. The first version of this change proposed one. Its design was then built and tried on the branch `exp/universal-connector-prototype`, where it went further: RAFT left tango-core and became a module, a package that plugs into tango-core through its kind's contract. Any subsurface-loop module now plugs in the same way, in tango-core's own process or as a server over REST.
 
-Issue #162 asks for the base class, generalized from `RaftWrapper`, proposed first and agreed before code is written. This change is that proposal.
+This change describes tango-core's side of that work, as built on the branch. The contracts a module speaks, the module SDK, the REST server and client, and the published OpenAPI files are described in a separate change, for geg-ops#605.
 
 ## What Changes
 
-- Add a base class for external-model wrappers in `src/tango_core/external/`. It runs the lifecycle (`prepare`, a trial from the accepted state, `accept`, the output directory) and leaves the physics to each wrapper.
-- Add one generic backend interface, `ModelBackend` (`describe`, `start`, `trial`, `commit`), through which every wrapper reaches its model. A later HTTP backend implements it once for every model.
-- Define the messages a model exchanges as frozen pydantic models in the model's terms (temperature, SI units, finite numbers), so their JSON Schema can describe a REST API later.
-- Each wrapper declares a trial mode (`repeatable` for RAFT), so the workflow can refuse a coupling the orchestrator cannot run when the config is built.
-- Move `RaftWrapper` onto the base class with a RAFT backend and messages for the subsurface loop, with no change in results and no change to `RaftGroupedSubsurface`.
-- Find external models' output files and histories in `results_export.py` through the base class instead of through `RaftGroupedSubsurface`.
-- Backend conformance tests and wrapper lifecycle tests, run against every implementation, with a minimal stand-in model whose state persists across steps.
-- Document how to wrap a new model in `src/tango_core/external/README.md`.
+- `ExternalModelWrapper` and `ModelBackend` in `src/tango_core/external/model_wrapper.py`. The base class runs the lifecycle every wrapper shares: describe the model when the workflow is built, start it on the first trial, run trials from the accepted state, accept the last one, and keep the model's output files where TANGO asks. `ModelBackend` is the port a wrapper reaches its model through: `describe`, `start`, `trial` and `commit`.
+- `ExternalLoopWrapper` in `src/tango_core/external/loop_wrapper.py`: TANGO's side of any subsurface-loop model. It converts between TANGO's enthalpy and the contract's temperature with TANGO's own fluid properties, checks what crosses the interface (`src/tango_core/external/loop_checks.py`), and records the wellhead values, the work per timestep, the model's own statistics under the model's names, and the profile along the well when the model reports one.
+- **BREAKING** The `grouped_subsurface` variant `raft` (`RaftGroupedSubsurface` and its `raft:` block) is replaced by the variant `external` (`ExternalLoopSubsurface`). A scenario names the module by the name its package registers (`module: raft`) and a file in the module's template folder (`template:`).
+- tango-core finds an installed module by that name through the `tango.modules` entry-point group (`src/tango_core/external/modules.py`), and refuses a module of another kind than the slot it is plugged into.
+- In-process adapters (`src/tango_core/external/in_process.py`) reach a module in tango-core's process through the same port as the REST client of `tango-universal-connector`. A module's own errors become the same TANGO errors in process and over REST.
+- **BREAKING** The modules file (`src/tango_core/external/modules_file.py`) says how each module runs: in process, on a server TANGO starts for the run, or on a server already running. `tango_core run` and `tango_core validate` take it as `--modules`; a scenario with an external module needs it. Servers TANGO starts are managed by `src/tango_core/external/module_servers.py`.
+- `tango_core run --module-log-level MODULE=LEVEL` sets each module's log level apart from tango-core's own, in process and on a module's server (`src/tango_core/external/module_log_levels.py`).
+- The results export and the phase diagrams find loop models through `ExternalLoopSubsurface` instead of `RaftGroupedSubsurface`. Output folders and columns are named after the module, so RAFT's stay `<stem>.raft/` and `<component>.raft_<value>`. A model without a profile along the well is drawn from its inlet to its outlet.
+- RAFT leaves tango-core: `src/tango_core/external/raft_wrapper.py` and `templates/raft/` are removed. RAFT is the module `tango-raft-module` in `modules/raft/`, with its template and mesh in `modules/raft/templates/`. tango-core's dev group installs it, without RAFT itself. `tango_core init` copies the modules file and RAFT's template and mesh, so the RAFT example runs from a fresh directory.
+- `LockedState` holds values that contain pydantic models, which the model's statistics need.
+- Tests: backend conformance, wrapper lifecycle, the loop wrapper's checks and records, finding and running modules, and module log levels, run against RAFT on `FakeRaftModel` and against a stand-in loop model whose rock keeps its state across steps.
 
 ### Non-goals
 
-- The HTTP backend, the REST API and its wire contract. `design.md` says how they follow from this change; nothing is built.
-- Validity bounds and the `out_of_range` policy in the base class.
-- A plugin system or entry points, a non-goal of `add-external-model-integration`.
-- Any change to RAFT, its template, or what TANGO checks at the interface.
-- The RAFT-specific plotting in `phase_diagrams.py`.
+- The contracts a module speaks (their messages, routes and versions), the module SDK `tango-module-sdk`, the REST server and client, and the OpenAPI files. They are the separate change for geg-ops#605; this change uses them.
+- TANGO's surface component for RevORC (#158). The in-process adapter for surface-plant modules is here; no component uses it yet.
+- Models whose trials cannot be repeated (`forward_only`). The contract names the mode, and no wrapper serves it.
+- Validity bounds and the `out_of_range` policy of `add-external-model-integration` (#159).
+- Any change to RAFT itself.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `external-model-wrapper`: the lifecycle every wrapper of an external model follows, the backend interface it reaches its model through, the messages it exchanges, and what a component holding a wrapper does with it.
+- `external-model-wrapper`: the lifecycle every wrapper of an external model follows, the port it reaches its model through, and what TANGO checks and records for a subsurface-loop model.
+- `external-modules`: how a scenario names a module, how tango-core finds it, and how it runs, in process or on a server.
 
 ### Modified Capabilities
 
-None. `external-model-integration` (#159) is not archived yet; this change follows it and refers to it.
+None. `add-external-model-integration` (#159) is not archived; this change refers to it.
 
 ## Impact
 
-- New module in `src/tango_core/external/` for the base class, the trial mode and `ModelBackend` (names in `design.md`, open question 7).
-- `src/tango_core/external/raft_wrapper.py`: a RAFT backend and the loop's messages added; `RaftWrapper` moved onto the base class, with its public signatures unchanged.
-- `src/tango_core/results_export.py`: finds wrappers through the base class.
-- `tests/`: backend conformance and wrapper lifecycle tests, and a stand-in model. `tests/unit/test_raft_wrapper.py` and `tests/regtest/test_raft_integration.py` stay unchanged.
-- `src/tango_core/external/README.md`: how to wrap a new model, next to the coupling steps that `add-external-model-integration` adds there.
-- No change in results: `results.yml` from `templates/AGS_ORC_electric_raft.yml` keeps its values, wall time excepted.
+- New modules in `src/tango_core/external/`: `model_wrapper.py`, `loop_wrapper.py`, `loop_checks.py`, `loop_connection.py`, `in_process.py`, `modules.py`, `modules_file.py`, `module_servers.py`, `module_log_levels.py`. `raft_wrapper.py` is removed.
+- `src/tango_core/components/well/grouped_subsurface.py` and `components/registry.py`: `ExternalLoopSubsurface` under `("grouped_subsurface", "external")`.
+- `src/tango_core/results_export.py`, `src/tango_core/phase_diagrams.py`, `src/tango_core/cli.py` and `src/tango_core/core/locked_state.py`.
+- Config: `templates/AGS_ORC_electric_raft.yml` uses `variant: external`; a config with `variant: raft` is refused. Running the RAFT example needs `--modules modules/modules.yml`.
+- Dependencies: tango-core depends on `tango-module-sdk`, a uv workspace member that is not published on PyPI. The REST client, `tango-universal-connector`, is imported only when a module runs on a server.
+- Results: the records of the loop model move under `loop_model:` in `results.yml`, keeping their names. RAFT's values per element and its list of internal timestep sizes are no longer recorded.
+- `docs/architecture/index.md` says that nothing HTTP-related goes into this repository. tango-core's own code holds no HTTP server or client, but it starts a module's server process and asks its info route whether it answers. Whether the rule needs amending is the TANGO Lead's call (`design.md`, open question 1).
