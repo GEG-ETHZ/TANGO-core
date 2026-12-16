@@ -41,8 +41,8 @@
 # looked positive throughout; DoubletEconomicComponent's LCOE calc
 # separately subtracts the downhole pump's draw too and came back
 # negative/NaN until this was lowered). See this file's own economic:
-# main_product and DoubletEconomicComponent's _production_pump_parasitic_power
-# docstring for that accounting split.
+# main_product, and the downhole_pump cost item of
+# NumericalProductionWellWithPump.cost_items, for that accounting split.
 #
 # KNOWN GAP: EGS reservoir stimulation is not costed (GitLab #66).
 

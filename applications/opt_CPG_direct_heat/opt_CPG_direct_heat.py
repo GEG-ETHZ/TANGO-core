@@ -39,6 +39,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tango_core.components.surface.base import SurfaceComponent
+from tango_core.core.costs import SizingBasis
 from tango_core.core.policies import InjectionPolicy
 from tango_core.pymoo_api import ObjectiveScatter, ObjectiveSpec, OptApp, ParamSpec
 from tango_core.workflows.workflow import Workflow
@@ -168,11 +170,13 @@ class _EconomicStateEvaluate:
 
 @dataclass
 class _NegativeMeanThermalPowerEvaluate:
-    """Picklable ``ObjectiveSpec.evaluate``: ``-`` mean of the surface's ``history.net_thermal_W``."""
+    """Picklable ``ObjectiveSpec.evaluate``: ``-`` the surface's time-weighted mean net thermal output (W)."""
 
     def __call__(self, wf: Workflow) -> float:
-        values: list[float] = wf._orchestrator.components["surface"].history.net_thermal_W  # noqa: SLF001
-        return -sum(values) / len(values)
+        surface = wf._orchestrator.components["surface"]
+        if not isinstance(surface, SurfaceComponent):
+            raise TypeError(f"component 'surface' is a {type(surface).__name__}, not a SurfaceComponent.")
+        return -surface.net_output(SizingBasis.AVERAGE).thermal_W
 
 
 @dataclass
@@ -184,7 +188,7 @@ class _NegativeProductionTemperatureEvaluate:
     """
 
     def __call__(self, wf: Workflow) -> float:
-        t_outlet_k: list[float] = wf._orchestrator.components["production_well_upper"].history.T_outlet  # noqa: SLF001
+        t_outlet_k: list[float] = wf._orchestrator.components["production_well_upper"].history.T_outlet
         return -(t_outlet_k[-1] - 273.15)
 
 

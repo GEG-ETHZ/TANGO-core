@@ -54,7 +54,7 @@ dev = [
     "pytest-xdist>=3.8.0",
     "pylsp-mypy>=0.7.0", # provides connection from python LSP to mypy
     "pylsp-rope>=0.1.17", # provides linting tools
-    "ruff>=0.11.9", # provides additional linting tools
+    "ruff>=0.17.6", # provides additional linting tools
     "pytest~=8.3", # for functional and unit testing
     "python-lsp-server~=1.10", # server
     "ipython >=8.37.0,<10", # handy for quick interpreter
@@ -168,7 +168,11 @@ packages = ["src/tango_core"]
 "templates/raft/AGS_single.geo" = "tango_core/templates/raft/AGS_single.geo"
 "templates/raft/AGS_single.msh" = "tango_core/templates/raft/AGS_single.msh"
 "templates/raft/config_example_AGS_coupled_single.yaml" = "tango_core/templates/raft/config_example_AGS_coupled_single.yaml"
-"templates/surrogate/P_inj.npz" = "tango_core/templates/surrogate/P_inj.npz"
+"templates/surrogate/elements.npz" = "tango_core/templates/surrogate/elements.npz"
+"templates/surrogate/pressure_profile_0.npz" = "tango_core/templates/surrogate/pressure_profile_0.npz"
+"templates/surrogate/pressure_profile_1.npz" = "tango_core/templates/surrogate/pressure_profile_1.npz"
+"templates/surrogate/pressure_profile_2.npz" = "tango_core/templates/surrogate/pressure_profile_2.npz"
+"templates/surrogate/profile.npz" = "tango_core/templates/surrogate/profile.npz"
 "templates/surrogate/T_prod.npz" = "tango_core/templates/surrogate/T_prod.npz"
 "templates/surrogate/fixtures.json" = "tango_core/templates/surrogate/fixtures.json"
 "templates/surrogate/surrogate.json" = "tango_core/templates/surrogate/surrogate.json"
@@ -309,7 +313,7 @@ style = { depends-on = ["fmt", "lint"] }
 # can't be a dependency of the published package. `uv sync --locked` without
 # the `raft` group never fetches it.
 geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
-raft-ags-surrogate = { git = "https://github.com/GEG-ETHZ/raft-ags-surrogate", rev = "264cdf138cfaca02e8262abac8a5aa3b99c1733a" }
+raft-ags-surrogate = { git = "https://github.com/GEG-ETHZ/raft-ags-surrogate", rev = "08b1e86072d1a1b17ba4954ab456f399c12b8873" }
 
 [tool.uv]
 # Common uv commands:
@@ -337,6 +341,9 @@ section-order = ["future", "standard-library", "third-party", "first-party", "lo
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+# Ruff formats Python code blocks in Markdown too. The docs' blocks include
+# snippet markers (`--8<--`) and hand-aligned illustrative code, so leave them be.
+exclude = ["*.md"]
 
 [tool.ruff.lint]
 preview = true
@@ -359,6 +366,7 @@ select = [
     "PERF", # Perflint
     # "PL", # Pylint
     "Q", # flake8-quotes
+    "RUF100", # unused-noqa: a suppression comment that suppresses nothing
     "S102", # exec(): CONTRIBUTING.md rule-no-eval
     "S307", # eval(): CONTRIBUTING.md rule-no-eval
     "SIM", # flake8-simplify

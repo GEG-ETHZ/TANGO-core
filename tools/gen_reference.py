@@ -337,7 +337,7 @@ def surface_nodes_fragment() -> str:
     Returns:
         A Markdown fragment.
     """
-    types = getattr(surface_graph, "_COMPONENT_TYPES")  # noqa: B009
+    types = getattr(surface_graph, "_COMPONENT_TYPES")
     rows = "\n".join(f"| `{name}` | `tespy.components.{tespy}` |" for name, tespy in sorted(types.items()))
     roles = ", ".join(f"`{role.value}`" for role in ComponentRole)
     return (

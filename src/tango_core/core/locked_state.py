@@ -326,7 +326,7 @@ class LockedState(Generic[T]):
         field appears as a bare float with no ``value``/``status`` keys — the
         ``LockedState`` wrapper is invisible to the serialized format.
         """
-        import pydantic_core  # noqa: PLC0415
+        import pydantic_core
 
         args = get_args(source_type)
         inner_type: Any = args[0] if args else Any

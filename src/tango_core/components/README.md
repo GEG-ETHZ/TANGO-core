@@ -12,14 +12,13 @@
 
 **The registry.** `registry.py` maps each YAML `(type, variant)` pair to a class. One example is `("production_well_with_pump", "numerical")` → `NumericalProductionWellWithPump`. A new class appears in configs only after it gets an entry here.
 
-**Economics is one central component.** The wells, reservoir and plant hold no cost logic. `DoubletEconomicComponent` runs once, after the last timestep. It reads the solved components and their histories and prices them by category:
+**Each component reports its own costs.** A component's costs live next to its physics. After the last timestep, `DoubletEconomicComponent` asks every component for:
 
-- wells: one drilling-cost formula per well section;
-- surface plant nodes: turbine and generator, injection pump, cooler/condenser;
-- surface pipes;
-- fixed permitting and exploration costs.
+- `cost_items(basis, context)`: one `CostItem` per piece of equipment, with its capital cost, its O&M basis and the parasitic power it draws. The surface plant reports its turbines, pumps, cooling towers, heat exchangers and gathering pipe; a well with a pump reports the pump's power;
+- `drilling_quantities()`: the sections a well drills, priced per asset group, so a production well split into two components pays one mobilization;
+- `startup_friction_loss_Pa()` and `starts_flow()`: what a pump must overcome to start a thermosiphon's flow, which sizes its startup pump.
 
-It then computes OPEX and LCOE from the run-averaged net power. The reservoir is not costed. A direct-heat exchanger is not costed either, so a pure direct-heat plant reports a surface-plant CAPEX of 0.
+The base class raises `NotImplementedError` for the first three, so a new component is never costed at 0 by omission. The reservoir reports nothing. The economic component prices the drilling, adds permitting and exploration, and computes OPEX and LCOE from the surface's `net_output`. Heat exchangers are costed at 0 until the economic config's `hx_*` prices are set, so a pure direct-heat plant still reports a surface-plant CAPEX of 0. To cost a new component, see [`components/AGENTS.md`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/components/AGENTS.md).
 
 External simulators (CMG, MOOSE and others) would enter as new `ReservoirComponent` or `WellComponent` implementations. None exists yet.
 
@@ -28,7 +27,7 @@ External simulators (CMG, MOOSE and others) would enter as new `ReservoirCompone
 1. `reservoir/lumped.py`, `LumpedReservoir`: a complete component in one file; start with its `solve`.
 2. `well/numerical.py`, `NumericalWell`: a marched well. `_march` is one explicit pass over the cells.
 3. `surface/graph.py`, `GraphSurface`: the plant as a TESPy network built from the config's `power_plant` nodes and edges.
-4. `economic/doublet.py`, `DoubletEconomicComponent.solve`: the cost categories, in order.
+4. `economic/doublet.py`, `DoubletEconomicComponent.solve`, and `GraphSurface.cost_items` in `surface/graph.py`: how costs are reported and combined.
 
 ## Reference
 

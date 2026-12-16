@@ -47,9 +47,10 @@ A ``TangoError`` is what an optimizer treats as an infeasible design.
 
 What the surrogate has no counterpart for in RAFT's record: it has one step per
 timestep (``accepted_steps`` and ``attempts`` are 1, the step rejections 0,
-``dt_accepted`` the timestep), only two nodes (the wellheads) and no elements, so
-the element fields are empty lists. It is a sealed loop, so ``mass_rate_outlet``
-is the inlet's.
+``dt_accepted`` the timestep). It is a sealed loop, so ``mass_rate_outlet`` is the
+inlet's. The well profile (pressure, temperature, Reynolds number and heat
+transfer coefficient along the well) is the surrogate's own, from networks, on
+the same nodes and elements as RAFT's.
 
 The ``raft_surrogate:`` block of a tango config is this object; ``model`` names the
 folder of the exported surrogate.
@@ -76,7 +77,7 @@ from tango_core.external.raft_wrapper import (
     RaftLoopResult,
     RaftWrapperHistory,
     RaftWrapperState,
-    _check_liquid,  # noqa: PLC2701 -- the same single-phase check as the RAFT coupling
+    _check_liquid,
 )
 
 _REL_TOL = 1e-9
@@ -90,7 +91,7 @@ def _runtime() -> ModuleType:
         ConfigError: The surrogate package is not installed.
     """
     try:
-        from raft_ags_surrogate import runtime  # noqa: PLC0415 -- optional dependency
+        from raft_ags_surrogate import runtime
     except ImportError as exc:
         raise ConfigError(
             "grouped_subsurface variant 'raft_surrogate' needs the optional raft-ags-surrogate dependency "
@@ -115,7 +116,6 @@ class SurrogateWrapper(BaseModel, StateMethods):
     _loop: Any = PrivateAttr(default=None)
     _common: Common | None = PrivateAttr(default=None)
     # Total wellhead-to-wellhead flow path (m): injection + horizontal + production.
-    _loop_length: float = PrivateAttr(default=0.0)
     # The last trial's wellhead values (T_inlet, P_inlet, P_outlet, T_outlet); written to state by accept().
     _trial: RaftLoopResult | None = PrivateAttr(default=None)
     # Work done since the last accept(); written into state by accept().
@@ -172,7 +172,6 @@ class SurrogateWrapper(BaseModel, StateMethods):
             ) from exc
         self._loop = loop
         self._common = common
-        self._loop_length = 2.0 * geometry.injection_length + geometry.horizontal_length
 
     def solve(self, inlet: Stream, dt_seconds: float, P_outlet: float) -> RaftLoopResult:
         """Run one surrogate trial over the next ``dt_seconds`` from the accepted state; fill ``state``.
@@ -191,7 +190,7 @@ class SurrogateWrapper(BaseModel, StateMethods):
             SaturationError: The outlet state of an in-range trial is not liquid, which the
                 single-phase model the surrogate imitates can't represent.
         """
-        assert self._loop is not None and self._common is not None  # noqa: S101 -- prepare() ran
+        assert self._loop is not None and self._common is not None
         runtime = _runtime()
         fluid, backend = self._common.fluid_name, self._common.coolprop_backend
         mass_rate = inlet.mass_rate.get_fresh()
@@ -240,7 +239,7 @@ class SurrogateWrapper(BaseModel, StateMethods):
         return loop_result
 
     def accept(self) -> None:
-        """Keep the last trial as the accepted state, and record this timestep's work and wellhead profile in ``state``.
+        """Keep the last trial as the accepted state, and record this timestep's work and well profile in ``state``.
 
         Raises:
             ComponentSolveError: A control of the last trial was outside the trained range.
@@ -248,7 +247,7 @@ class SurrogateWrapper(BaseModel, StateMethods):
         """
         if self._loop is None or self._trial is None:
             raise RuntimeError("SurrogateWrapper.accept() called with no surrogate trial to accept.")
-        assert self._common is not None  # noqa: S101 -- prepare() ran
+        assert self._common is not None
         try:
             self._loop.accept()
         except _runtime().OutOfRangeError as exc:
@@ -257,27 +256,35 @@ class SurrogateWrapper(BaseModel, StateMethods):
                 f"{self._loop.steps_accepted}): {exc} Use the RAFT variant for cases outside the "
                 "surrogate's trained domain.",
             ) from exc
-        self._record_wellhead_profile(self._trial)
+        # After accept(), so an out-of-range trial (whose profile can be unphysical) is never recorded.
+        self._record_well_profile()
         self._trial = None
         self.state.trial_solves.update(float(self._trial_solves))
         self.state.solve_seconds.update(self._solve_seconds)
         self._trial_solves = 0
         self._solve_seconds = 0.0
 
-    def _record_wellhead_profile(self, trial: RaftLoopResult) -> None:
-        """Write the two wellhead nodes into ``state``; the element fields are empty (the surrogate has none)."""
-        assert self._common is not None  # noqa: S101 -- prepare() ran
+    def _record_well_profile(self) -> None:
+        """Write the profile along the well that the surrogate predicts into ``state``.
+
+        Recorded only, not checked: the profile is the surrogate's interior.
+        ``h_nodes`` comes from the pressures and temperatures with tango's fluid
+        properties, as for RAFT.
+        """
+        assert self._loop is not None and self._common is not None
         fluid, backend = self._common.fluid_name, self._common.coolprop_backend
-        P_nodes = [trial.P_inlet, trial.P_outlet]
-        T_nodes = [trial.T_inlet, trial.T_outlet]
+        (profile,) = self._loop.well_profiles()
+        s_nodes = [float(x) for x in profile.s]
+        P_nodes = [float(P) for P in profile.p]
+        T_nodes = [float(T) for T in profile.T]
         s = self.state
-        s.s_nodes.update([0.0, self._loop_length])
+        s.s_nodes.update(s_nodes)
         s.P_nodes.update(P_nodes)
         s.T_nodes.update(T_nodes)
         s.h_nodes.update(
             [FluidState.with_PT(fluid, P, T, backend).H for P, T in zip(P_nodes, T_nodes, strict=True)],
         )
-        s.s_elements.update([])
-        s.mass_rate_elements.update([])
-        s.reynolds_elements.update([])
-        s.heat_transfer_coefficient_elements.update([])
+        s.s_elements.update([float(x) for x in profile.s_mid])
+        s.mass_rate_elements.update([float(q) for q in profile.q])
+        s.reynolds_elements.update([float(re) for re in profile.reynolds])
+        s.heat_transfer_coefficient_elements.update([float(hc) for hc in profile.heat_transfer_coefficient])

@@ -35,8 +35,16 @@ Adams, B.M. & Schädle, P. (2020). *genGEO: coupled
 reservoir-electricity-cost geothermal simulator*, v0.0.1 [Software].
 Zenodo. <https://doi.org/10.5281/zenodo.4383139>
 
-- **Used for:** the doublet reservoir impedance (`components/reservoir/lumped.py`).
-- **Verified:** DataCite.
+- **Used for:** the doublet reservoir impedance (`components/reservoir/lumped.py`);
+  the cost formulas, read from genGEO's code: drilling, permitting and
+  exploration (`components/economic/doublet.py`), the turbine-generator,
+  surface pump, cooling tower and its parasitic power, the heat exchanger
+  priced on area, the gathering pipe, and the installation markups
+  (`components/surface/plant_costs.py`), and the cost-index values
+  (`core/economic_constants.py`).
+- **Verified:** DataCite. genGEO's code cites no primary source for its cost
+  coefficients or the base year of its cost index; these have not been
+  checked (`.agent/FINDINGS.md` F29).
 
 ## Adams2021genGEO
 
@@ -104,6 +112,21 @@ Case Studies and Environmental Impact*, 4th ed.
   efficiency **0.75**.
 - **Verified:** as cited in [Ahmad2023](#ahmad2023); the book itself was not
   checked.
+
+## DOE2016GETEM
+
+U.S. Department of Energy (2016). *GETEM: Geothermal Electricity
+Technology Evaluation Model* [Software].
+
+- **Used for:** the provenance of the surface pump cost term
+  `1750 × hp^0.7` (`components/surface/plant_costs.py` `pump_cost`). GETEM
+  also applies a 1.5 installation factor, a `3 × hp^-0.11` term, and a
+  limit of 2,000 hp per pump, which genGEO, and so TANGO, leave out.
+- **Verified:** as cited in GEOPHIRES-X
+  (<https://github.com/NREL/GEOPHIRES-X>, `src/geophires_x/Economics.py`
+  at commit `8803ac02`, read 2026-12-04), which credits its pump cost to
+  "the 2016 GETEM tool (DOE 2016)" and implements the full correlation.
+  The GETEM manual itself was not checked (`.agent/FINDINGS.md` F29).
 
 ## Haaland1983
 

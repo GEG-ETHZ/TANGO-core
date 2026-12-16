@@ -41,7 +41,7 @@ def _config(**loop: Any) -> dict[str, Any]:
 
 def _loop(cfg: dict[str, Any]) -> Any:
     """The built horizontal well."""
-    return Workflow(cfg)._orchestrator.components["horizontal_well"]  # noqa: SLF001
+    return Workflow(cfg)._orchestrator.components["horizontal_well"]
 
 
 def test_neither_given_uses_default_resolution() -> None:

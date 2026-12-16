@@ -18,13 +18,24 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
-  # Fast checks (run on both commit and push just to be safe)
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+  # Fast checks (run on both commit and push just to be safe).
+  # Ruff runs from the project venv, so these hooks, CI and `just lint` use the
+  # one version uv.lock pins; a hook repo `rev` would be a second pin that
+  # drifts from it.
+  - repo: local
     hooks:
       - id: ruff
-        args: [ --fix ]
+        name: ruff check
+        entry: uv run ruff check --force-exclude --fix
+        language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
       - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format --force-exclude
+        language: system
+        types_or: [python, pyi, jupyter]
+        require_serial: true
 
   # Local, fast checks
   - repo: local
@@ -85,9 +96,11 @@ repos:
       - id: end-of-file-fixer
       - id: check-yaml
       - id: check-added-large-files
-        # The RAFT example's mesh is committed on purpose so CI can run RAFT
-        # without DVC credentials; other meshes go in DVC (see CONTRIBUTING.md).
-        exclude: "templates/raft/AGS_single\\.msh"
+        # The RAFT example's mesh and the surrogate's weights (about 3 MB, kept
+        # in step with the pinned raft-ags-surrogate) are committed on purpose
+        # so CI can run them without DVC credentials; other meshes go in DVC
+        # (see CONTRIBUTING.md).
+        exclude: "templates/raft/AGS_single\\.msh|templates/surrogate/"
       - id: no-commit-to-branch # This perfectly replaces the custom bash script by blocking commits AND pushes to main/develop
         args: [--branch, main, --branch, develop]
         stages: [pre-commit, pre-push]

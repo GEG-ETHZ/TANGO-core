@@ -3,13 +3,13 @@
 # the raft_surrogate variant of grouped_subsurface (see
 # tango_core.external.surrogate_wrapper). Needs the surrogate package: in a
 # source checkout `just setup-surrogate`, in your own project
-# `uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate@264cdf138cfaca02e8262abac8a5aa3b99c1733a"`
+# `uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate@08b1e86072d1a1b17ba4954ab456f399c12b8873"`
 # (the commit whose runtime the shipped templates/surrogate/ weights match).
 # Run it from the folder that holds templates/.
 #
 # This is AGS_ORC_electric_raft.yml with `variant: raft_surrogate` and a `raft_surrogate:`
 # block in place of the `raft:` block; every other setting is the same, so the
-# two can be compared directly. A year takes about 0.2 ms instead of ~20 s.
+# two can be compared directly. A year takes about a millisecond instead of ~20 s.
 #
 # The surrogate is valid only inside the domain it was trained on (its folder's
 # surrogate.json, "domain"): rock properties, thermal gradient, surface

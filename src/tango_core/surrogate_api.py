@@ -481,7 +481,7 @@ def random_forest_regressor_factory(
 
     """
 
-    def factory(n_dims: int) -> RandomForestRegressor:  # noqa: ARG001 -- n_dims unused, RF doesn't need it
+    def factory(n_dims: int) -> RandomForestRegressor:  # n_dims unused, RF doesn't need it
         return RandomForestRegressor(n_estimators=n_estimators, random_state=seed, n_jobs=-1)
 
     return factory
@@ -539,7 +539,9 @@ def mlp_regressor_factory(
         seed: Random seed for weight initialization and training.
     """
 
-    def factory(n_dims: int) -> MLPRegressor:  # noqa: ARG001 -- n_dims unused, MLPRegressor infers input width from X at fit time
+    def factory(
+        n_dims: int,
+    ) -> MLPRegressor:  # n_dims unused, MLPRegressor infers input width from X at fit time
         return MLPRegressor(
             hidden_layer_sizes=hidden_layer_sizes,
             alpha=alpha,
@@ -632,7 +634,7 @@ def dedup_training_rows(
         scale: npt.NDArray[np.float64],
     ) -> None:
         idx = np.flatnonzero(mask)
-        if len(idx) < 2:  # noqa: PLR2004 -- nothing to compare a single row against
+        if len(idx) < 2:  # nothing to compare a single row against
             return
         sub = df.loc[idx, cols].to_numpy(dtype=float)
         pairs = cKDTree(sub / scale).query_pairs(r=tol_frac, p=np.inf, output_type="ndarray")
@@ -743,7 +745,7 @@ def train_surrogate(
 
     x_all = training_df[param_names].to_numpy(dtype=float)
     y_feasible_all = training_df["success"].to_numpy(dtype=bool)
-    if len(np.unique(y_feasible_all)) < 2:  # noqa: PLR2004
+    if len(np.unique(y_feasible_all)) < 2:
         msg = "training_df has only one class (all feasible or all infeasible) -- can't train a classifier"
         raise ValueError(msg)
 

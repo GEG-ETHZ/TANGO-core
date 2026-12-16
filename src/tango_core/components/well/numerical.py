@@ -65,7 +65,7 @@ from __future__ import annotations
 import enum
 import math
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import numpy.typing as npt
@@ -92,6 +92,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 # ---------------------------------------------------------------------------
 # Shared state / history types (injection and production use same shape)
@@ -166,6 +169,8 @@ class NumericalWellState(StateMethods):
     """Outlet temperature (K)."""
     P_outlet: LockedState[float] = field(default_factory=_ls_nan)
     """Outlet pressure (Pa)."""
+    delta_p_friction: LockedState[float] = field(default_factory=_ls_nan)
+    """Frictional pressure loss along the well, a positive magnitude (Pa): every cell's wall friction, summed."""
     pump_power_watts: LockedState[float] = field(default_factory=_ls_zero)
     """Pump shaft power (W). Non-zero only for pump-equipped well components."""
 
@@ -214,6 +219,8 @@ class NumericalWellHistory:
     """Per-timestep outlet temperature (K)."""
     P_outlet: list[float] = field(default_factory=list)
     """Per-timestep outlet pressure (Pa)."""
+    delta_p_friction: list[float] = field(default_factory=list)
+    """Per-timestep frictional pressure loss along the well (Pa)."""
     pump_power_watts: list[float] = field(default_factory=list)
     """Pump shaft power per timestep (W). Zero for non-pump components."""
 
@@ -233,6 +240,7 @@ class NumericalWellHistory:
         self.h_outlet.append(state.h_outlet.get_fresh())
         self.T_outlet.append(state.T_outlet.get_fresh())
         self.P_outlet.append(state.P_outlet.get_fresh())
+        self.delta_p_friction.append(state.delta_p_friction.get_fresh())
         self.pump_power_watts.append(state.pump_power_watts.get_fresh())
 
 
@@ -318,7 +326,7 @@ def set_well_length(well_cfg: dict[str, Any], well_length: float, side_effect: W
     cell_length: float | None = well_cfg.get("cell_length")
     if num_cells is not None or cell_length is not None:
         if cell_length is None:
-            assert num_cells is not None  # noqa: S101 -- narrows for mypy; guaranteed by the branch condition
+            assert num_cells is not None  # narrows for mypy; guaranteed by the branch condition
             cell_length = old_length / num_cells
         elif num_cells is None:
             num_cells = _cells_for_target(old_length, cell_length)
@@ -558,6 +566,7 @@ class NumericalWell(WellComponent):
         npt.NDArray[np.float64],
         npt.NDArray[np.float64],
         npt.NDArray[np.float64],
+        float,
     ]:
         """Pure cell-by-cell march from a given starting state — no state writes.
 
@@ -570,10 +579,12 @@ class NumericalWell(WellComponent):
         commits a march's result to ``state``/``outlet``.
 
         Returns:
-            ``(P, h, T_f, rho, mu, u)`` — ``num_cells + 1`` entries each, one
-            value per axial NODE (not per cell — see module docstring).
-            Index 0 is the starting (inlet) state; index ``num_cells`` is
-            the outlet.
+            ``(P, h, T_f, rho, mu, u, friction_loss)``. The first six have
+            ``num_cells + 1`` entries each, one value per axial NODE (not per
+            cell — see module docstring). Index 0 is the starting (inlet)
+            state; index ``num_cells`` is the outlet. ``friction_loss`` is
+            the pressure (Pa) the march lost to wall friction, summed over
+            its cells.
 
         """
         n = self.num_cells
@@ -607,11 +618,13 @@ class NumericalWell(WellComponent):
         # well, so computed once here rather than per cell
         potential_energy_per_cell = upward_component * g * dz
         T_r = np.asarray(self.T_r)
+        friction_loss = 0.0
 
         for i in range(1, n + 1):
             Re = reynolds_number(mdot, self.diameter, mu[i - 1])
             ff = compute_friction_factor(self.friction_model, Re, self.diameter, self.pipe_roughness)
             dP_loss = 0.5 * ff * dz * rho[i - 1] * u[i - 1] ** 2 / self.diameter
+            friction_loss += dP_loss
             Q_loss = compute_heat_loss(
                 self.heat_transfer_model,
                 dL=self.cell_length,
@@ -637,7 +650,7 @@ class NumericalWell(WellComponent):
             T_f[i] = cell_state.T
             u[i] = mdot / A / rho[i]
 
-        return P, h, T_f, rho, mu, u
+        return P, h, T_f, rho, mu, u, friction_loss
 
     def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """March the discretized wellbore from inlet to outlet conditions."""
@@ -655,7 +668,7 @@ class NumericalWell(WellComponent):
         P_in = s.P_inlet.get_fresh()
         mdot = s.mass_rate.get_fresh()
 
-        P, h, T_f, rho, mu, u = self._march(h_in, P_in, mdot, t_d)
+        P, h, T_f, rho, mu, u, friction_loss = self._march(h_in, P_in, mdot, t_d)
         s.T_inlet.update(T_f[0])
 
         s.P_cells.update(P.tolist())
@@ -667,6 +680,7 @@ class NumericalWell(WellComponent):
         s.P_outlet.update(P[-1])
         s.h_outlet.update(h[-1])
         s.T_outlet.update(T_f[-1])
+        s.delta_p_friction.update(friction_loss)
         s.pump_power_watts.update(0.0)
 
         self.outlet.h.update(h[-1])
@@ -737,10 +751,10 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
           of hot brine at an overall efficiency of 0.55).
     """
 
-    pump_efficiency: float = 1.0
+    pump_efficiency: float = Field(default=0.55, gt=0.0, lt=1.0)
     """Pump efficiency (dimensionless): the isentropic enthalpy rise divided by
-    the actual one, which is also the electricity drawn per unit mass. Defaults
-    to 1.0 (ideal pump). The templates use **0.55**, the overall
+    the actual one, which is also the electricity drawn per unit mass. Strictly
+    between 0 and 1. Defaults to **0.55**, the overall
     electric submersible pump (ESP) string efficiency of van 't Spijker &
     Ungemach (2016) (see ``docs/SOURCES.md#vantspijker2016``): pump 70% ×
     motor 90% × cable 97% × transformer 99% × frequency converter 94%. The
@@ -754,6 +768,26 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
     single value ``SurfaceComponent`` uses, threaded in by
     ``_build_components`` (see that field's docstring in ``core/specs.py``
     for the duplicated-value bug this replaced)."""
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report the downhole pump's electricity draw, averaged over every one of this well's steps.
+
+        Args:
+            basis: Which part of the run sizes the pump.
+            context: Unused.
+
+        Returns:
+            One ``downhole_pump`` item.
+        """
+        return [self._downhole_pump_item(basis)]
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The step's friction loss, and the pump's power draw (W), which sizes its parasitic load."""
+        return {**super()._sizing_quantities(), "pump_power_watts": self.state.pump_power_watts.get_fresh()}
+
+    def starts_flow(self) -> bool:
+        """Whether the well has a pump (``target_extraction_pressure`` above 0), which also starts the flow."""
+        return self.target_extraction_pressure > 0.0
 
     def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """March wellbore heat loss, then apply a pump boost if needed.
@@ -809,7 +843,7 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
         # is needed, so it isn't an error here; the pumped march below decides
         # feasibility. Without one (target_Pa <= 0) it's the well's own failure.
         try:
-            P, h, T_f, rho, mu, u = self._march(h_in, P_in, mdot, t_d)
+            P, h, T_f, rho, mu, u, friction_loss = self._march(h_in, P_in, mdot, t_d)
             unpumped_outlet_Pa: float | None = P[-1]
         except (SaturationError, WellPressureCollapseError):
             if target_Pa <= 0:
@@ -865,7 +899,7 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
                 error_context=f"well component_idx={self.component_idx}: pump-boost pressure convergence",
             )
             h_actual = _discharge_enthalpy(P_pump_out)
-            P, h, T_f, rho, mu, u = self._march(h_actual, P_pump_out, mdot, t_d)
+            P, h, T_f, rho, mu, u, friction_loss = self._march(h_actual, P_pump_out, mdot, t_d)
             pump_pwr = mdot * (h_actual - before.H)
             if pump_pwr < 0:
                 raise InvalidPowerStateError(
@@ -887,6 +921,7 @@ class NumericalProductionWellWithPump(NumericalProductionWell):
         s.P_outlet.update(P[-1])
         s.h_outlet.update(h[-1])
         s.T_outlet.update(T_f[-1])
+        s.delta_p_friction.update(friction_loss)
         s.pump_power_watts.update(pump_pwr)
 
         self.outlet.h.update(h[-1])

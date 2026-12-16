@@ -76,10 +76,10 @@ in the folder's `surrogate.json` (`domain`). Use `raft` for anything outside.
 Columns in `<name>.smry.csv`, where `<name>` is the component's key in the config.
 With the `raft_surrogate` variant, the model's own columns are `<name>.raft_surrogate.*` in
 place of `<name>.raft.*`, with the same fields; it has no internal steps (one per
-timestep), two profile nodes (the wellheads) and no elements, and it keeps no
-output files of its own. The phase diagram draws the loop as one line from the
-surface plant's outlet to the production wellhead, since there is no profile
-along the wells.
+timestep), and it keeps no output files of its own (no VTKs). Its profile along
+the well (pressure, temperature, Reynolds number and heat transfer coefficient, on
+RAFT's 123 nodes and 122 elements) is the surrogate's own prediction, and the phase
+diagram draws the loop's three segments from it as for RAFT.
 RAFT's step sizes and its profile along the well are lists per timestep, so
 they are in `<stem>.results.yml`, not the CSV.
 

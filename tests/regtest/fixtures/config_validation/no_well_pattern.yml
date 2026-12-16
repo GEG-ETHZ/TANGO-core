@@ -67,12 +67,12 @@ components:
         pump2:
           type: Compressor
           role: net_electric
-          efficiency: 1.0                    # dimensionless [0-1] — TESPy eta_s (isentropic efficiency)
+          efficiency: 0.75                    # dimensionless [0-1] — TESPy eta_s (isentropic efficiency)
 
         turbine:
           type: Turbine
           role: net_electric
-          efficiency: 1.0                    # dimensionless [0-1] — TESPy eta_s (isentropic efficiency)
+          efficiency: 0.85                    # dimensionless [0-1] — TESPy eta_s (isentropic efficiency)
           p_out_megapascals: 0.005         # MPa (= 0.05 bar — matches old tango p_out: 0.05 bar)
 
         condenser:
@@ -83,7 +83,7 @@ components:
         pump:
           type: Compressor
           role: net_electric
-          efficiency: 1.0                    # dimensionless [0-1] — TESPy eta_s (isentropic efficiency)
+          efficiency: 0.75                    # dimensionless [0-1] — TESPy eta_s (isentropic efficiency)
 
         mixer:
           type: Merge

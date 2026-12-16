@@ -20,13 +20,14 @@ uv run tango_core validate templates/hydro_sf_electric.yml
 uv run tango_core run templates/hydro_sf_electric.yml --save-dir results/
 ```
 
-The run logs one summary line per timestep. With `--save-dir DIR`, it writes three files:
+The run logs one summary line per timestep. With `--save-dir DIR`, it writes three data files and the phase diagrams:
 
 | File | Contents |
 |---|---|
-| `<name>.yml` | Every component's final config and state; reload it with `Workflow.from_file()` |
+| `<name>.results.yml` | Every component's final config and state; reload it with `Workflow.from_file()` |
 | `<name>.smry.csv` | One row per timestep, one column per recorded quantity |
 | `<name>.econ.csv` | The economics: CAPEX by category, OPEX, LCOE. Omitted if the config has no `economic:` block |
+| `<name>.phase_<fluid>.html` | An interactive phase diagram of the cycle, one per working fluid |
 
 Every run needs either `--save-dir DIR` or `--no-save`, which writes nothing; without one of them `tango_core run` stops with an error, so results are never lost by forgetting the flag. To see every convergence iteration, add `--log-level DEBUG`. [One run](../runtime/one-run.md) shows what happens inside a run.
 
@@ -35,10 +36,10 @@ Every run needs either `--save-dir DIR` or `--no-save`, which writes nothing; wi
 | Code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | The config is invalid (`ConfigError`) |
-| `2` | The simulation failed, for example it did not converge or violated the fracking limit (any other `TangoError`) |
+| `1` | The config did not load: a `ConfigError` while reading and validating it |
+| `2` | The simulation failed: any `TangoError` during the run, for example it did not converge or violated the fracking limit. A `ConfigError` from a check that needs solved values also ends here |
 
-An unexpected exception that is not a `TangoError` (a bug) also ends the process with exit code `1`, but prints a Python traceback instead of a one-line message. Report it as a bug.
+The code follows the stage, not the error class; [Errors](../reference/errors.md) lists which class can occur at which stage. An unexpected exception that is not a `TangoError` (a bug) ends the process with exit code `1` at any stage, but prints a Python traceback instead of a one-line message. Report it as a bug.
 
 `uv run tango_core --version` prints the installed version and the license line. Quote the version together with any result you share.
 

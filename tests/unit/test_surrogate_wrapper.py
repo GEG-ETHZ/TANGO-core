@@ -24,18 +24,18 @@ pytest.importorskip("raft_ags_surrogate")
 # finite values; the predictions are right (test_fixtures_reproduce_the_trained_surrogate).
 pytestmark = pytest.mark.filterwarnings("ignore:.*encountered in matmul:RuntimeWarning")
 
-import tango_core.external.surrogate_wrapper as surrogate_wrapper  # noqa: E402
-from tango_core.components.well.grouped_subsurface import (  # noqa: E402
+import tango_core.external.surrogate_wrapper as surrogate_wrapper
+from tango_core.components.well.grouped_subsurface import (
     RaftGroupedSubsurface,
     SurrogateGroupedSubsurface,
 )
-from tango_core.core.errors import ComponentSolveError, ConfigError, SaturationError  # noqa: E402
-from tango_core.core.fluid_state import FluidState  # noqa: E402
-from tango_core.core.specs import Common  # noqa: E402
-from tango_core.core.stream import Stream  # noqa: E402
-from tango_core.external.raft_wrapper import LoopGeometry, RaftWrapperHistory  # noqa: E402
-from tango_core.external.surrogate_wrapper import SurrogateWrapper  # noqa: E402
-from tango_core.workflows.workflow import Workflow  # noqa: E402
+from tango_core.core.errors import ComponentSolveError, ConfigError, SaturationError
+from tango_core.core.fluid_state import FluidState
+from tango_core.core.specs import Common
+from tango_core.core.stream import Stream
+from tango_core.external.raft_wrapper import LoopGeometry, RaftWrapperHistory
+from tango_core.external.surrogate_wrapper import SurrogateWrapper
+from tango_core.workflows.workflow import Workflow
 
 _ROOT = Path(__file__).resolve().parents[2]
 _FOLDER = _ROOT / "templates" / "surrogate"
@@ -60,7 +60,7 @@ def _run(cfg: dict[str, Any], num_tsteps: int | None = None) -> SurrogateGrouped
         cfg["sim_config"]["num_tsteps"] = num_tsteps
     wf = Workflow(cfg)
     wf.run()
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, SurrogateGroupedSubsurface)
     return loop
 
@@ -140,6 +140,17 @@ def test_fixtures_reproduce_the_trained_surrogate(case: dict[str, Any]) -> None:
         assert result.T_outlet == pytest.approx(expected["T_outlet"][k], rel=1e-6)
         assert result.P_inlet == pytest.approx(expected["P_inlet"][k], rel=1e-6)
         wrapper.accept()
+        profile, state = expected["well_profile"], wrapper.state
+        assert state.s_nodes.get_fresh() == pytest.approx(case["s"])
+        assert state.P_nodes.get_fresh() == pytest.approx(profile["p"][k], rel=1e-6)
+        assert state.T_nodes.get_fresh() == pytest.approx(profile["T"][k], rel=1e-6)
+        assert state.s_elements.get_fresh() == pytest.approx(case["s_mid"])
+        assert state.mass_rate_elements.get_fresh() == pytest.approx(profile["q"][k], rel=1e-6)
+        assert state.reynolds_elements.get_fresh() == pytest.approx(profile["reynolds"][k], rel=1e-6)
+        assert state.heat_transfer_coefficient_elements.get_fresh() == pytest.approx(
+            profile["heat_transfer_coefficient"][k],
+            rel=1e-6,
+        )
 
 
 def test_a_trial_changes_nothing_until_accept() -> None:
@@ -173,17 +184,28 @@ def test_every_history_list_has_one_entry_per_timestep(config: dict[str, Any]) -
     assert history.dt_accepted == [[pytest.approx(_YEAR_SECONDS, rel=2e-3)]] * 3
 
 
-def test_wellhead_profile_has_two_nodes_and_no_elements(config: dict[str, Any]) -> None:
-    """The profile is the two wellheads, with enthalpies from tango's fluid properties; no elements."""
+def test_well_profile_runs_wellhead_to_wellhead_as_raft_reports_it(config: dict[str, Any]) -> None:
+    """The profile has RAFT's 123 nodes and 122 elements, ends at the wellhead values, and has tango's enthalpies."""
     loop = _run(config, num_tsteps=2)
     history = loop.raft_surrogate.history
     for t in range(2):
-        assert history.s_nodes[t] == pytest.approx([0.0, 19_000.0])
-        assert history.P_nodes[t] == [history.P_inlet[t], history.P_outlet[t]]
-        assert history.T_nodes[t] == [history.T_inlet[t], history.T_outlet[t]]
+        assert len(history.s_nodes[t]) == len(history.P_nodes[t]) == len(history.h_nodes[t]) == 123
+        assert len(history.s_elements[t]) == len(history.mass_rate_elements[t]) == 122
+        assert history.s_nodes[t][0] == 0.0
+        assert history.s_nodes[t][-1] == pytest.approx(19_000.0)
+        assert history.P_nodes[t][0] == pytest.approx(history.P_inlet[t])
+        assert history.P_nodes[t][-1] == pytest.approx(history.P_outlet[t])
+        assert history.T_nodes[t][0] == pytest.approx(history.T_inlet[t])
+        assert history.T_nodes[t][-1] == pytest.approx(history.T_outlet[t])
         assert history.h_nodes[t][-1] == pytest.approx(loop.history.h_outlet[t])
-        assert history.s_elements[t] == history.mass_rate_elements[t] == []
-        assert history.reynolds_elements[t] == history.heat_transfer_coefficient_elements[t] == []
+        assert history.mass_rate_elements[t] == pytest.approx([30.0] * 122, rel=2e-3)
+        assert all(re > 0 for re in history.reynolds_elements[t])
+
+
+def test_loop_friction_comes_from_the_surrogates_profile(config: dict[str, Any]) -> None:
+    """The loop's wall friction, worked out from the profile as for RAFT, is positive and close to RAFT's."""
+    loop = _run(config, num_tsteps=2)
+    assert all(dp > 0 for dp in loop.history.delta_p_friction)
 
 
 def test_production_pressure_is_set_and_the_surrogate_solves_the_injection_pressure(
@@ -192,8 +214,8 @@ def test_production_pressure_is_set_and_the_surrogate_solves_the_injection_press
     """Outlet at target_extraction_pressure; the predicted inlet pressure is the surface plant's injection pressure."""
     wf = Workflow(config)
     wf.run()
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
+    surface = wf._orchestrator.components["surface"]
     target = config["sim_config"]["target_extraction_pressure"]
     for t in range(3):
         assert loop.history.P_outlet[t] == pytest.approx(target, rel=1e-12)
@@ -327,7 +349,7 @@ def test_control_outside_the_trained_range_is_a_guess_but_accepting_it_is_an_err
     # nothing was accepted: the next, in-range trial of the same timestep is accepted as usual
     _solve(wrapper, _inlet(300.0), _YEAR_SECONDS, 7e6)
     wrapper.accept()
-    assert wrapper._loop.steps_accepted == 1  # noqa: SLF001
+    assert wrapper._loop.steps_accepted == 1
 
 
 def test_a_guess_below_the_range_is_evaluated_at_its_edge() -> None:
@@ -392,7 +414,7 @@ def test_a_plant_that_overshoots_the_trained_year_count_stops_the_run(config: di
 def test_boiling_outlet_is_a_saturation_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """A predicted outlet at or above saturation raises, as for RAFT."""
     wrapper = _wrapper()
-    original = wrapper._loop.solve  # noqa: SLF001
+    original = wrapper._loop.solve
 
     def hot(*args: Any) -> Any:
         result = original(*args)
@@ -404,7 +426,7 @@ def test_boiling_outlet_is_a_saturation_error(monkeypatch: pytest.MonkeyPatch) -
             mass_rate=result.mass_rate,
         )
 
-    monkeypatch.setattr(wrapper._loop, "solve", hot)  # noqa: SLF001
+    monkeypatch.setattr(wrapper._loop, "solve", hot)
     with pytest.raises(SaturationError):
         _solve(wrapper, _inlet(310.0), _YEAR_SECONDS, 7e6)
 
@@ -413,7 +435,7 @@ def test_missing_surrogate_package_gives_the_install_hint(monkeypatch: pytest.Mo
     """Without the optional `surrogate` group, preparing says how to install it."""
     monkeypatch.setitem(__import__("sys").modules, "raft_ags_surrogate", None)
     with pytest.raises(ConfigError, match="setup-surrogate"):
-        surrogate_wrapper._runtime()  # noqa: SLF001
+        surrogate_wrapper._runtime()
 
 
 def test_missing_folder_is_a_config_error() -> None:

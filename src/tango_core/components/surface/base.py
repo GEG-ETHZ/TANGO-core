@@ -6,13 +6,27 @@
 from __future__ import annotations
 
 from abc import abstractmethod
+from dataclasses import dataclass
 
 from pydantic import Field, PositiveFloat
 
 from tango_core.core.component import FlowComponent
+from tango_core.core.costs import SizingBasis
 from tango_core.core.specs import Common
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+
+@dataclass(frozen=True)
+class NetOutput:
+    """A surface's net electric and thermal power for one sizing basis."""
+
+    electric_W: float  # noqa: N815
+    """Net electric power (W): generation less the loads the plant's own solve models
+    (for a TESPy plant, every ``role: net_electric`` node). Loads reported as cost
+    items, such as cooling fans and downhole pumps, are not subtracted here."""
+    thermal_W: float  # noqa: N815
+    """Net thermal power delivered (W)."""
 
 
 class SurfaceComponent(FlowComponent):
@@ -78,3 +92,12 @@ class SurfaceComponent(FlowComponent):
     @abstractmethod
     def solve(self, inlet: Stream, step: TimeStep) -> Stream:
         """Compute power plant outputs, and compute and return the reinjection state from the production inlet."""
+
+    @abstractmethod
+    def net_output(self, basis: SizingBasis) -> NetOutput:
+        """Return the plant's net electric and thermal power over the run, sized by ``basis``.
+
+        The economic component reads a surface's output only through this
+        method, so any surface (a TESPy network, an external plant model)
+        can be costed.
+        """

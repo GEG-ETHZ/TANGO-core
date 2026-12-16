@@ -1,0 +1,202 @@
+name: agents
+
+# Routes events to the operations agents. The refiner and the loop run only when the
+# repository variable AGENT_LOOP is `true`.
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened, synchronize]
+  pull_request_review:
+    types: [submitted]
+  issue_comment:
+    types: [created]
+  issues:
+    types: [opened, labeled]
+  schedule:
+    - cron: "0 4 * * 1" # secrets agent, Monday 04:00 UTC
+    - cron: "7 23 * * 0" # docs keeper, Sunday 23:07 UTC (Monday 00:07 in Zurich, winter)
+    # - cron: "17 */6 * * *" # the loop, four runs a day, only with AGENT_LOOP; each run is one task at most
+  workflow_dispatch:
+    inputs:
+      agent:
+        description: "Which agent to run now"
+        type: choice
+        options: [review, triage, refine, loop, docs, secrets]
+        required: true
+      number:
+        description: "Pull request number (review) or issue number (triage, refine, loop); empty lets the loop pick"
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  review:
+    if: >-
+      (github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && (!github.event.pull_request.draft || startsWith(github.head_ref, 'agent/'))) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request && github.event.sender.type != 'Bot'
+        && startsWith(github.event.comment.body, '/agent review')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'review')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: review
+      number: ${{ format('{0}', github.event.pull_request.number || github.event.issue.number || inputs.number) }}
+      timeout_minutes: 15
+
+  triage:
+    if: >-
+      (github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'triage')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: triage
+      number: ${{ format('{0}', github.event.issue.number || inputs.number) }}
+      timeout_minutes: 10
+      board_repository: geg-ops
+      extra: |
+        - Project board: number 7, owner GEG-ETHZ.
+        - Issue types: Topic, Feature, Task, Bug; default Task. Hierarchy: Topic > Feature > Task or Bug.
+        - Title convention: `PILLAR Topic: what it is`, with the parent's pillar and Topic, e.g. `PRD TANGO Core: ...`.
+
+  docs:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '7 23 * * 0') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'docs')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: docs
+      check_command: pipx install uv && pipx install rust-just && just check && just docs-build
+      timeout_minutes: 30
+
+  secrets:
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 4 * * 1') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'secrets')
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: secrets
+      timeout_minutes: 30
+
+  refine:
+    if: >-
+      vars.AGENT_LOOP == 'true' && (
+      (github.event_name == 'issues' && github.event.action == 'labeled'
+        && github.event.label.name == (vars.AGENT_LABEL || 'agent') && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.sender.type != 'Bot'
+        && (startsWith(github.event.comment.body, '/agent fix') || startsWith(github.event.comment.body, '/agent refine'))) ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'refine'))
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: refine
+      number: ${{ format('{0}', github.event.issue.number || inputs.number) }}
+      timeout_minutes: 10
+      extra: |
+        - Off limits for the loop: tools that touch remote data (dvc, gcloud, gsutil, cloud CLIs).
+
+  loop:
+    needs: [refine]
+    if: >-
+      !cancelled() && vars.AGENT_LOOP == 'true'
+      && (needs.refine.result == 'skipped' || needs.refine.outputs.verdict == 'READY') && (
+      (github.event_name == 'schedule' && github.event.schedule == '17 */6 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.agent == 'loop') ||
+      (github.event_name == 'issues' && github.event.action == 'labeled'
+        && github.event.label.name == (vars.AGENT_LABEL || 'agent') && github.event.sender.type != 'Bot') ||
+      (github.event_name == 'pull_request_review' && github.event.sender.type != 'Bot'
+        && startsWith(github.event.pull_request.head.ref, 'agent/loop/')) ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.sender.type != 'Bot'
+        && startsWith(github.event.comment.body, '/agent fix')) ||
+      (github.event_name == 'issue_comment' && github.event.sender.type != 'Bot'
+        && github.event.issue.pull_request))
+    uses: GEG-ETHZ/agent-swarm-public/.github/workflows/agent.yml@3d64d56ab98b303ef673b9305001d1d9c558adca # v1.0.0
+    permissions:
+      contents: read
+      id-token: write
+    secrets:
+      AGENT_APP_CLIENT_ID: ${{ secrets.AGENT_APP_CLIENT_ID }}
+      AGENT_APP_PRIVATE_KEY: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+    with:
+      agent: loop
+      label: ${{ vars.AGENT_LABEL || 'agent' }}
+      number: ${{ format('{0}', github.event.issue.number || github.event.pull_request.number || inputs.number) }}
+      timeout_minutes: 90
+      check_command: >-
+        pipx install uv && pipx install rust-just && just check && just docs-build
+      extra: |
+        - Generation steps: none.
+        - Suites too long to run here: none; everything is in the check command.
+        - Smoke run, before the pull request: none yet.
+        - Never run tools that touch remote data (dvc, gcloud, gsutil, cloud CLIs).
+
+  scope:
+    name: no protected paths from an agent
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Refuse a protected path in the diff against the base branch
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git fetch -q origin "$BASE"
+          changed="$(git diff --name-only "origin/${BASE}...HEAD")"
+          printf '%s\n' "$changed"
+          forbidden='^(\.github/|CODEOWNERS$|\.claude/|\.opencode/|opencode\.json)'
+          if printf '%s\n' "$changed" | grep -Eq "$forbidden"; then
+            echo "::error::An agent pull request changes a protected path; a person makes that change."
+            exit 1
+          fi

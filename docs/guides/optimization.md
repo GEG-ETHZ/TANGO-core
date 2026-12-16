@@ -41,6 +41,19 @@ breaks a physical limit counts as infeasible instead of stopping the search.
 
 The examples above are included from `applications/opt_hydro_sf_electric/opt_hydro_sf_electric.py` and from `OptApp.run_optimization` in `src/tango_core/pymoo_api.py`, so they always match the code.
 
+## Stopping and restarting
+
+An optimization can run for hours, so what survives an interruption matters.
+
+| Question | Answer |
+|---|---|
+| What is on disk while it runs? | With the default settings, the current front is written after every generation to `pareto_results_partial.csv` and `pareto_configs_partial/` in the save directory. The final `pareto_results.csv` is written only when the search ends. |
+| What happens on Ctrl-C, a kill, or a job time limit? | The process ends. `pymoo_api` installs no signal handler, so the generation in progress is lost and the partial files hold the last completed one. |
+| Can a stopped search resume? | No. `seed_from` (`--seed-from` in an app) starts a new search whose first population comes from a saved front. It begins at generation 1, so it does not retrace the stopped search. |
+| What does `--clean` do to a stopped search? | It empties the save directory, the partial files included. Copy `pareto_results_partial.csv` elsewhere before a rerun with `--clean`, then pass the copy to `--seed-from`. |
+| Is the search seeded? | Yes. `PymooConfig.seed` defaults to `1` and is passed to pymoo; `seed=None` (`--no-seed`) draws a new seed for each search. |
+| How are the worker processes started? | `n_processes` above one opens a `multiprocessing.Pool` with Python's default start method for the platform: spawn on macOS and Windows, fork on Linux for the supported Python versions. |
+
 ## How the optimization works
 
 ::: tango_core.pymoo_api

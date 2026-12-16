@@ -28,6 +28,7 @@ Simplified-physics TODOs are marked throughout; upgrade path for each is noted.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from pydantic import Field
 
@@ -49,6 +50,9 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
+
+if TYPE_CHECKING:
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 # ---------------------------------------------------------------------------
 # State dataclasses
@@ -147,7 +151,7 @@ class WellboreHistory:
     """Per-timestep fluid dynamic viscosity used for the wellbore losses (Pa s)."""
     velocity: list[float] = field(default_factory=list)
     """Per-timestep mean flow velocity in the well (m/s)."""
-    Re: list[float] = field(default_factory=list)  # noqa: N815
+    Re: list[float] = field(default_factory=list)
     """Per-timestep Reynolds number (dimensionless)."""
     friction_factor: list[float] = field(default_factory=list)
     """Per-timestep Darcy friction factor (dimensionless)."""
@@ -375,10 +379,10 @@ class LumpedProductionWellWithPump(WellComponent):
     """Shared fluid/rock parameters — a reference to the SAME Common
     instance every other component in the Workflow holds, not an
     independent copy. See core/specs.py."""
-    pump_efficiency: float = Field(default=1.0, frozen=True)
+    pump_efficiency: float = Field(default=0.55, gt=0.0, lt=1.0, frozen=True)
     """Pump efficiency (dimensionless): the isentropic enthalpy rise divided by
-    the actual one, which is also the electricity drawn per unit mass. Defaults
-    to 1.0 (ideal pump). The templates use **0.55**, the overall
+    the actual one, which is also the electricity drawn per unit mass. Strictly
+    between 0 and 1. Defaults to **0.55**, the overall
     electric submersible pump (ESP) string efficiency of van 't Spijker &
     Ungemach (2016) (see ``docs/SOURCES.md#vantspijker2016``): pump 70% ×
     motor 90% × cable 97% × transformer 99% × frequency converter 94%. The
@@ -398,6 +402,26 @@ class LumpedProductionWellWithPump(WellComponent):
     it first."""
     history: ProductionWellWithPumpHistory = Field(default_factory=ProductionWellWithPumpHistory)
     """Per-timestep record of the well state."""
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report the downhole pump's electricity draw, averaged over every one of this well's steps.
+
+        Args:
+            basis: Which part of the run sizes the pump.
+            context: Unused.
+
+        Returns:
+            One ``downhole_pump`` item.
+        """
+        return [self._downhole_pump_item(basis)]
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The step's friction loss, and the pump's power draw (W), which sizes its parasitic load."""
+        return {**super()._sizing_quantities(), "pump_power_watts": self.state.pump_power_watts.get_fresh()}
+
+    def starts_flow(self) -> bool:
+        """Whether the well has a pump (``target_extraction_pressure`` above 0), which also starts the flow."""
+        return self.target_extraction_pressure > 0.0
 
     def _wellbore_losses(self, mdot: float, P_start: float, T_start: float) -> tuple[float, ...]:
         """Pure calc: friction + hydrostatic loss over this segment from a given starting state.

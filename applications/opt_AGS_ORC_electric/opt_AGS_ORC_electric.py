@@ -287,7 +287,7 @@ class _NegativeProductionTemperatureEvaluate:
     """
 
     def __call__(self, wf: Workflow) -> float:
-        t_outlet_k: list[float] = wf._orchestrator.components["production_well"].history.T_outlet  # noqa: SLF001
+        t_outlet_k: list[float] = wf._orchestrator.components["production_well"].history.T_outlet
         return -(t_outlet_k[-1] - 273.15)
 
 

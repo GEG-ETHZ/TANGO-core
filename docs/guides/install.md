@@ -62,7 +62,7 @@ TANGO is released under the Apache License 2.0 (see [`LICENSE.txt`](https://gith
 6. Optional: add the [RAFT surrogate](https://github.com/GEG-ETHZ/raft-ags-surrogate), a fast stand-in for RAFT in the `raft_surrogate` variant, and run `templates/AGS_ORC_electric_surrogate.yml`, which `tango_core init` copied together with the trained surrogate in `templates/surrogate/`:
 
    ```bash
-   uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate@264cdf138cfaca02e8262abac8a5aa3b99c1733a"
+   uv add "raft-ags-surrogate @ git+https://github.com/GEG-ETHZ/raft-ags-surrogate@08b1e86072d1a1b17ba4954ab456f399c12b8873"
    uv run tango_core run templates/AGS_ORC_electric_surrogate.yml --no-save
    ```
 
@@ -112,7 +112,7 @@ RAFT's console output is set separately from tango's `--log-level`, by `verbosit
 The `grouped_subsurface` component's `raft_surrogate` variant runs a trained surrogate of RAFT ([raft-ags-surrogate](https://github.com/GEG-ETHZ/raft-ags-surrogate)), which needs only numpy and pyyaml. In a source checkout it is an optional dependency group pinned to a commit in `pyproject.toml`:
 
 1. Run `just setup-surrogate` (or `uv sync --group surrogate`). With direnv, the recipe also writes `TANGO_UV_SYNC_ARGS="--group surrogate"` to the git-ignored `.envrc.local`. To keep RAFT as well, set it to `--group raft --group surrogate`; a plain `uv sync --group raft` removes the surrogate.
-2. The trained surrogate, `templates/surrogate/`, is committed to git (about 0.6 MB: the numpy weights, `surrogate.json` with its domain and accuracy, and test fixtures), so no DVC pull is needed. A surrogate trained on new RAFT runs replaces that folder.
+2. The trained surrogate, `templates/surrogate/`, is committed to git (about 3 MB: the numpy weights, `surrogate.json` with its domain and accuracy, and test fixtures), so no DVC pull is needed. A surrogate trained on new RAFT runs replaces that folder.
 
 ### Running checks
 
