@@ -311,7 +311,12 @@ def _cmd_run(args: argparse.Namespace, log_level: str) -> int:
 
     if args.save_dir is not None:
         written = results_export.write_results(result, args.save_dir, args.input_file.stem)
-        written += phase_diagrams.write_phase_diagrams(wf, args.save_dir, args.input_file.stem, phase_config)
+        written += phase_diagrams.write_phase_diagrams(
+            result,
+            args.save_dir,
+            args.input_file.stem,
+            phase_config,
+        )
         written += [directory for directory in external_dirs if directory.is_dir()]
         for path in written:
             print(f"Wrote: {path}")
