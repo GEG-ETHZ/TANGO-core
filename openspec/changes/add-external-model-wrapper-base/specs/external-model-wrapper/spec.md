@@ -159,9 +159,10 @@ A module's configuration, convergence and physics failures SHALL become `ConfigE
 
 ### Requirement: RAFT keeps its results
 
-Moving RAFT into its module SHALL NOT change any value of the RAFT example's results, except wall-time fields. The records of the loop model MAY move under `loop_model:`, and RAFT's values per element and internal timestep sizes MAY be dropped.
+Moving RAFT into its module SHALL NOT change any value of the RAFT example's results, except wall-time fields, the loop's wall friction and the values that follow from it. The loop's wall friction SHALL be worked out from the well profile the module reports, at the loop's one mass rate, since the contract carries no mass rate per element. The records of the loop model MAY move under `loop_model:`, and RAFT's values per element and internal timestep sizes MAY be dropped.
 
 #### Scenario: The RAFT example before and after
 
 - **WHEN** `templates/AGS_ORC_electric_raft.yml` is run on `main` and on this change, with the same RAFT release
-- **THEN** every value both runs record is equal, except `solve_seconds`
+- **THEN** every value both runs record is equal, except `solve_seconds`, the loop's friction and the surface plant's CAPEX that follows from it
+- **AND** the loop's friction differs by no more than RAFT's solver tolerance on the mass rate allows (at most 1.2e-5 relative with RAFT v0.2.1)

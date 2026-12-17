@@ -77,7 +77,7 @@ For a `start_server` module, tango-core SHALL start the module's command on this
 
 ### Requirement: Each module logs at its own level
 
-`tango_core run --module-log-level MODULE=LEVEL` SHALL set how much the named module logs, apart from tango-core's own level, for each call in tango-core's process and for each call of the session on a module's server. A module tango-core was not asked about SHALL log at `WARNING` in tango-core's process, and at its server's own level on a server. A name that is neither an installed module nor one the modules file names SHALL raise `ConfigError`; a module run on a server need not be installed in tango-core's environment.
+`tango_core run --module-log-level MODULE=LEVEL` SHALL set how much the named module logs, apart from tango-core's own level, for each call in tango-core's process and for each call of the session on a module's server. A module tango-core was not asked about SHALL log at `WARNING` in tango-core's process, and at its server's own level on a server. A name that is neither an installed module nor one the modules file names SHALL raise `ConfigError`.
 
 #### Scenario: A level for one module
 
@@ -88,6 +88,11 @@ For a `start_server` module, tango-core SHALL start the module's command on this
 
 - **WHEN** the modules file runs a module on a server, and that module is not installed in tango-core's environment
 - **THEN** a level asked for it is accepted and sent with the session tango-core opens
+
+#### Scenario: A level for a module nobody knows
+
+- **WHEN** a level is asked for a name that no installed module and no module in the modules file has
+- **THEN** tango-core raises `ConfigError` naming the modules it knows
 
 ### Requirement: A model on a server keeps its own files there
 
