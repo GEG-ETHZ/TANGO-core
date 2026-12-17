@@ -4,7 +4,7 @@ Ticked items are done on the branch `exp/universal-connector-prototype`.
 
 ## 1. Agreement
 
-- [ ] 1.1 Review this change with the TANGO Lead and settle the open questions in `design.md`, the architecture rule first.
+- [ ] 1.1 Review this change with the TANGO Lead and settle the open questions in `design.md` (the architecture rule is settled).
 
 ## 2. Tests first
 
@@ -41,7 +41,7 @@ Ticked items are done on the branch `exp/universal-connector-prototype`.
 ## 6. Documentation
 
 - [x] 6.1 Update `docs/components/grouped-subsurface.md`, the generated config and output references, and the install guide for the external variant.
-- [ ] 6.2 Amend `docs/architecture/index.md` as the TANGO Lead decides (open question 1).
+- [x] 6.2 Clarify in `docs/architecture/index.md` that the rule on services does not cover the modules' REST contract (open question 1).
 - [ ] 6.3 Add to the docs site how a module plugs in (`design.md`, "How a module plugs in"), linking the module SDK's README.
 - [ ] 6.4 Run `just docs-build`.
 

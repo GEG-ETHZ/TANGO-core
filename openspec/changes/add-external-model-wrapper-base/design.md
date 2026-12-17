@@ -209,7 +209,7 @@ A new kind of model needs a contract in the SDK, a wrapper subclass of `External
 
 ## Open Questions
 
-1. `docs/architecture/index.md` says that nothing HTTP-related goes into this repository. The branch adds two packages and the modules to the repository, and tango-core starts a module's server and asks its info route whether it answers. Does the rule change, and how?
+1. Settled: the rule in `docs/architecture/index.md` keeps a service built on TANGO (a web or browser front end, an API that serves TANGO) out of this repository. It does not cover the REST contract through which a module plugs into TANGO, where the module serves and TANGO is the client. The SDK's server and the REST client are separate packages; tango-core itself installs no HTTP library, and only asks a server it started whether it answers. The rule's text is clarified to say so.
 2. Does "`results.yml` must not change" (#162) mean the same values, with the records under `loop_model:` and RAFT's values per element and internal timestep sizes dropped?
 3. Models whose trials cannot be repeated (MOOSE, for one): the contract has no mode for them until the first one is coupled. Reject them when `injection_mode` is set (D4), or design lagged coupling?
 4. Where does the `out_of_range` policy of `add-external-model-integration` go, now that a surface-plant module reports its validity ranges in its settings?
