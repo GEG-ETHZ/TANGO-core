@@ -18,7 +18,7 @@ Read before any change:
 | Entry points | `tango_core` (`run`, `validate`, `init`), `tango_core.workflows.workflow.Workflow` |
 | Environment | `uv sync`; tasks in `justfile` |
 | Checks | `just check` = ruff format, ruff lint, mypy strict, ty, pytest, then the module SDK's, the universal connector's and the RAFT module's mypy, ty and tests |
-| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, ty, `tools/gen_reference.py --check`, and `tests/unit/` only, on macOS, Linux, and Windows; a separate job checks the module SDK and the universal connector |
+| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, ty, `tools/gen_reference.py --check`, and `tests/unit/` only, on macOS, Linux, and Windows; a separate job checks the module SDK, the universal connector and the RAFT module |
 | Docs site | Zensical (`mkdocs.yml`); `just docs` serves it at <http://127.0.0.1:8000>, `just docs-build` writes `site/`, `just docs-internal` adds the internal pages; built on GitHub by `.github/workflows/docs.yml` |
 | Issue tracker | GitHub issues on `GEG-ETHZ/TANGO-core` |
 

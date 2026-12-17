@@ -11,7 +11,7 @@ Ticked items are done on the branch `exp/universal-connector-prototype`.
 - [x] 2.1 Add a stand-in loop model whose rock keeps its state across steps, and a stand-in wrapper on it, in `tests/`.
 - [x] 2.2 Write the backend conformance tests (`design.md` D12), run against the stand-in and RAFT's module on `FakeRaftModel`.
 - [x] 2.3 Write the wrapper lifecycle tests (D12), run against `ExternalLoopWrapper` on RAFT's module and the stand-in wrapper.
-- [ ] 2.4 Add a test that the results export saves none of a model's own files when the model runs on a server.
+- [x] 2.4 Add a test that the results export saves none of a model's own files when the model runs on a server (`packages/tango-universal-connector/tests/test_http_raft.py`).
 
 ## 3. Wrapper and port
 
@@ -32,11 +32,11 @@ Ticked items are done on the branch `exp/universal-connector-prototype`.
 
 ## 5. Verification
 
-- [ ] 5.1 Merge `main` into the branch: `ExternalLoopSubsurface` takes the cost methods `GroupedSubsurfaceComponent` gained in #157, and the RAFT names follow the URSON rename if it has landed.
-- [ ] 5.2 `just check` passes after the merge.
+- [x] 5.1 Merge `main` into the branch: `ExternalLoopSubsurface` takes the cost methods `GroupedSubsurfaceComponent` gained in #157, and the RAFT names follow the URSON rename if it has landed.
+- [x] 5.2 `just check` passes after the merge.
 - [ ] 5.3 `tests/regtest/test_raft_integration.py` and the CI job on the real RAFT package pass.
 - [x] 5.4 Before the merge: run `templates/AGS_ORC_electric_raft.yml` for three years on `main` @ `5eada858` and on the branch, in process and over REST, with RAFT v0.2.1. Every value both runs record is equal, except `solve_seconds`: 2,589 values, none different.
-- [ ] 5.5 Repeat 5.4 after the merge.
+- [x] 5.5 Repeat 5.4 after the merge, against `main` @ `9602000b`, in process: of 124 values every one matches but `solve_seconds`, the loop's friction (at most 1.2e-5 relative) and the plant CAPEX (3e-8). The friction is worked out at the loop's one mass rate, not RAFT's per-element rates, which stray from it within RAFT's solver tolerance; on the same profile both give the two values exactly.
 
 ## 6. Documentation
 

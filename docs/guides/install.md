@@ -50,7 +50,7 @@ TANGO is released under the Apache License 2.0 (see [`LICENSE.txt`](https://gith
 
    This copies the `templates/`, the RAFT example's module files (`modules/`: the modules file and RAFT's template and mesh) and every `applications/` pipeline (optimizations and demos) that ship with the installed version. Files that already exist are left as they are, so local edits are never overwritten. To copy only some pipelines, add `--app <name>` (repeatable; `--list-apps` prints the available names); to skip them, add `--no-apps`.
 
-5. Optional: add [RAFT](https://github.com/GEG-ETHZ/RAFT), the finite-element simulator behind the `grouped_subsurface` component's `raft` variant, and run the RAFT example that `tango_core init` copied (`templates/AGS_ORC_electric_raft.yml`, with RAFT's template and mesh in `modules/raft/templates/` and the modules file `modules/modules.yml`). tango reaches RAFT through the RAFT module (`tango-raft-module`), which, like RAFT, is not on PyPI yet. Install RAFT from its GitHub release:
+5. Optional: add [RAFT](https://github.com/GEG-ETHZ/RAFT), the finite-element simulator the `grouped_subsurface` component's `external` variant runs with `module: raft`, and run the RAFT example that `tango_core init` copied (`templates/AGS_ORC_electric_raft.yml`, with RAFT's template and mesh in `modules/raft/templates/` and the modules file `modules/modules.yml`). tango reaches RAFT through the RAFT module (`tango-raft-module`), which, like RAFT, is not on PyPI yet. Install RAFT from its GitHub release:
 
    ```bash
    uv add "geg-raft @ git+https://github.com/GEG-ETHZ/RAFT@v0.2.1"

@@ -108,8 +108,9 @@ A kind's contract follows a TANGO component, not a model: the subsurface-loop co
 loop of TANGO's `grouped_subsurface` component (three segments, one diameter and roughness),
 and any model that simulates that loop fits it. A component of another shape, such as a
 doublet or a field of several wells, gets a kind and a contract of its own when it exists. A
-small variation of the same loop, such as a diameter per segment, is an optional field in a
-minor version.
+small variation of the same loop stays in its contract: something more the module answers, such
+as the heat each segment takes up, is an optional field in a minor version; something more TANGO
+sends, such as a diameter per segment, is a new major version.
 
 A contract's version is `MAJOR.MINOR` (`ContractVersion`), and a server names it at `/v1/info`:
 
