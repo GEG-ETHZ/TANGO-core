@@ -30,6 +30,7 @@
 | `orchestrator.py` | `Orchestrator`, the interface the orchestrators implement |
 | `specs.py` | `Common`, `Layout`, `SimConfig`, `Description` |
 | `policies.py` | `InjectionPolicy`, `MainProduct`, `ProjectMaturity`, `ComponentRole` |
+| `units.py` | `FIELD_UNITS`, `unit_of`: the unit of every field a run records |
 | `errors.py` | `TangoError` and its subclasses, such as `ConvergenceError`, `ConfigError`, `FrackingViolationError`, `CoolPropError` |
 | `fluid_state.py`, `fluid_utils.py` | `FluidState` over CoolProp; friction, hydrostatics, `fracking_flow` |
 | `accelerators.py`, `numerics.py` | `aitken_relax`; `secant_solve` with `PUMP_BOOST_TOL_PA = 1.0`, `PUMP_BOOST_MAX_ITER = 20` |

@@ -52,7 +52,8 @@ flowchart TB
 |---|---|---|
 | Entry points | `src/tango_core/cli.py` | `tango_core run`, `validate`, `init` |
 | | `src/tango_core/pymoo_api.py` | NSGA-II optimization over full runs |
-| | `src/tango_core/results_export.py` | `write_results`: YAML plus CSV files |
+| | `src/tango_core/results.py` | `RunResult`: what a run returns, and the functions that read it |
+| | `src/tango_core/results_export.py` | `write_results`: YAML plus CSV files, from a result |
 | Workflow | `src/tango_core/workflows/` | `Workflow`: config in, orchestrator out |
 | Orchestration | `src/tango_core/orchestrators/` | `SystemDirect`, `SystemBCIteration` |
 | Components | `src/tango_core/components/` | wells, reservoir, surface plant, economics, `COMPONENT_REGISTRY` |

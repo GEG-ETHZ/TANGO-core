@@ -88,7 +88,9 @@ uv run tango_core run templates/hydro_sf_electric.yml --save-dir results/
 from tango_core.workflows.workflow import Workflow
 
 wf = Workflow.from_file("templates/hydro_sf_electric.yml")
-wf.run()
+result = wf.run()
+lcoe = result.economics["LCOE"]
+print(lcoe.value, lcoe.unit)
 ```
 
 The [installation guide](docs/guides/install.md) covers installing from PyPI, pinning a release, upgrades, and setting up a development checkout; [Run a simulation](docs/guides/run.md) describes each result file and the exit codes; optimizations live in [`applications/`](applications/README.md).

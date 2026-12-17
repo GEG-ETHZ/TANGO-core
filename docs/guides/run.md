@@ -49,8 +49,23 @@ The code follows the stage, not the error class; [Errors](../reference/errors.md
 from tango_core.workflows.workflow import Workflow
 
 workflow = Workflow.from_file("templates/hydro_sf_electric.yml")
-workflow.run()
+result = workflow.run()
 ```
+
+`run()` returns the result of the run and writes no file. Read a value from it by name, or write the same files the command line writes:
+
+```python
+from pathlib import Path
+
+from tango_core import results_export
+
+outlet_temperature = result.components["reservoir"].series["T_outlet"]
+outlet_temperature.values  # one value per recorded step
+outlet_temperature.unit  # "K"
+results_export.write_results(result, Path("results"), "hydro_sf_electric")
+```
+
+[Results](../reference/results.md) describes the result object and the functions that read it.
 
 Optimizations use this pattern: load a config, change values, build a `Workflow` and run it.
 
