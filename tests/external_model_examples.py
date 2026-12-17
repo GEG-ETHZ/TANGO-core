@@ -3,24 +3,28 @@
 """Example site, geometry and inputs shared by the external-model tests, taken from the RAFT example.
 
 Both the stand-in loop and RAFT describe the same site here, so one set of
-tests can run against either. The loop's messages are imported inside the
-functions, so a test that needs only today's ``RaftWrapper`` runs before
-they exist.
+tests can run against either.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import yaml
 
 from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.specs import Common
 from tango_core.external.modules_file import InProcessModule, ModulesFile, RunMode
-
-if TYPE_CHECKING:
-    from tango_module_sdk.contract.subsurface_loop import LoopSettings, LoopSetup, LoopTrialInputs
+from tango_module_sdk.contract.subsurface_loop import (
+    InjectionWellheadInputs,
+    LoopGeometry,
+    LoopSettings,
+    LoopSetup,
+    LoopTrialInputs,
+    ProductionWellheadInputs,
+    WellheadCondition,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE_CONFIG = ROOT / "templates" / "AGS_ORC_electric_raft.yml"
@@ -77,15 +81,11 @@ def in_process_modules(module_name: str, template_dir: Path) -> ModulesFile:
 
 def example_setup() -> LoopSetup:
     """Return the loop's setup message for the example: its module template and the loop's geometry."""
-    from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSetup
-
     return LoopSetup(template=example_template(), geometry=LoopGeometry(**example_geometry_kwargs()))
 
 
 def example_settings() -> LoopSettings:
     """Return the settings a model of the example site reports: the example's site and loop, and the loop's conditions."""
-    from tango_module_sdk.contract.subsurface_loop import LoopSettings, WellheadCondition
-
     common = example_common()
     geometry = example_geometry_kwargs()
     return LoopSettings(
@@ -108,12 +108,6 @@ def example_settings() -> LoopSettings:
 
 def example_trial_inputs(temperature: float = INJECTION_TEMPERATURE) -> LoopTrialInputs:
     """Return one trial's inputs: the example's mass rate, ``temperature`` (K) and production pressure."""
-    from tango_module_sdk.contract.subsurface_loop import (
-        InjectionWellheadInputs,
-        LoopTrialInputs,
-        ProductionWellheadInputs,
-    )
-
     return LoopTrialInputs(
         injection_wellhead=InjectionWellheadInputs(mass_rate=INJECTION_MASS_RATE, temperature=temperature),
         production_wellhead=ProductionWellheadInputs(pressure=PRODUCTION_PRESSURE),
