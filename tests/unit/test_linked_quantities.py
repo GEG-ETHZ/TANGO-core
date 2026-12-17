@@ -3,7 +3,7 @@
 
 """Linked config values across components: one source each, the rest derived and checked.
 
-See ``tango_core.workflows.linked_quantities`` for the relations.
+See ``tango_core.config.linked_quantities`` for the relations.
 """
 
 from __future__ import annotations
@@ -14,9 +14,14 @@ from typing import Any
 import pytest
 import yaml
 
+from tango_core.components.registry import COMPONENT_REGISTRY
+from tango_core.config.linked_quantities import (
+    _RESERVOIRS_WITHOUT_WELL_EFF_DIAMETER,
+    expunge_linked_quantities,
+    resolve_linked_quantities,
+)
 from tango_core.core.constants import GRAVITY
 from tango_core.core.errors import ConfigError
-from tango_core.workflows.linked_quantities import expunge_linked_quantities, resolve_linked_quantities
 from tango_core.workflows.workflow import Workflow
 
 _CONFIGS = Path(__file__).resolve().parents[2] / "templates"
@@ -51,6 +56,16 @@ def test_a_reservoir_without_an_effective_diameter_gets_none() -> None:
     out = resolve_linked_quantities(_load("EGS_electric.yml"))["components"]
     assert "well_eff_diameter" not in out["reservoir"]
     assert out["injection_well"]["well_length"] == out["reservoir"]["reservoir_depth"]
+
+
+def test_the_reservoirs_without_an_effective_diameter_match_the_registry() -> None:
+    """The config package lists these reservoirs by hand, since it may not import the registry."""
+    without = {
+        key
+        for key, cls in COMPONENT_REGISTRY.items()
+        if key[0] == "reservoir" and "well_eff_diameter" not in cls.model_fields
+    }
+    assert without == _RESERVOIRS_WITHOUT_WELL_EFF_DIAMETER
 
 
 def test_reservoir_depth_can_come_from_the_injection_well() -> None:
