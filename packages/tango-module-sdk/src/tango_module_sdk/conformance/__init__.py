@@ -7,8 +7,8 @@ case of the module's choosing::
 
     from tango_module_sdk.conformance import PlantCase, check_surface_plant_module
 
-    def test_revorc_keeps_the_surface_plant_contract() -> None:
-        check_surface_plant_module(REVORC, TEMPLATE_DIR, PlantCase(setup=SETUP, points=POINTS))
+    def test_my_plant_keeps_the_surface_plant_contract() -> None:
+        check_surface_plant_module(MY_PLANT, TEMPLATE_DIR, PlantCase(setup=SETUP, points=POINTS))
 
 Each check runs the model in the test's process, then serves it with the SDK's own server in
 memory (FastAPI's ``TestClient``: no port, no TANGO) and expects exactly the same answers over

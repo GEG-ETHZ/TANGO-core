@@ -42,7 +42,7 @@ repository, so where the connector goes on `main` is still open.
    document as a file (`packages/tango-module-sdk/openapi/`).
 
 5. **A second module type uses the same SDK.** RevORC, served from its own environment
-   (`modules/revorc/`, with the versions it was tested with), gives exactly the same results
+   with the versions it was tested with, gives exactly the same results
    over HTTP as in its own process (table below).
 
 A commit that never reaches the server, injected for a check, fails three of TANGO's own
@@ -89,10 +89,11 @@ Where the time went, from the same two runs:
 
 ## RevORC in its process and over HTTP
 
-`just demo-revorc` evaluates a representative year of 288 ORC hours (12 months of 24 hours,
+`demo/run_revorc_demo.py` evaluates a representative year of 288 ORC hours (12 months of 24 hours,
 105 °C brine at 18 bar and 6 kg/s, ambient temperature following the seasons and the day around
 9.7 °C) with RevORCHP-SM 1.0.2 in its own environment, five times each way: in RevORC's process,
-and from TANGO's process through `HttpSurfacePlantBackend` to `tango-revorc-serve`. Measured on
+and from TANGO's process through `HttpSurfacePlantBackend` to `tango-revorc-serve`. It needs a local
+copy of the RevORC module in `modules/revorc/`, which is not in this repository. Measured on
 2026-12-08:
 
 | Measure | In RevORC's process | Over HTTP from TANGO's process |
@@ -197,7 +198,6 @@ On the same branch, in `src/tango_core/`:
 | `tests/test_surface_plant.py` | The surface-plant contract over real HTTP, with a stand-in plant |
 | `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The RAFT demo: its processes, its time breakdown, its comparison |
 | `tests/test_run_revorc_demo.py` | The RevORC demo: its year, its comparison, its timings |
-| `../../modules/revorc/` | The RevORC server, a uv project of its own: RevORC behind the surface-plant contract |
 
 ## The REST API
 
@@ -240,15 +240,10 @@ just test-sdk                         # the module SDK's own tests
 just typecheck-connector              # mypy strict on sources, tests and demo; ty on sources
 just test-connector                   # the tests; RAFT runs as FakeRaftModel
 just demo-connector                   # real RAFT, about 9 minutes: the two runs go one after the other
-just test-revorc                      # the RevORC server's tests, against RevORC, in RevORC's environment
-just typecheck-revorc                 # mypy strict on the RevORC server, in RevORC's environment
-just demo-revorc                      # RevORC in its process and over HTTP, about a minute
 ```
 
 `just check` runs TANGO-core's checks and then the first four; CI has a job for the SDK and this
 package, and ruff covers both with the rest of the repository.
-The RevORC recipes are in neither `just check` nor CI: they build RevORC's environment, with
-RevORCHP-SM from its GitHub repository.
 
 ## Questions for review
 

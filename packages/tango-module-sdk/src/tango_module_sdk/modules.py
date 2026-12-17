@@ -6,9 +6,9 @@ A module package registers one entry under the entry-point group ``MODULE_ENTRY_
 in its ``pyproject.toml``, naming a ``SubsurfaceLoopModule`` or a ``SurfacePlantModule``::
 
     [project.entry-points."tango.modules"]
-    revorc = "tango_revorc_module.module:REVORC"
+    raft = "tango_raft_module.module:RAFT"
 
-TANGO finds the entry by the name a config gives (``revorc``) and checks that its type is the
+TANGO finds the entry by the name a config gives (``raft``) and checks that its type is the
 kind the config plugs it into; the kind is the entry's type, never a string. The entry's
 ``create`` builds the model with the module's template folder; each session then names the
 template to read from it (``tango_module_sdk.templates``). The same model runs in TANGO's

@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Evaluate a representative year with RevORC in its own environment, in its process and over HTTP, and compare.
 
-RevORC runs in its own uv project (``modules/revorc``) with the versions it was tested with, so
-TANGO's environment cannot import it. The demo evaluates the same points both ways: in RevORC's
+RevORC runs in its own uv project, the RevORC module, with the versions it was tested with, so
+TANGO's environment cannot import it. That module is not in this repository: the demo expects a
+local copy in ``modules/revorc`` (a folder git ignores). The demo evaluates the same points both ways: in RevORC's
 environment, ``modules/revorc/demo/evaluate_in_process.py`` evaluates them with the module the
 server serves; from TANGO's environment, ``HttpSurfacePlantBackend`` sends them to the RevORC
 server. The results must be exactly equal. The summary also gives each evaluation's time and the
@@ -14,7 +15,7 @@ declared ranges, with an ambient temperature that follows the seasons and the da
 reference mean of 9.7 °C. They illustrate a step's batch; they are not a site's data.
 
 Usage, after ``uv sync --locked`` in ``modules/revorc``, from this project:
-``uv run python demo/run_revorc_demo.py [--repeats 5] [--port 8766]`` (``just demo-revorc`` does both).
+``uv run python demo/run_revorc_demo.py [--repeats 5] [--port 8766]``.
 """
 
 from __future__ import annotations

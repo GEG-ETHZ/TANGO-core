@@ -320,8 +320,8 @@ tango-raft-module = { workspace = true }
 # A plain `uv sync` installs tango-core with the one member it depends on, tango-module-sdk
 # (pydantic only), and the RAFT module from the dev group; `uv sync --all-packages` installs the others too.
 members = ["packages/*", "modules/raft"]
-# A module whose pins must not reach TANGO's lock, which every workspace member shares, keeps its
-# own environment and lock: RevORC (its scikit-learn, pandas).
+# A local copy of the RevORC module (not in this repository; git ignores the folder) keeps its own
+# environment and lock, so its pins never reach TANGO's lock, which every workspace member shares.
 exclude = ["modules/revorc"]
 
 [tool.uv]
@@ -345,7 +345,7 @@ exclude = [
 
 [tool.ruff.lint.isort]
 # The packages of this repository: tango_core in src/, those in packages/, and the modules in modules/.
-known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector", "tango_revorc_module", "tango_raft_module"]
+known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector", "tango_raft_module"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.format]

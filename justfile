@@ -188,22 +188,6 @@ typecheck-raft-module:
 test-raft-module:
     cd modules/raft && uv run python -X warn_default_encoding -m pytest
 
-# The RevORC module, modules/revorc/ (experimental): its own uv project with RevORC's pinned versions, outside
-# the workspace, so `uv run` there builds RevORC's environment, not TANGO's. fmt and lint above cover it.
-
-# Type-check the RevORC module (mypy strict on its sources and tests) in RevORC's environment
-typecheck-revorc:
-    cd modules/revorc && uv run mypy
-
-# Run the RevORC module's tests against RevORC itself, in RevORC's environment
-test-revorc:
-    cd modules/revorc && uv run python -X warn_default_encoding -m pytest
-
-# Evaluate a representative year (288 hours) with RevORC in its process and over HTTP from TANGO's, and compare
-demo-revorc repeats="5":
-    cd modules/revorc && uv sync --locked
-    cd packages/tango-universal-connector && uv run python demo/run_revorc_demo.py --repeats {{repeats}}
-
 # Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the module SDK's, the universal connector's and the RAFT module's
 check: fmt lint typecheck typecheck-ty test typecheck-sdk test-sdk typecheck-connector test-connector typecheck-raft-module test-raft-module
 
