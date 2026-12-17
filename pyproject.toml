@@ -116,6 +116,8 @@ include = [
     "/src",
     "/tests",
     "/templates",
+    "/modules/modules.yml",
+    "/modules/raft/templates",
     "/applications",
     "/docs/SOURCES.md",
     "/README.md",
