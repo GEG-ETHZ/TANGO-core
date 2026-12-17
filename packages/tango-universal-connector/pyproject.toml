@@ -3,6 +3,7 @@ name = "tango-universal-connector"
 version = "0.1.0"
 description = "TANGO's side of the universal connector (experimental): a module reached over its contract's REST API through TANGO's ModelBackend."
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"
 # TANGO's side: it needs tango-core. A module's server installs only tango-module-sdk.
 dependencies = [

@@ -3,6 +3,7 @@ name = "tango-module-sdk"
 version = "0.1.0"
 description = "TANGO's module SDK (experimental): serve a model to TANGO over the REST API of its kind's contract."
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"
 # Only what the SDK imports, with wide ranges: the SDK installs into every module's environment,
 # so a narrow pin here would force it on every module. No tango-core (tests/test_independence.py).

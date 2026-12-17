@@ -3,6 +3,7 @@ name = "tango-raft-module"
 version = "0.1.0"
 description = "RAFT, a wellbore and rock simulator, as a subsurface-loop module of TANGO (experimental)."
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"
 # The module SDK only, never tango-core. The server extra and uvicorn serve RAFT (serve.py).
 dependencies = [
