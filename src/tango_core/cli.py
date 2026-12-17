@@ -203,9 +203,10 @@ def _build_parser() -> argparse.ArgumentParser:
         default=[],
         metavar="MODULE=LEVEL",
         help=(
-            "How much the module registered as MODULE logs, apart from --log-level: one of "
+            "How much the module MODULE logs, apart from --log-level: one of "
             f"{', '.join(level.value for level in LogLevel)}, e.g. raft=DEBUG for all of RAFT's "
-            "output. Repeat for each module. It holds in tango's process and on a module's server. "
+            "output. MODULE is an installed module or one the modules file names. Repeat for each "
+            "module. It holds in tango's process and on a module's server. "
             f"Default: {DEFAULT_MODULE_LOG_LEVEL.value} in process, the server's own level on a server."
         ),
     )
@@ -346,8 +347,11 @@ def _cmd_run(args: argparse.Namespace, log_level: str) -> int:
             return 1
 
     try:
-        request_module_log_levels(dict(args.module_log_level))
         modules = read_modules_file(args.modules)
+        request_module_log_levels(
+            dict(args.module_log_level),
+            in_modules_file=() if modules is None else modules.root.keys(),
+        )
     except ConfigError as exc:
         logger.error("Configuration error: %s", exc)
         return 1

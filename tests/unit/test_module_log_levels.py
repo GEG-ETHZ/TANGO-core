@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 from stand_in_modules import FixedPlant
 
-from tango_core.cli import module_log_level_argument
+from tango_core.cli import _build_parser, _cmd_run, module_log_level_argument
 from tango_core.core.errors import ConfigError
 from tango_core.external import module_log_levels
 from tango_core.external.in_process import DEFAULT_MODULE_LOG_LEVEL, InProcessSurfacePlantBackend
@@ -101,6 +101,48 @@ def test_a_level_for_a_module_not_installed_is_refused() -> None:
         request_module_log_levels({"rafts": LogLevel.DEBUG})
 
     assert requested_module_log_level("rafts") is None
+
+
+@pytest.mark.usefixtures("installed_raft")
+def test_a_level_for_a_module_only_on_a_server_is_kept() -> None:
+    """A module the modules file runs on a server need not be installed in TANGO's environment."""
+    request_module_log_levels({"elsewhere": LogLevel.DEBUG}, in_modules_file={"elsewhere"})
+
+    assert requested_module_log_level("elsewhere") is LogLevel.DEBUG
+
+
+@pytest.mark.usefixtures("installed_raft")
+def test_a_refused_name_lists_the_installed_modules_and_those_in_the_modules_file() -> None:
+    """The ConfigError names every module a level could have been asked for."""
+    with pytest.raises(ConfigError, match=r"'rafts'.*\['elsewhere', 'raft'\]"):
+        request_module_log_levels({"rafts": LogLevel.DEBUG}, in_modules_file={"elsewhere"})
+
+
+@pytest.mark.usefixtures("installed_raft")
+def test_the_run_command_accepts_a_level_for_a_module_its_modules_file_runs_on_a_server(
+    tmp_path: Path,
+) -> None:
+    """``tango_core run`` reads the modules file before it checks the names ``--module-log-level`` gives."""
+    modules_file = tmp_path / "modules.yml"
+    modules_file.write_text(
+        "elsewhere:\n  run: running_server\n  url: http://127.0.0.1:8765\n",
+        encoding="utf-8",
+    )
+    args = _build_parser().parse_args(
+        [
+            "run",
+            str(tmp_path / "no_such_scenario.yml"),
+            "--no-save",
+            "--modules",
+            str(modules_file),
+            "--module-log-level",
+            "elsewhere=DEBUG",
+        ],
+    )
+
+    _cmd_run(args, "INFO")
+
+    assert requested_module_log_level("elsewhere") is LogLevel.DEBUG
 
 
 def test_in_process_a_module_logs_at_the_default_whatever_tangos_level(
