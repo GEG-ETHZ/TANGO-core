@@ -82,7 +82,7 @@ def test_the_server_reports_the_contract_and_the_model(served_stand_in: ServedSt
 
     assert info == {
         "contract": SUBSURFACE_LOOP.name,
-        "contract_version": SUBSURFACE_LOOP.version,
+        "contract_version": str(SUBSURFACE_LOOP.version),
         "model": STAND_IN_NAME,
         "trial_mode": "repeatable",
     }
@@ -96,7 +96,7 @@ def test_a_server_for_another_contract_is_refused_with_a_config_error() -> None:
         if request.url.path == INFO.path:
             other = {
                 "contract": "surface-plant",
-                "contract_version": "1",
+                "contract_version": "1.0",
                 "model": "RevORC",
                 "trial_mode": "repeatable",
             }
@@ -106,6 +106,35 @@ def test_a_server_for_another_contract_is_refused_with_a_config_error() -> None:
 
     backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(answer), base_url=SERVER_URL))
     with pytest.raises(ConfigError, match="surface-plant"):
+        backend.describe(example_setup())
+    assert sessions_opened == []
+
+
+@pytest.mark.parametrize(
+    ("served", "advice"),
+    [
+        (f"{SUBSURFACE_LOOP.version.major}.{SUBSURFACE_LOOP.version.minor + 1}", "newer"),
+        (f"{SUBSURFACE_LOOP.version.major + 1}.0", "another major"),
+    ],
+)
+def test_a_server_of_a_newer_minor_or_another_major_is_refused(served: str, advice: str) -> None:
+    """A newer minor may answer fields this client does not know, and another major anything else."""
+    sessions_opened: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == INFO.path:
+            info = {
+                "contract": SUBSURFACE_LOOP.name,
+                "contract_version": served,
+                "model": "RAFT",
+                "trial_mode": "repeatable",
+            }
+            return httpx.Response(200, json=info)
+        sessions_opened.append(request)
+        return httpx.Response(500)
+
+    backend = HttpBackend(httpx.Client(transport=httpx.MockTransport(answer), base_url=SERVER_URL))
+    with pytest.raises(ConfigError, match=advice):
         backend.describe(example_setup())
     assert sessions_opened == []
 
@@ -421,7 +450,7 @@ def test_a_release_the_server_cannot_answer_is_logged_not_raised(caplog: pytest.
     """Releasing is best effort: it also runs when the process exits, where an exception has nowhere to go."""
     info = {
         "contract": SUBSURFACE_LOOP.name,
-        "contract_version": SUBSURFACE_LOOP.version,
+        "contract_version": str(SUBSURFACE_LOOP.version),
         "model": "RAFT",
         "trial_mode": "repeatable",
     }

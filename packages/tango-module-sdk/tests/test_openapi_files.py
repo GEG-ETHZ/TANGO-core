@@ -53,7 +53,7 @@ def test_a_document_names_its_contract_and_version(document: ContractDocument) -
     info = document.build()["info"]
 
     assert info["title"] == contract_title(document.contract)
-    assert info["version"] == document.contract.version
+    assert info["version"] == str(document.contract.version)
 
 
 def test_a_modules_server_serves_its_kinds_document_under_its_models_title(tmp_path: Path) -> None:

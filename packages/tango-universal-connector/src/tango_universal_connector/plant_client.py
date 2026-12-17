@@ -64,8 +64,8 @@ class HttpSurfacePlantBackend(SessionClient):
         A session this backend already holds is released first.
 
         Raises:
-            ConfigError: The server speaks another contract or version, or the module cannot
-                read the config file ``setup`` names.
+            ConfigError: The server speaks another contract or a version this client cannot use,
+                or the module cannot read the config file ``setup`` names.
         """
         created = self._open(SURFACE_PLANT, setup, PlantSessionCreated)
         self._settings = created.settings

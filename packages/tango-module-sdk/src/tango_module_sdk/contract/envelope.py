@@ -10,12 +10,13 @@ its field docstrings to the generated OpenAPI document, as TANGO's own messages 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import PurePosixPath
 from typing import Annotated, Generic, Self, TypeVar
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 MESSAGE_CONFIG = ConfigDict(frozen=True, allow_inf_nan=False, extra="forbid", use_attribute_docstrings=True)
 """Shared by every message: frozen, finite, no unknown fields, field docstrings in the schema."""
@@ -59,14 +60,53 @@ class TrialMode(StrEnum):
     """No state between calls; any evaluation can be repeated and nothing is committed."""
 
 
+CONTRACT_VERSION_PATTERN = r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$"
+"""A contract's version as text: ``MAJOR.MINOR``, two whole numbers without leading zeros."""
+
+
+@dataclass(frozen=True)
+class ContractVersion:
+    """A contract's version, ``MAJOR.MINOR``.
+
+    A minor version only adds optional fields to what the module answers; anything else (a field
+    changed or removed, or anything added to what TANGO sends) is a new major version. Messages
+    refuse unknown fields, so a client accepts a server of its own major and no newer minor: an
+    older minor only lacks optional answer fields, a newer one may answer fields the client does
+    not know.
+    """
+
+    major: int
+    minor: int
+
+    @classmethod
+    def parse(cls, text: str) -> ContractVersion:
+        """Return the version ``text`` names, as in ``"2.0"``.
+
+        Raises:
+            ValueError: ``text`` is not two whole numbers joined by a dot.
+        """
+        found = re.fullmatch(CONTRACT_VERSION_PATTERN, text)
+        if found is None:
+            raise ValueError(f"A contract version is MAJOR.MINOR, as in '2.0'; got {text!r}.")
+        return cls(int(found.group(1)), int(found.group(2)))
+
+    def accepts(self, served: ContractVersion) -> bool:
+        """Whether a client of this version can use a server of ``served``: same major, no newer minor."""
+        return served.major == self.major and served.minor <= self.minor
+
+    def __str__(self) -> str:
+        """The version as text, as in ``"2.0"``."""
+        return f"{self.major}.{self.minor}"
+
+
 @dataclass(frozen=True)
 class ContractSpec:
     """One contract: its name and version, how its model's calls relate to state, and its messages."""
 
     name: str
     """The contract's name, for example ``"subsurface-loop"``."""
-    version: str
-    """Its version; a server and a client must speak the same one."""
+    version: ContractVersion
+    """Its version; a client accepts a server of its major and no newer minor (``ContractVersion.accepts``)."""
     trial_mode: TrialMode
     """``REPEATABLE`` models answer trials and commits, ``STATELESS`` ones evaluations."""
     setup: type[BaseModel]
@@ -86,8 +126,8 @@ class ServiceInfo(BaseModel):
 
     contract: str
     """The contract the server speaks, for example ``"subsurface-loop"``."""
-    contract_version: str
-    """The version of that contract."""
+    contract_version: Annotated[str, StringConstraints(pattern=CONTRACT_VERSION_PATTERN)]
+    """The version of that contract, ``MAJOR.MINOR``."""
     model: str
     """The model behind the server, in error messages, for example ``"RAFT"``."""
     trial_mode: TrialMode

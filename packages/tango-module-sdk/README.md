@@ -102,6 +102,26 @@ uv run python tools/gen_openapi.py
 
 `tests/test_openapi_files.py` fails while a file differs from what the SDK builds.
 
+## Kinds and contract versions
+
+A kind's contract follows a TANGO component, not a model: the subsurface-loop contract is the
+loop of TANGO's `grouped_subsurface` component (three segments, one diameter and roughness),
+and any model that simulates that loop fits it. A component of another shape, such as a
+doublet or a field of several wells, gets a kind and a contract of its own when it exists. A
+small variation of the same loop, such as a diameter per segment, is an optional field in a
+minor version.
+
+A contract's version is `MAJOR.MINOR` (`ContractVersion`), and a server names it at `/v1/info`:
+
+- A minor version only adds optional fields to what the module answers.
+- Anything else is a new major version: a field changed or removed, or anything added to
+  what TANGO sends.
+
+Messages refuse unknown fields, so TANGO accepts a module of its own major version and no
+newer minor (`ContractVersion.accepts`). A module built on an older minor keeps working when
+TANGO moves on; a module of a newer minor, or of another major, is refused before a session
+opens, with a message that says which.
+
 ## Checking a module against its kind's contract
 
 A module's own tests call its kind's check from `tango_module_sdk.conformance`, with the

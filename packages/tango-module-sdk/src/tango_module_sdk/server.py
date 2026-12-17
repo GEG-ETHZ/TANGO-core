@@ -178,13 +178,13 @@ def module_app(
     """Return what every contract's server shares: error answers, timing, and the INFO and DELETE_SESSION routes."""
     info = ServiceInfo(
         contract=contract.name,
-        contract_version=contract.version,
+        contract_version=str(contract.version),
         model=model_name,
         trial_mode=contract.trial_mode,
     )
     app = FastAPI(
         title=model_title(contract, model_name),
-        version=contract.version,
+        version=str(contract.version),
         separate_input_output_schemas=False,
         responses=ERROR_ANSWERS,
     )

@@ -39,6 +39,7 @@ from tango_module_sdk.contract.envelope import (
     TIME_REL_TOL,
     CommitRequest,
     ContractSpec,
+    ContractVersion,
     LogLevel,
     ServiceInfo,
     SessionCreated,
@@ -163,14 +164,24 @@ class SessionClient:
         """Check the server speaks ``contract``, release any session held, and open one for ``setup``.
 
         Raises:
-            ConfigError: The server speaks another contract or version.
+            ConfigError: The server speaks another contract, or a version this client cannot use.
         """
         info = self._call(INFO, ServiceInfo)
-        if (info.contract, info.contract_version) != (contract.name, contract.version):
+        served = (
+            f"The server at {self._client.base_url} serves {info.model} under the {info.contract!r} contract"
+        )
+        if info.contract != contract.name:
+            raise ConfigError(f"{served}; this client speaks {contract.name!r}.")
+        version = ContractVersion.parse(info.contract_version)
+        if not contract.version.accepts(version):
+            advice = (
+                "a newer minor version than this TANGO knows: update TANGO"
+                if version.major == contract.version.major
+                else "another major version: TANGO and the module need the same major version"
+            )
             raise ConfigError(
-                f"The server at {self._client.base_url} serves {info.model} under the {info.contract!r} "
-                f"contract, version {info.contract_version!r}; this client speaks {contract.name!r}, "
-                f"version {contract.version!r}.",
+                f"{served}, version {version}; this client speaks version {contract.version}. "
+                f"That is {advice}.",
             )
         self.close()
         params = {} if self._log_level is None else {LOG_LEVEL_PARAMETER: self._log_level.value}
@@ -255,7 +266,7 @@ class HttpBackend(SessionClient):
         A session this backend already holds is released first. Nothing is started.
 
         Raises:
-            ConfigError: The server speaks another contract or version.
+            ConfigError: The server speaks another contract, or a version this client cannot use.
         """
         created = self._open(SUBSURFACE_LOOP, setup, LoopSessionCreated)
         self._start_requested = False
