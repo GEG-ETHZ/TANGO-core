@@ -1195,8 +1195,7 @@
         "type": "string",
         "enum": [
           "repeatable",
-          "stateless",
-          "forward_only"
+          "stateless"
         ],
         "title": "TrialMode",
         "description": "How a model's calls relate to its state; the names of TANGO-core's design (PR #165)."

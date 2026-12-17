@@ -91,11 +91,10 @@ An adapter that receives anything other than the message its contract prescribes
 |---|---|---|---|
 | `repeatable` | Each trial restarts from the accepted state; a commit makes it final | `ExternalLoopWrapper` (RAFT, the stand-in loop) | `True` |
 | `stateless` | No state between calls; nothing is committed | `InProcessSurfacePlantBackend` (RevORC); no wrapper or component yet | `False` |
-| `forward_only` | Every call advances the model; a trial cannot be repeated | nothing | |
 
 `ExternalLoopWrapper` declares `repeatable`, and `ExternalLoopSubsurface` sets `keeps_external_state`, which `SystemDirect` reads.
 
-The first version proposed that the workflow reject a `forward_only` model in a config with `injection_mode` set, because `SystemBCIteration` re-solves every component on every pass. That rule is not built: no model uses the mode yet (open question 3).
+A model whose trials cannot be repeated (every call advances it) has no mode: the contract leaves it out until such a model is coupled, and its mode is designed with that model (open question 3). `SystemBCIteration` re-solves every component on every pass, which such a model cannot do.
 
 ### D5: State: the base class writes two counters, the wrapper owns the rest
 
@@ -211,7 +210,7 @@ A new kind of model needs a contract in the SDK, a wrapper subclass of `External
 
 1. `docs/architecture/index.md` says that nothing HTTP-related goes into this repository. The branch adds two packages and the modules to the repository, and tango-core starts a module's server and asks its info route whether it answers. Does the rule change, and how?
 2. Does "`results.yml` must not change" (#162) mean the same values, with the records under `loop_model:` and RAFT's values per element and internal timestep sizes dropped?
-3. `forward_only` models: reject them when `injection_mode` is set (D4), or design lagged coupling, when the first such model comes?
+3. Models whose trials cannot be repeated (MOOSE, for one): the contract has no mode for them until the first one is coupled. Reject them when `injection_mode` is set (D4), or design lagged coupling?
 4. Where does the `out_of_range` policy of `add-external-model-integration` go, now that a surface-plant module reports its validity ranges in its settings?
 5. Does TANGO's surface component for RevORC (#158) use the in-process adapter and the REST client of this change?
 6. Names: `ExternalModelWrapper`, `ModelBackend`, `ExternalLoopWrapper`, `ExternalLoopSubsurface`, variant `external`, entry-point group `tango.modules`?

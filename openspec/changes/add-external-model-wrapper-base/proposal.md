@@ -26,7 +26,7 @@ This change describes tango-core's side of that work, as built on the branch. Th
 
 - The contracts a module speaks (their messages, routes and versions), the module SDK `tango-module-sdk`, the REST server and client, and the OpenAPI files. They are the separate change for geg-ops#605; this change uses them.
 - TANGO's surface component for RevORC (#158). The in-process adapter for surface-plant modules is here; no component uses it yet.
-- Models whose trials cannot be repeated (`forward_only`). The contract names the mode, and no wrapper serves it.
+- Models whose trials cannot be repeated. The contract has no mode for them until the first one is coupled.
 - Validity bounds and the `out_of_range` policy of `add-external-model-integration` (#159).
 - Any change to RAFT itself.
 

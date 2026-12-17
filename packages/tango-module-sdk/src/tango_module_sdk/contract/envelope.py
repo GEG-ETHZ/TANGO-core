@@ -57,8 +57,6 @@ class TrialMode(StrEnum):
     """Each trial restarts from the committed state; a commit makes the pending trial final."""
     STATELESS = "stateless"
     """No state between calls; any evaluation can be repeated and nothing is committed."""
-    FORWARD_ONLY = "forward_only"
-    """Every call advances the model; a trial cannot be repeated. Specified, not served yet."""
 
 
 @dataclass(frozen=True)
