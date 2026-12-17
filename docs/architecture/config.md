@@ -70,9 +70,9 @@ A value that several components need is written once in the config. Two mechanis
 
 **Shared keys.** The `common` block, `layout.well_spacing`, `layout.well_pattern`, and `sim_config.target_extraction_pressure` are each given once at the top level. The workflow passes them to every component that declares them (`_build_components` in `src/tango_core/workflows/workflow.py`). A component block that sets one of them itself is rejected.
 
-**Linked values.** A value that follows from others, such as a well length from the reservoir depth, can be left out and is then derived. If the config gives it anyway, it must agree with the value it follows from. `resolve_linked_quantities` (`src/tango_core/workflows/linked_quantities.py`) does this on the raw config, before any component is built:
+**Linked values.** A value that follows from others, such as a well length from the reservoir depth, can be left out and is then derived. If the config gives it anyway, it must agree with the value it follows from. `resolve_linked_quantities` (`src/tango_core/config/linked_quantities.py`) does this on the raw config, before any component is built. A program that needs these values but no run calls the same function from [`tango_core.config`](../reference/config-tools.md), which loads no solver:
 
-::: tango_core.workflows.linked_quantities
+::: tango_core.config.linked_quantities
     options:
       members: false
       show_root_heading: false
