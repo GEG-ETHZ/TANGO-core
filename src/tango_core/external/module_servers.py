@@ -83,11 +83,11 @@ class ModulesInUse:
             ConfigError: The port is taken, or the server does not answer in time.
         """
         if module_name not in self.started:
-            self.started[module_name] = self.start(module_name, server)
+            self.start(module_name, server)
         return server.url
 
     def start(self, module_name: str, server: ServerToStart) -> StartedServer:
-        """Start ``module_name``'s server and wait until it answers.
+        """Start ``module_name``'s server, wait until it answers, and keep it for ``close`` to stop.
 
         Raises:
             ConfigError: The port is taken, or the server stops or does not answer in time.
@@ -115,6 +115,7 @@ class ModulesInUse:
             # Also on Ctrl-C: the server is not yet in ``self.started``, so ``close`` would not stop it.
             started.stop()
             raise
+        self.started[module_name] = started
         return started
 
     def close(self) -> None:

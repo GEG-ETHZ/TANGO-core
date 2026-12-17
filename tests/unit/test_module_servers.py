@@ -243,6 +243,8 @@ def test_a_running_server_is_used_and_left_running(server: ServerToStart, tmp_pa
     finally:
         already_running.close()
 
+    assert started.process.poll() is not None, "close left a server that start had started running"
+
 
 @pytest.mark.usefixtures("no_run_in_progress")
 def test_without_a_modules_file_an_external_module_is_refused() -> None:
