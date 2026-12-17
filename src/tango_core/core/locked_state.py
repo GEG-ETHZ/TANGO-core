@@ -331,7 +331,7 @@ class LockedState(Generic[T]):
         models, e.g. ``LockedState[dict[str, SomeModel]]``, resolves them with
         the rest of the model.
         """
-        import pydantic_core  # noqa: PLC0415
+        import pydantic_core
 
         args = get_args(source_type)
         inner_type: Any = args[0] if args else Any

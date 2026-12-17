@@ -18,7 +18,7 @@ from tango_core.core.constants import YEAR_TO_SECOND
 from tango_core.core.errors import CoolPropError, SaturationError, TESPyError, WellPressureCollapseError
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
-from tango_core.workflows.workflow import Workflow  # noqa: E402
+from tango_core.workflows.workflow import Workflow
 
 _STEP = TimeStep(index=0, t_start=0.0, dt=YEAR_TO_SECOND)
 """A one-year step, for solving a component directly."""
@@ -98,13 +98,13 @@ def test_pump_less_well_reports_its_own_collapse() -> None:
     """A production well with no pump target re-raises its unaided march's failure instead of solving for a pump."""
     scenario = Path(__file__).parent / "fixtures" / "scenarios" / "hydro_sf_electric.yml"
     config = yaml.safe_load(scenario.read_text(encoding="utf-8"))
-    components = Workflow(config)._orchestrator.components  # noqa: SLF001
+    components = Workflow(config)._orchestrator.components
     well = next(c for c in components.values() if isinstance(c, NumericalProductionWellWithPump))
     well.target_extraction_pressure = 0.0
     marches: list[float] = []
 
     def collapse_once(original: Callable[..., Any]) -> Callable[..., Any]:
-        def march(h: float, P: float, *args: Any) -> Any:  # noqa: N803
+        def march(h: float, P: float, *args: Any) -> Any:
             marches.append(P)
             if len(marches) == 1:
                 raise WellPressureCollapseError("forced collapse of the unaided march")
@@ -112,7 +112,7 @@ def test_pump_less_well_reports_its_own_collapse() -> None:
 
         return march
 
-    well._march = collapse_once(well._march)  # type: ignore[method-assign]  # noqa: SLF001
+    well._march = collapse_once(well._march)  # type: ignore[method-assign]
     with pytest.raises(WellPressureCollapseError, match="forced collapse of the unaided march"):
         well.solve(Stream.fresh(h=4.0e5, P=2.0e7, mass_rate=30.0), _STEP)
     assert len(marches) == 1

@@ -521,7 +521,7 @@ class SimConfig(BaseModel):
     def _shorthand(self) -> FixedGrid:
         """The shorthand as one fixed grid; the one place ``dt_years`` becomes seconds."""
         # check_time_steps_given_once guarantees both are set when time_stepping is not.
-        assert self.num_tsteps is not None and self.dt_years is not None  # noqa: S101
+        assert self.num_tsteps is not None and self.dt_years is not None
         return FixedGrid(
             scheme=GridScheme.FIXED,
             step=self.dt_years * YEAR_TO_SECOND,

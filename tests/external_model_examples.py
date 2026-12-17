@@ -77,14 +77,14 @@ def in_process_modules(module_name: str, template_dir: Path) -> ModulesFile:
 
 def example_setup() -> LoopSetup:
     """Return the loop's setup message for the example: its module template and the loop's geometry."""
-    from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSetup  # noqa: PLC0415
+    from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSetup
 
     return LoopSetup(template=example_template(), geometry=LoopGeometry(**example_geometry_kwargs()))
 
 
 def example_settings() -> LoopSettings:
     """Return the settings a model of the example site reports: the example's site and loop, and the loop's conditions."""
-    from tango_module_sdk.contract.subsurface_loop import LoopSettings, WellheadCondition  # noqa: PLC0415
+    from tango_module_sdk.contract.subsurface_loop import LoopSettings, WellheadCondition
 
     common = example_common()
     geometry = example_geometry_kwargs()
@@ -108,7 +108,7 @@ def example_settings() -> LoopSettings:
 
 def example_trial_inputs(temperature: float = INJECTION_TEMPERATURE) -> LoopTrialInputs:
     """Return one trial's inputs: the example's mass rate, ``temperature`` (K) and production pressure."""
-    from tango_module_sdk.contract.subsurface_loop import (  # noqa: PLC0415
+    from tango_module_sdk.contract.subsurface_loop import (
         InjectionWellheadInputs,
         LoopTrialInputs,
         ProductionWellheadInputs,

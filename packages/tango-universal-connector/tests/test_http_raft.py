@@ -89,7 +89,7 @@ def run_loop(config: dict[str, Any], modules: ModulesFile) -> ExternalLoopSubsur
     with using_modules(modules):
         workflow = Workflow(copy.deepcopy(config))
         workflow.run()
-    loop = workflow._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = workflow._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, ExternalLoopSubsurface)
     return loop
 

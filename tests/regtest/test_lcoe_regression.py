@@ -31,7 +31,6 @@ from tango_core.core.errors import (
     FrackingViolationError,
     InvalidPowerStateError,
     NegativeNetPowerError,
-    NegativeNetThermalError,
     PassivePressureRiseError,
     TangoError,
     TESPyConvergenceError,
@@ -115,7 +114,7 @@ def test_workflow_to_dict_reflects_source_yaml_inputs() -> None:
         dumped["components"]["reservoir"]["reservoir_depth"]
         == original["components"]["reservoir"]["reservoir_depth"]
     )
-    # Derived from reservoir_depth (see tango_core.workflows.linked_quantities),
+    # Derived from reservoir_depth (see tango_core.config.linked_quantities),
     # so present in to_dict() although the source file leaves it out.
     assert "well_length" not in original["components"]["injection_well"]
     assert (
@@ -338,7 +337,7 @@ def test_compressor_circulation_control_rejects_design_that_only_needs_a_valve(
     anywhere" entry for why this matters).
     """
     nodes = ags_direct_heat_config["components"]["surface"]["power_plant"]["nodes"]
-    nodes["circulation_control"] = {"type": "Compressor", "role": "net_electric", "efficiency": 1.0}
+    nodes["circulation_control"] = {"type": "Compressor", "role": "net_electric", "efficiency": 0.75}
     ags_direct_heat_config["sim_config"]["mass_rate"] = 10.0  # valve-sufficient -- see YAML comment
     ags_direct_heat_config["sim_config"]["num_tsteps"] = N_TSTEPS_FAST
 
@@ -366,7 +365,7 @@ def test_pump_or_valve_auto_resolves_to_valve_when_sufficient(
     wf.run()
 
     surface = _components(wf)["surface"]
-    assert type(surface._nodes["circulation_control"]).__name__ == "Valve"  # noqa: SLF001
+    assert type(surface._nodes["circulation_control"]).__name__ == "Valve"
 
 
 def test_pump_or_valve_auto_resolves_to_compressor_when_needed(
@@ -391,7 +390,7 @@ def test_pump_or_valve_auto_resolves_to_compressor_when_needed(
     wf.run()
 
     surface = _components(wf)["surface"]
-    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"  # noqa: SLF001
+    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"
     # net_power_W = sum(-P.val) over net_electric nodes (see module docstring's sign
     # convention), so a real pump genuinely consuming power gives a NEGATIVE net_power_W --
     # that's the correct, expected state here (a pure-consumer plant, no generator).
@@ -413,10 +412,10 @@ def test_pump_or_valve_retries_with_pump_when_valve_leg_does_not_converge(
     """
     ags_direct_heat_config["sim_config"]["mass_rate"] = 30.0  # needs a real pump -- see YAML comment
     ags_direct_heat_config["sim_config"]["num_tsteps"] = N_TSTEPS_FAST
-    original = GraphSurface._solve_active_bundle  # noqa: SLF001
+    original = GraphSurface._solve_active_bundle
 
     def valve_leg_does_not_converge(self: GraphSurface, *args: Any, **kwargs: Any) -> Any:
-        if self._network is self._valve_bundle.network:  # noqa: SLF001
+        if self._network is self._valve_bundle.network:
             raise TESPyConvergenceError("valve leg did not converge (forced by test)")
         return original(self, *args, **kwargs)
 
@@ -425,7 +424,7 @@ def test_pump_or_valve_retries_with_pump_when_valve_leg_does_not_converge(
     wf.run()
 
     surface = _components(wf)["surface"]
-    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"  # noqa: SLF001
+    assert type(surface._nodes["circulation_control"]).__name__ == "Compressor"
 
 
 # ---------------------------------------------------------------------------
@@ -830,6 +829,30 @@ def test_removed_injection_modes_point_to_the_opt_apps(sf_manual_config: dict[st
         Workflow(sf_manual_config)
 
 
+@pytest.mark.parametrize("node", ["brine_pump", "turbine"])
+@pytest.mark.parametrize("efficiency", [1.0, 0.0, 1.2, -0.5])
+def test_surface_node_efficiency_must_be_between_zero_and_one(
+    sf_manual_config: dict[str, Any],
+    node: str,
+    efficiency: float,
+) -> None:
+    """A pump or turbine efficiency of 1 or more, or 0 or less, is rejected with ``ConfigError``."""
+    sf_manual_config["components"]["surface"]["power_plant"]["nodes"][node]["efficiency"] = efficiency
+    with pytest.raises(ConfigError, match=rf"{node}: efficiency must be a number strictly between 0 and 1"):
+        Workflow(sf_manual_config).run()
+
+
+@pytest.mark.parametrize("efficiency", [1.0, 0.0])
+def test_well_pump_efficiency_must_be_between_zero_and_one(
+    sf_manual_config: dict[str, Any],
+    efficiency: float,
+) -> None:
+    """A production-well pump efficiency of 1 or 0 is rejected when the config loads."""
+    sf_manual_config["components"]["production_well_upper"]["pump_efficiency"] = efficiency
+    with pytest.raises(ConfigError, match="pump_efficiency"):
+        Workflow(sf_manual_config)
+
+
 def test_max_mass_rate_is_rejected(sf_manual_config: dict[str, Any]) -> None:
     """``max_mass_rate`` only capped the removed auto-flow mode; a leftover one is an unknown key."""
     sf_manual_config["sim_config"]["max_mass_rate"] = 100.0
@@ -898,7 +921,7 @@ def test_injection_loop_closes_within_tolerance_every_year() -> None:
     config["sim_config"]["num_tsteps"] = 5
     wf = Workflow(config)
     wf.run()
-    components = wf._orchestrator.components  # noqa: SLF001
+    components = wf._orchestrator.components
     injection = components["injection_well"].history
     surface = components["surface"].history
     for year, (h_inlet, h_cells, h_surface) in enumerate(
@@ -930,7 +953,7 @@ def test_well_heat_flows_from_hot_to_cold_in_every_cell(filename: str) -> None:
     config["sim_config"]["num_tsteps"] = 2
     wf = Workflow(config)
     wf.run()
-    wells = {n: c for n, c in wf._orchestrator.components.items() if isinstance(c, NumericalWell)}  # noqa: SLF001
+    wells = {n: c for n, c in wf._orchestrator.components.items() if isinstance(c, NumericalWell)}
     assert wells
     for name, well in wells.items():
         rock = np.asarray(well.T_r)
@@ -1022,13 +1045,17 @@ def test_depleted_plant_reports_its_own_failure_not_a_retried_pump() -> None:
     """A depleted ORC plant reports its ORC feed pump's failure, not a misleading retried-pump error.
 
     CO2_EGS_ORC_electric.yml at 80 kg/s cools its reservoir until, in year
-    16, the ORC loop's feed pump reports negative power. That isn't about
+    16, the ORC loop's feed pump reports negative power. That is raised, not
+    a shut-in: only negative net output is. It isn't about
     circulation_control, so the PumpOrValve fallback must not retry with it
     as a pump (which used to surface as "circulation_control reports P=...
-    (negative)").
+    (negative)"). Without its economic block: the economic component's
+    check of net power after the cooling towers would shut the plant in a
+    year earlier.
     """
     config = yaml.safe_load((TEMPLATES_DIR / "CO2_EGS_ORC_electric.yml").read_text(encoding="utf-8"))
     config["sim_config"]["mass_rate"] = 80
+    del config["economic"]
     with pytest.raises(InvalidPowerStateError, match="orc_feed_pump"):
         Workflow(config).run()
 
@@ -1039,11 +1066,11 @@ def test_pump_or_valve_does_not_retry_on_an_unrelated_invalid_state(
 ) -> None:
     """An InvalidPowerStateError not about the circulation valve propagates without a pump retry."""
     ags_direct_heat_config["sim_config"]["num_tsteps"] = N_TSTEPS_FAST
-    original = GraphSurface._solve_active_bundle  # noqa: SLF001
+    original = GraphSurface._solve_active_bundle
     legs: list[str] = []
 
     def valve_leg_hits_another_pump(self: GraphSurface, *args: Any, **kwargs: Any) -> Any:
-        if self._network is self._valve_bundle.network:  # noqa: SLF001
+        if self._network is self._valve_bundle.network:
             legs.append("valve")
             raise InvalidPowerStateError("some_other_pump reports P=-1.0 W (forced by test)")
         legs.append("compressor")
@@ -1056,7 +1083,7 @@ def test_pump_or_valve_does_not_retry_on_an_unrelated_invalid_state(
 
 
 def test_negative_net_power_is_checked_on_the_converged_timestep() -> None:
-    """``record()`` rejects a turbine plant whose converged net power is negative.
+    """``check_operable()``, which ``record()`` also calls, rejects a turbine plant whose converged net power is negative.
 
     The check runs once per timestep on the converged state, not inside
     ``solve()``, whose first passes start from a cold seed and can be briefly
@@ -1071,21 +1098,24 @@ def test_negative_net_power_is_checked_on_the_converged_timestep() -> None:
 
     surface.state.net_power_W.mark_stale()
     surface.state.net_power_W.update(-1.0e5)
-    with pytest.raises(NegativeNetPowerError, match="timestep 1"):
+    with pytest.raises(NegativeNetPowerError, match="is negative"):
         surface.record(1)
 
 
-def test_negative_net_thermal_is_infeasible() -> None:
-    """A depleted heat plant fails with NegativeNetThermalError instead of reporting negative heat.
+def test_negative_net_thermal_shuts_the_plant_in() -> None:
+    """A depleted heat plant is shut in with NegativeNetThermalError instead of reporting negative heat.
 
     CPG_direct_heat.yml at 110 kg/s cools its reservoir until, late in the
     run, the produced CO2 is too cool for the district-heating exchanger to
-    take any heat from it.
+    take any heat from it. Every heat output recorded before then is positive.
     """
     config = yaml.safe_load((TEMPLATES_DIR / "CPG_direct_heat.yml").read_text(encoding="utf-8"))
     config["sim_config"]["mass_rate"] = 110
-    with pytest.raises(NegativeNetThermalError, match="net_thermal_W"):
-        Workflow(config).run()
+    wf = Workflow(config)
+    wf.run()
+    assert wf.shut_in is not None
+    assert wf.shut_in.reason.startswith("NegativeNetThermalError")
+    assert all(q > 0 for q in _components(wf)["surface"].history.net_thermal_W[1:])
 
 
 def test_unconverged_tespy_solve_raises(monkeypatch: pytest.MonkeyPatch) -> None:

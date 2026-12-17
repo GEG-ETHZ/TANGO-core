@@ -73,7 +73,7 @@ def rest_loop_backend(module_name: str, url: str) -> LoopModelBackend:
         ConfigError: The connector package is not installed.
     """
     try:
-        from tango_universal_connector.client import connect  # noqa: PLC0415 -- optional package
+        from tango_universal_connector.client import connect  # optional package
     except ImportError as exc:
         raise ConfigError(
             f"Reaching module {module_name!r} over REST needs the tango-universal-connector package, "

@@ -38,7 +38,7 @@ NO_POINTS = OperatingPoints(points=[])
 class LevelRecordingPlant:
     """An always-off plant that records the level of its package's logger whenever it is called."""
 
-    levels: list[int] = []  # noqa: RUF012 -- shared on purpose: the server builds the instances
+    levels: list[int] = []  # shared on purpose: the server builds the instances
 
     def describe(self, setup: PlantSetup) -> PlantSettings:
         """Record the level, and report a plant that supports only ``off``."""

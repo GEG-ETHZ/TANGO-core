@@ -29,6 +29,7 @@ from tango_core.components.well.grouped_subsurface import (
     NumericalGroupedSubsurface,
 )
 from tango_core.core.constants import YEAR_TO_SECOND
+from tango_core.core.costs import CostContext, SizingBasis
 from tango_core.core.errors import ConfigError
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
@@ -72,7 +73,7 @@ def _ungrouped(cfg: dict[str, Any]) -> dict[str, Any]:
 
 
 def _loop(wf: Workflow) -> NumericalGroupedSubsurface:
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, NumericalGroupedSubsurface)
     return loop
 
@@ -95,7 +96,7 @@ def test_outlet_pressure_solve_reproduces_the_inlet_pressure_driven_march() -> N
     """
     three = Workflow(_ungrouped(_load(_GROUPED)))
     three.run()
-    wells = {name: three._orchestrator.components[name].history for name in SEGMENT_NAMES}  # noqa: SLF001
+    wells = {name: three._orchestrator.components[name].history for name in SEGMENT_NAMES}
     injection, production = wells["injection_well"], wells["production_well"]
 
     loop = _loop(Workflow(_load(_GROUPED)))
@@ -147,7 +148,7 @@ def test_grouped_template_delivers_target_extraction_pressure() -> None:
     wf = Workflow(cfg)
     wf.run()
     loop = _loop(wf)
-    surface = wf._orchestrator.components["surface"].history  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"].history
     target = cfg["sim_config"]["target_extraction_pressure"]
     assert loop.history.P_outlet == pytest.approx([target, target], rel=1e-9)
     assert surface.P_outlet == pytest.approx(loop.history.P_inlet, abs=1_000.0)
@@ -162,7 +163,7 @@ def test_linked_lengths_are_derived_from_the_injection_well() -> None:
     loop = _loop(wf)
     assert loop.production_well.well_length == 5000.0
     assert loop.horizontal_well.wellhead_depth == 5000.0
-    assert wf._layout.well_spacing == 2000.0  # noqa: SLF001
+    assert wf._layout.well_spacing == 2000.0
 
 
 def test_disagreeing_linked_length_is_rejected() -> None:
@@ -192,13 +193,16 @@ def test_config_round_trips_and_segment_blocks_stay_clean() -> None:
     assert reloaded.to_dict() == dumped
 
 
-def test_well_sections_cost_the_three_segments_by_role() -> None:
-    """The economic model sees an injection, a horizontal and a production section with the loop's geometry."""
+def test_drilling_quantities_report_the_three_segments_by_role() -> None:
+    """The loop is drilled as an injection, a horizontal and a production section, each in its default group."""
     loop = _loop(Workflow(_load(_GROUPED, num_tsteps=1)))
-    sections = loop.well_sections()
+    sections = loop.drilling_quantities()
     assert [s.role for s in sections] == [WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION]
-    assert [s.well_length for s in sections] == [8000.0, 3000.0, 8000.0]
-    assert {s.diameter for s in sections} == {0.311}
+    assert [s.length_m for s in sections] == [8000.0, 3000.0, 8000.0]
+    assert {s.diameter_m for s in sections} == {0.311}
+    idx = loop.component_idx
+    assert [s.asset_group for s in sections] == [f"injection:{idx}", f"horizontal:{idx}", "production"]
+    assert loop.cost_items(SizingBasis.AVERAGE, CostContext()) == []
 
 
 def test_convergence_snapshot_covers_every_segment() -> None:

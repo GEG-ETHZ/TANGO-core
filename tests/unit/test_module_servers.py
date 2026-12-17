@@ -98,9 +98,14 @@ def no_run_in_progress() -> Iterator[None]:
 
 
 def stand_in_config() -> dict[str, Any]:
-    """Return the example config for one step, with its loop on the stand-in module."""
+    """Return the example config for one step, with its loop on the stand-in module.
+
+    The stand-in reports no well profile, so the loop's friction is unknown and
+    the run sizes no startup pump from it.
+    """
     config = example_config()
     config["sim_config"]["num_tsteps"] = 1
+    config["economic"]["startup_pump_sizing"] = "none"
     loop = config["components"]["grouped_subsurface"]
     loop.update(module=STAND_IN, template=STAND_IN_TEMPLATE)
     return config
@@ -110,7 +115,7 @@ def run_stand_in() -> ExternalLoopSubsurface:
     """Run the stand-in config with the modules in force and return its loop."""
     workflow = Workflow(stand_in_config())
     workflow.run()
-    loop = workflow._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = workflow._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, ExternalLoopSubsurface)
     return loop
 

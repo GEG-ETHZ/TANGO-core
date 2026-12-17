@@ -9,8 +9,8 @@ flowchart TB
   steps["TimeStepping.intervals(): each subsystem's TimeSteps per sync interval"]:::code
   solve["component.solve(inlet, step): advance by step.dt"]:::code
   sync["sync_stream: a stream into another subsystem, by its SyncRule"]:::code
-  rec["record(interval): history + time_history, per component"]:::code
-  econ["economics: time_weighted_mean over time_history.dt"]:::econ
+  rec["record(interval): sizing every step; history + time_history every save_interval"]:::code
+  econ["economics: each component's time-weighted means, from sizing"]:::econ
   cfg --> steps --> solve --> rec --> econ
   solve --> sync --> solve
   classDef code  fill:#FFFFFF,stroke:#DADCE0,color:#202124,font-size:15px
@@ -88,12 +88,21 @@ Two more rules are checked when the workflow is built:
 
 ## What a step does
 
-Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, and RAFT's clock. No component stores a step length of its own.
+Each `TimeStep` carries `t_start` and `dt`, its length. The orchestrator passes it to every `solve(inlet, step)`. Components with memory across steps advance by `step.dt`: a numerical well's dimensionless time, the lumped reservoir's extracted energy, the Gringarten reservoir's record of past injection temperatures, and RAFT's clock. No component stores a step length of its own.
 
 After an interval is accepted, every component records each of its steps in it: it appends its state to its history and the step to its `time_history`, so entry `i` of every history list belongs to step `i` of `time_history`, also under `save_interval` thinning. A component that took several steps in the interval keeps a copy of its state after each earlier step (`hold_step_record`), since later steps and later passes overwrite `state`; the copies from the accepted pass are recorded in order. Components on different grids therefore have histories of different lengths, each with its own time axis.
 
+## When a plant is shut in
+
+A plant whose produced fluid has cooled until its net output turns negative is shut in ([One run, end to end](one-run.md)). The grid sets how precisely that time is known:
+
+- The check runs once per sync interval, after the interval has converged, on each component's state at its last step in the interval. The earlier steps a subsystem takes within the interval are not checked.
+- When the check fails, or an interval fails to solve because a well's fluid turns two-phase, the whole interval is dropped: the shut-in time (`Workflow.shut_in.time`, the economics' `shut_in_time`) is the interval's start, and the plant is counted as operating up to there.
+
+So the time the plant operated is understated by up to one sync interval: with yearly steps, by up to a year, for a plant whose output turns negative just before the end of an interval. The LCOE leaves that interval out: its annuity is over the shorter time, and its average power omits the interval's output. On a single grid each step is an interval; with several subsystems the interval is the span between sync times, which can be much longer than any one step. Grids that share no step end but the last make the whole run one interval, and negative output is then always raised, as in a first interval. To place a shut-in more precisely, use shorter steps where it is expected, for example with a `times` grid that refines the later years.
+
 ## Combining steps
 
-Run averages weight each recorded value by the length of its own step (`time_weighted_mean` in `src/tango_core/core/time_stepping.py`), so a short early step does not count as much as a long late one. This covers net electric and thermal power, the node duties used for plant CAPEX, and downhole pump power (`src/tango_core/components/economic/doublet.py`), and with them LCOE and the opt apps' mean-power objectives. The project lifetime in the discounting is the time at which the grids end: the last `times` entry, `num_steps` steps of `step`, or `num_tsteps` steps of `dt_years`.
+Run averages weight each step's value by the length of its own step, so a short early step does not count as much as a long late one. They come from each component's `sizing` accumulators (`SizingAccumulators` in `src/tango_core/core/costs.py`), which every accepted step updates whatever the component's `save_interval`, and a step the convergence loop solves again counts once. This covers net electric and thermal power, the node duties used for plant CAPEX, and downhole pump power, and with them LCOE and the opt apps' mean-power objectives. On an evenly spaced grid the mean is computed as a plain mean, exactly as `time_weighted_mean` (`src/tango_core/core/time_stepping.py`) computes it over a recorded history. The project lifetime in the discounting is the time at which the grids end: the last `times` entry, `num_steps` steps of `step`, or `num_tsteps` steps of `dt_years`.
 
 The per-step results CSV (`<stem>.smry.csv`) has one row per step end time, `time [s]`; each component's values sit in the rows of its own step ends, and a component with no step ending at a row's time leaves that cell empty. The phase-diagram slider follows the surface plant's steps, and shows each other component at the step that covers the surface step's end time.

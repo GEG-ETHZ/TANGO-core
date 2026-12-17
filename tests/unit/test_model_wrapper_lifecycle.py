@@ -124,8 +124,8 @@ class StandInWrapperDriver:
 
     def __init__(self) -> None:
         """Build a stand-in loop at the example site and a wrapper around it."""
-        from stand_in_loop import StandInBackend  # noqa: PLC0415
-        from stand_in_wrapper import StandInWrapper  # noqa: PLC0415
+        from stand_in_loop import StandInBackend
+        from stand_in_wrapper import StandInWrapper
 
         self.backend = StandInBackend(example_settings(), initial_rock_temperature())
         self.wrapper = StandInWrapper.around(self.backend)

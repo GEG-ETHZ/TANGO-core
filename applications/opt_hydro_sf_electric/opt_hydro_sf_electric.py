@@ -88,7 +88,7 @@ class _WellDiameterApply:
 
     ``reservoir.well_eff_diameter``, the average of the injection and
     production well diameters, is derived from these
-    (``tango_core.workflows.linked_quantities``).
+    (``tango_core.config.linked_quantities``).
     """
 
     wells: tuple[str, ...]
@@ -223,7 +223,7 @@ class _NegativeProductionTemperatureEvaluate:
     well: str
 
     def __call__(self, wf: Workflow) -> float:
-        t_outlet_k: list[float] = wf._orchestrator.components[self.well].history.T_outlet  # noqa: SLF001
+        t_outlet_k: list[float] = wf._orchestrator.components[self.well].history.T_outlet
         return -(t_outlet_k[-1] - 273.15)
 
 

@@ -9,7 +9,8 @@ Producer Price Index (PPI) value and an installation/contingency multiplier
 pair (X_IC, X_PC), both looked up from two real tables
 (``data/PPI_Table.xlsx``, ``data/cost_multiplier_table.xlsx`` — since
 removed as dead weight once their values were baked in below) at a
-"cost year" derived from the simulation's ``start_date``.
+"cost year" derived from the simulation's ``start_date``. The PPI table is
+genGEO's ``data/PPI_Table.xlsx`` (docs/SOURCES.md#adams2020gengeo).
 
 ``tango_core`` has no calendar/``start_date`` concept at all (``SimConfig``
 only has times in seconds since the start of operation), so there's no dynamic year to look up

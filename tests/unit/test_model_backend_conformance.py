@@ -55,7 +55,7 @@ class BackendCase:
 
 def stand_in_case() -> BackendCase:
     """Return a fresh stand-in loop at the example site."""
-    from stand_in_loop import StandInBackend  # noqa: PLC0415
+    from stand_in_loop import StandInBackend
 
     backend = StandInBackend(example_settings(), initial_rock_temperature())
 
@@ -67,9 +67,9 @@ def stand_in_case() -> BackendCase:
 
 def raft_case(raft_template: Path) -> BackendCase:
     """Return the RAFT module on ``FakeRaftModel``, reading the example template, as TANGO reaches it in process."""
-    from tango_core.external.in_process import InProcessLoopBackend  # noqa: PLC0415
+    from tango_core.external.in_process import InProcessLoopBackend
     from tango_raft_module.module import (
-        RAFT,  # noqa: PLC0415 -- the fake_raft fixture checked it is installed
+        RAFT,  # the fake_raft fixture checked it is installed
     )
 
     models_before = len(FakeRaftModel.instances)

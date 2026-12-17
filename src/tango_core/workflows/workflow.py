@@ -16,12 +16,12 @@ from pydantic import ValidationError
 
 from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.registry import COMPONENT_REGISTRY
+from tango_core.config.linked_quantities import resolve_linked_quantities
 from tango_core.core.component import Component, FlowComponent
 from tango_core.core.errors import ConfigError
 from tango_core.core.specs import Common, Description, Layout, SimConfig
 from tango_core.orchestrators.system_bc_iteration import SystemBCIteration
-from tango_core.orchestrators.system_direct import SystemDirect
-from tango_core.workflows.linked_quantities import resolve_linked_quantities
+from tango_core.orchestrators.system_direct import ShutIn, SystemDirect
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +127,7 @@ class Workflow:
 
         Linked values across components (e.g. a doublet's reservoir depth and
         its wells' lengths) are filled in and checked first; see
-        ``tango_core.workflows.linked_quantities``.
+        ``tango_core.config.linked_quantities``.
         """
         config = resolve_linked_quantities(config)
         self.title = config.get("title")
@@ -151,12 +151,6 @@ class Workflow:
         except ValidationError as exc:
             raise ConfigError(f"Invalid config:\n{exc}") from exc
 
-        if self._economic is not None:
-            # Total project lifetime (s) — DoubletEconomicComponent needs
-            # this for its discount-rate/CRF term but has no sim_config
-            # access of its own (see its _total_project_years property).
-            self._economic._lifetime = self._sim_config.end  # noqa: SLF001
-
         components = _build_components(
             config["components"],
             self._common,
@@ -178,17 +172,16 @@ class Workflow:
         # `float | None`/`int | None` to non-Optional) -- they document
         # an invariant SimConfig already guarantees, not a new check.
         if self._sim_config.injection_mode is not None:
-            assert self._sim_config.mass_rate is not None  # noqa: S101
-            assert self._sim_config.bc_checkpoint_idx is not None  # noqa: S101
-            self._orchestrator: SystemBCIteration | SystemDirect = (  # noqa NOTE: Rename System BC Iteration Aitkens if it is adopted as standard
-                SystemBCIteration(
-                    components,
-                    time_stepping=time_stepping,
-                    mass_rate=self._sim_config.mass_rate,
-                    bc_checkpoint_idx=self._sim_config.bc_checkpoint_idx,
-                    policy=self._sim_config.injection_mode,
-                    economic=self._economic,
-                )
+            assert self._sim_config.mass_rate is not None
+            assert self._sim_config.bc_checkpoint_idx is not None
+            # NOTE: Rename System BC Iteration Aitkens if it is adopted as standard
+            self._orchestrator: SystemBCIteration | SystemDirect = SystemBCIteration(
+                components,
+                time_stepping=time_stepping,
+                mass_rate=self._sim_config.mass_rate,
+                bc_checkpoint_idx=self._sim_config.bc_checkpoint_idx,
+                policy=self._sim_config.injection_mode,
+                economic=self._economic,
             )
         else:
             self._orchestrator = SystemDirect(
@@ -296,6 +289,11 @@ class Workflow:
     def run(self) -> None:
         """Execute the full simulation."""
         self._orchestrator.run()
+
+    @property
+    def shut_in(self) -> ShutIn | None:
+        """When and why the plant stopped operating during the last ``run()``; None if it ran to the end."""
+        return self._orchestrator.shut_in
 
 
 # ---------------------------------------------------------------------------
@@ -627,7 +625,7 @@ def _build_components(
         # not an override. Re-checked here so the merge can never silently
         # turn into "own wins over shared" if that guard is ever changed.
         overlap = shared.keys() & own.keys()
-        assert not overlap, f"shared/own key overlap {sorted(overlap)} for component {name!r}"  # noqa: S101
+        assert not overlap, f"shared/own key overlap {sorted(overlap)} for component {name!r}"
         merged: dict[str, Any] = shared | own
 
         # Only validation failures are config errors. Anything raised by the

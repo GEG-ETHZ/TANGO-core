@@ -45,7 +45,7 @@ def test_one_year_with_raft_closes_the_loop(monkeypatch: pytest.MonkeyPatch) -> 
         wf = Workflow(cfg)
         wf.run()
 
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, ExternalLoopSubsurface)
     raft = loop.loop_model.history
     target = cfg["sim_config"]["target_extraction_pressure"]
@@ -53,7 +53,7 @@ def test_one_year_with_raft_closes_the_loop(monkeypatch: pytest.MonkeyPatch) -> 
     assert math.isclose(raft.mass_rate_outlet[0], 30.0, rel_tol=1e-3)
     assert math.isclose(raft.P_outlet[0], target, rel_tol=1e-9)
     assert loop.history.P_inlet == raft.P_inlet
-    surface = wf._orchestrator.components["surface"].history  # noqa: SLF001
+    surface = wf._orchestrator.components["surface"].history
     assert math.isclose(surface.P_outlet[0], raft.P_inlet[0], abs_tol=1_000.0)
     assert raft.trial_solves[0] >= 1
     assert raft.statistics.values["accepted_steps"][0] >= 1

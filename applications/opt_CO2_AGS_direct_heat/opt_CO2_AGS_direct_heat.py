@@ -87,7 +87,7 @@ class _DepthApply:
     """Picklable ``ParamSpec.apply`` for the loop's depth, i.e. the injection well's length.
 
     The production well's length and the horizontal well's starting depth
-    are derived from it (``tango_core.workflows.linked_quantities``). The length
+    are derived from it (``tango_core.config.linked_quantities``). The length
     changes through ``set_well_length`` with ``KEEP_CELL_LENGTH``, so the
     well's axial resolution stays what the config asked for (or the
     default) instead of stretching a fixed cell count over the new length.
@@ -214,11 +214,16 @@ class _EconomicStateEvaluate:
 
 @dataclass
 class _NegativeMeanThermalPowerEvaluate:
-    """Picklable ``ObjectiveSpec.evaluate``: ``-`` mean of the surface's ``history.net_thermal_W``."""
+    """Picklable ``ObjectiveSpec.evaluate``: ``-`` ``economic.state.net_thermal_W``.
+
+    The net heat LCOH divides by: averaged over the time the plant
+    operated, each step weighted by its length. A design that is shut in
+    early is penalized only through its LCOH, the annuity over its shorter
+    life, not by averaging zero heat into this objective.
+    """
 
     def __call__(self, wf: Workflow) -> float:
-        values: list[float] = wf._orchestrator.components["surface"].history.net_thermal_W  # noqa: SLF001
-        return -sum(values) / len(values)
+        return -float(wf.to_dict()["economic"]["state"]["net_thermal_W"])
 
 
 @dataclass
@@ -230,7 +235,7 @@ class _NegativeProductionTemperatureEvaluate:
     """
 
     def __call__(self, wf: Workflow) -> float:
-        t_outlet_k: list[float] = wf._orchestrator.components["production_well"].history.T_outlet  # noqa: SLF001
+        t_outlet_k: list[float] = wf._orchestrator.components["production_well"].history.T_outlet
         return -(t_outlet_k[-1] - 273.15)
 
 

@@ -30,7 +30,7 @@ def request_module_log_levels(levels: Mapping[str, LogLevel]) -> None:
     Raises:
         ConfigError: A name is not that of an installed module.
     """
-    global requested_levels  # noqa: PLW0603 -- process-wide, as logging's own configuration is
+    global requested_levels  # process-wide, as logging's own configuration is
     installed = entry_points(group=MODULE_ENTRY_POINT_GROUP).names
     unknown = sorted(set(levels) - set(installed))
     if unknown:

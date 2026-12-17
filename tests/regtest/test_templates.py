@@ -45,38 +45,42 @@ from tango_core.workflows.workflow import Workflow
 
 TEMPLATES_DIR = Path(__file__).parents[2] / "templates"
 
+
 # (filename, golden LCOE)
 # Values captured by actually running each config at its own
 # sim_config.num_tsteps -- see this module's own docstring for how/why.
 _CONFIGS: list[tuple[str, float]] = [
-    ("AGS_direct_heat.yml", 0.7191321530423379),
-    ("AGS_ORC_electric.yml", 2.061905093287347),
-    ("AGS_ORC_electric_grouped_subsurface.yml", 3.4193617636891585),
-    ("AGS_ORC_electric_raft.yml", 2.12360622207039),
-    ("CO2_AGS_direct_heat.yml", 0.38844042532415946),
-    ("CO2_AGS_electric.yml", 1.6625122145149076),
-    ("CO2_AGS_ORC_electric.yml", 4.038549428101339),
-    ("CO2_EGS_direct_heat.yml", 0.276817357495942),
-    ("CO2_EGS_electric.yml", 0.3651397411220982),
-    ("CO2_EGS_ORC_electric.yml", 1.304986099286206),
-    ("CPG_direct_heat.yml", 0.056466163448062386),
-    ("CPG_electric.yml", 0.3038099358259784),
-    ("EGS_direct_heat.yml", 0.09220403151106003),
-    ("EGS_electric.yml", 1.0196783884745808),
-    ("hydro_df_electric.yml", 0.4236438278706548),
-    ("hydro_direct_heat.yml", 0.03600456578455728),
-    ("hydro_ORC_electric.yml", 0.32694303779297584),
-    ("hydro_sf_electric.yml", 0.47191635645469593),
+    ("AGS_direct_heat.yml", 0.7192872279344317),
+    ("AGS_ORC_electric.yml", 2.063909496203384),
+    ("AGS_ORC_electric_grouped_subsurface.yml", 3.4203995687193487),
+    ("AGS_ORC_electric_raft.yml", 2.1242498414336355),
+    ("CO2_AGS_direct_heat.yml", 0.3919058212077556),
+    ("CO2_AGS_electric.yml", 1.6637379040849514),
+    ("CO2_AGS_ORC_electric.yml", 4.042543604635028),
+    ("CO2_EGS_direct_heat.yml", 0.14803893605357082),
+    ("CO2_EGS_electric.yml", 0.3047011548291719),  # opt app Pareto pick at abf6bab (F37)
+    ("CO2_EGS_ORC_electric.yml", 0.770851617455195),
+    ("CPG_direct_heat.yml", 0.059767427856666555),
+    ("CPG_electric.yml", 0.3195770631245943),
+    ("EGS_direct_heat.yml", 0.05510589006147014),
+    ("EGS_electric.yml", 0.35497600842813865),  # opt app Pareto pick at abf6bab (F37)
+    ("hydro_df_electric.yml", 0.2994071650774146),
+    ("hydro_direct_heat.yml", 0.03601822426107131),
+    ("hydro_ORC_electric.yml", 0.3318584885060791),
+    ("hydro_sf_electric.yml", 0.3490419085515916),
     # A change detector only: five-spot economics and well flows are still
     # those of a single doublet (#109), so this LCOE isn't a valid cost.
     ("hydro_sf_electric_5spot.yml", 0.8108358034934499),
 ]
 
 
+_IDS = [name for name, _ in _CONFIGS]
+
+
 def test_every_template_is_covered() -> None:
     """Every templates/*.yml is in _CONFIGS above."""
     on_disk = {p.name for p in TEMPLATES_DIR.glob("*.yml")}
-    covered = {name for name, _ in _CONFIGS}
+    covered = set(_IDS)
     missing = on_disk - covered
     assert not missing, (
         f"templates/ has file(s) with no regression coverage: {sorted(missing)} -- "
@@ -85,7 +89,7 @@ def test_every_template_is_covered() -> None:
 
 
 def _components(wf: Workflow) -> dict[str, Any]:
-    return wf._orchestrator.components  # noqa: SLF001
+    return wf._orchestrator.components
 
 
 def _injection_well(comps: dict[str, Any]) -> Any:
@@ -107,7 +111,7 @@ _MIN_RELATIVE_SPREAD = 1e-2
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize(("filename", "reference_lcoe"), _CONFIGS, ids=[c[0] for c in _CONFIGS])
+@pytest.mark.parametrize(("filename", "reference_lcoe"), _CONFIGS, ids=_IDS)
 def test_template_full_run(
     filename: str,
     reference_lcoe: float,
@@ -154,8 +158,8 @@ def test_template_full_run(
         f"is constant past t=0, so simulated time may not be advancing: {steady_state}"
     )
 
-    assert wf._economic is not None, f"{filename}: expected an economic: block"  # noqa: SLF001
-    lcoe = wf._economic.state.LCOE.get_fresh()  # noqa: SLF001
+    assert wf._economic is not None, f"{filename}: expected an economic: block"
+    lcoe = wf._economic.state.LCOE.get_fresh()
     # rel=1e-6 was set from reruns on one machine (macOS arm64, which agree to
     # ~2e-11) and hasn't been checked on another platform (e.g. Euler's x86
     # Linux). If a golden fails there by a tiny relative amount, loosen this

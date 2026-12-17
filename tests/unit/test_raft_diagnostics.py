@@ -32,7 +32,7 @@ def test_a_trial_whose_diagnostics_cannot_be_read_leaves_nothing_to_accept(
     """
     del fake_raft
     from tango_raft_module.backend import (
-        RaftBackend,  # noqa: PLC0415 -- the fake_raft fixture checked it is installed
+        RaftBackend,  # the fake_raft fixture checked it is installed
     )
 
     driver = RaftWrapperDriver(raft_template)

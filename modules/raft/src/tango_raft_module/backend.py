@@ -119,7 +119,7 @@ def raft_model_class() -> Any:
         ModelConfigurationError: RAFT is not installed.
     """
     try:
-        from geg_raft.api import RaftModel  # noqa: PLC0415 -- optional dependency
+        from geg_raft.api import RaftModel  # optional dependency
     except ImportError as exc:
         raise ModelConfigurationError(
             "The RAFT module needs RAFT itself, its `raft` extra: in TANGO's repository, run "
@@ -130,7 +130,7 @@ def raft_model_class() -> Any:
 
 def raft_timestep_error() -> type[Exception]:
     """Return ``geg_raft.subsurface.TimestepError`` (RAFT failed to converge at its minimum timestep)."""
-    from geg_raft.subsurface import TimestepError  # noqa: PLC0415 -- optional dependency
+    from geg_raft.subsurface import TimestepError  # optional dependency
 
     return TimestepError
 

@@ -129,7 +129,7 @@ def start_process(arguments: list[str], log: IO[bytes], module_name: str) -> sub
         ConfigError: The program cannot be started.
     """
     try:
-        return subprocess.Popen(arguments, stdout=log, stderr=subprocess.STDOUT)  # noqa: S603 -- the user's own command
+        return subprocess.Popen(arguments, stdout=log, stderr=subprocess.STDOUT)  # the user's own command
     except OSError as exc:
         raise ConfigError(
             f"Module {module_name!r}'s server command {arguments!r} cannot start: {exc}",
@@ -145,7 +145,8 @@ def port_in_use(port: int) -> bool:
 def answers(url: str) -> bool:
     """Return whether the server at ``url`` answers its info route."""
     try:
-        with urllib.request.urlopen(f"{url}{INFO.path}", timeout=POLL_SECONDS) as response:  # noqa: S310 -- http on localhost
+        # http on localhost
+        with urllib.request.urlopen(f"{url}{INFO.path}", timeout=POLL_SECONDS) as response:
             return bool(response.status == HTTPStatus.OK)
     except (urllib.error.URLError, ConnectionError, TimeoutError):
         return False
@@ -188,7 +189,7 @@ def using_modules(modules: ModulesFile | None) -> Generator[None]:
 
     With ``modules`` ``None``, a component that uses an external module is refused.
     """
-    global current_modules  # noqa: PLW0603 -- one run per process, as the module log levels
+    global current_modules  # one run per process, as the module log levels
     if modules is None:
         yield
         return

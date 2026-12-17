@@ -29,11 +29,12 @@ from fake_raft_model import (
     FakeRaftModel,
 )
 
-from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface
+from tango_core.components.well.grouped_subsurface import ExternalLoopSubsurface, profile_friction_loss_Pa
 from tango_core.core.errors import ConfigError, ConvergenceError, SaturationError
 from tango_core.external import module_log_levels
 from tango_core.workflows.workflow import Workflow
 from tango_module_sdk.contract.envelope import LogLevel
+from tango_module_sdk.contract.subsurface_loop import LoopTrialDiagnostics
 
 raft_backend = pytest.importorskip(
     "tango_raft_module.backend",
@@ -63,7 +64,7 @@ def _run(cfg: dict[str, Any], num_tsteps: int) -> ExternalLoopSubsurface:
     cfg["sim_config"]["num_tsteps"] = num_tsteps
     wf = Workflow(cfg)
     wf.run()
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, ExternalLoopSubsurface)
     return loop
 
@@ -119,8 +120,8 @@ def test_production_pressure_is_set_and_raft_solves_the_injection_pressure(confi
     """Outlet at target_extraction_pressure; RAFT's inlet pressure is the loop's and the surface plant's injection pressure."""
     wf = Workflow(config)
     wf.run()
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
-    surface = wf._orchestrator.components["surface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
+    surface = wf._orchestrator.components["surface"]
     assert isinstance(loop, ExternalLoopSubsurface)
     target = config["sim_config"]["target_extraction_pressure"]
     model = FakeRaftModel.instances[0]
@@ -300,7 +301,7 @@ def test_output_dir_keeps_raft_output_at_the_template_settings(
 ) -> None:
     """set_output_dir points RAFT's output at that directory and keeps the template's output_vtk."""
     wf = Workflow(config)
-    loop = wf._orchestrator.components["grouped_subsurface"]  # noqa: SLF001
+    loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, ExternalLoopSubsurface)
     target = tmp_path / "run.raft"
     loop.loop_model.set_output_dir(target)
@@ -345,3 +346,38 @@ def test_template_coupling_groups_are_checked_not_switched(
     raft_template.write_text(yaml.safe_dump(template), encoding="utf-8")
     with pytest.raises(ConfigError, match=match):
         Workflow(config)
+
+
+def test_the_loop_works_out_its_friction_from_the_reported_well_profile(config: dict[str, Any]) -> None:
+    """Each step's friction is tango's friction model along the profile the module reports, at the loop's mass rate."""
+    loop = _run(config, num_tsteps=2)
+    profile = loop.loop_model.history
+    for step, friction in enumerate(loop.history.delta_p_friction):
+        expected = profile_friction_loss_Pa(
+            profile.s_nodes[step],
+            profile.P_nodes[step],
+            profile.h_nodes[step],
+            [loop.history.mass_rate[step]] * (len(profile.s_nodes[step]) - 1),
+            diameter=loop.injection_well.diameter,
+            roughness=loop.injection_well.pipe_roughness,
+            friction_model=loop.friction_model,
+            common=loop.common,
+        )
+        assert friction == pytest.approx(expected)
+        assert friction > 0.0
+    assert loop.startup_friction_loss_Pa() == pytest.approx(loop.history.delta_p_friction[0])
+
+
+def test_a_startup_pump_sized_on_a_loop_without_a_well_profile_is_a_config_error(
+    config: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a profile the loop's friction is unknown, so sizing the startup pump on it names the way out."""
+
+    def no_profile(self: object) -> LoopTrialDiagnostics:
+        del self
+        return LoopTrialDiagnostics()
+
+    monkeypatch.setattr(raft_backend.RaftBackend, "diagnostics", no_profile)
+    with pytest.raises(ConfigError, match="no well profile.*startup_pump_sizing"):
+        _run(config, num_tsteps=1)

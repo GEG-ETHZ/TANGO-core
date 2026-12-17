@@ -1,0 +1,17 @@
+# Who reviews a change to the paths the review-verdict merger never merges
+# (.github/automerge-never). Widening what merges without a person is a review by the team.
+
+/.github/automerge-never @GEG-ETHZ/geg-computing-ai
+/.github/CODEOWNERS @GEG-ETHZ/geg-computing-ai
+/LICENSES/ @GEG-ETHZ/geg-computing-ai
+/REUSE.toml @GEG-ETHZ/geg-computing-ai
+/CITATION.cff @GEG-ETHZ/geg-computing-ai
+/tools/check_licenses.py @GEG-ETHZ/geg-computing-ai
+/tools/licenses.json @GEG-ETHZ/geg-computing-ai
+/tools/conda_and_pip_package_licenses.csv @GEG-ETHZ/geg-computing-ai
+/tools/check_full_tests_before_tag_push.py @GEG-ETHZ/geg-computing-ai
+/.dvc/ @GEG-ETHZ/geg-computing-ai
+/.gitleaks.toml @GEG-ETHZ/geg-computing-ai
+/.pre-commit-config.yaml @GEG-ETHZ/geg-computing-ai
+/.envrc @GEG-ETHZ/geg-computing-ai
+/.zprofile @GEG-ETHZ/geg-computing-ai

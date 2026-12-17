@@ -44,7 +44,7 @@ The loop's geometry is given as three segment blocks, each a well config::
 The production well's length and the horizontal well's ``wellhead_depth``
 both equal the injection well's length, and ``layout.well_spacing`` equals
 the horizontal well's length; these are derived (see
-``tango_core.workflows.linked_quantities``). The loop sets each segment's
+``tango_core.config.linked_quantities``). The loop sets each segment's
 ``common``, circuit indices, ``save_interval`` and
 ``angle_from_vert_deg`` itself, so a segment block may not give them.
 
@@ -93,9 +93,10 @@ reproduces that march's results (tested to 1e-6 relative in
 from __future__ import annotations
 
 import copy
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol
 
 from pydantic import (
     BaseModel,
@@ -107,15 +108,19 @@ from pydantic import (
     model_validator,
 )
 
-from tango_core.components.well.base import HORIZONTAL_ANGLE_DEG, WellRole, WellSection
+from tango_core.components.well.base import HORIZONTAL_ANGLE_DEG, WellRole, default_asset_group
 from tango_core.components.well.numerical import (
     NumericalInjectionWell,
     NumericalProductionWell,
     NumericalWell,
 )
 from tango_core.core.component import FlowComponent
+from tango_core.core.costs import FRICTION_LOSS_QUANTITY, DrillingQuantity
 from tango_core.core.errors import ConfigError, ConvergenceError
+from tango_core.core.fluid_state import FluidState
+from tango_core.core.fluid_utils import mean_velocity, pressure_drop_friction, reynolds_number
 from tango_core.core.locked_state import LockedState
+from tango_core.core.physics_models import FrictionModel, compute_friction_factor
 from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
@@ -124,6 +129,11 @@ from tango_core.external.loop_connection import loop_backend
 from tango_core.external.loop_wrapper import ExternalLoopWrapper
 from tango_module_sdk.contract.envelope import TemplateName
 from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSetup
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from tango_core.core.costs import CostContext, CostItem, SizingBasis
 
 SEGMENT_NAMES: tuple[str, str, str] = ("injection_well", "horizontal_well", "production_well")
 """The loop's segment blocks, in flow order."""
@@ -184,6 +194,9 @@ class GroupedSubsurfaceState(StateMethods):
     within the numerical variant's shooting tolerance)."""
     heat_extracted_watts: LockedState[float] = field(default_factory=_ls_nan)
     """Rate of energy the fluid gains around the loop (W): ``mass_rate * (h_outlet - h_inlet)``."""
+    delta_p_friction: LockedState[float] = field(default_factory=_ls_nan)
+    """Frictional pressure loss around the loop, a positive magnitude (Pa): the wall friction of all
+    three segments."""
 
 
 @dataclass
@@ -198,6 +211,7 @@ class GroupedSubsurfaceHistory:
     T_outlet: list[float] = field(default_factory=list)
     P_outlet: list[float] = field(default_factory=list)
     heat_extracted_watts: list[float] = field(default_factory=list)
+    delta_p_friction: list[float] = field(default_factory=list)
 
     def record(self, state: GroupedSubsurfaceState) -> None:
         """Append ``state`` as one timestep entry."""
@@ -209,6 +223,93 @@ class GroupedSubsurfaceHistory:
         self.T_outlet.append(state.T_outlet.get_fresh())
         self.P_outlet.append(state.P_outlet.get_fresh())
         self.heat_extracted_watts.append(state.heat_extracted_watts.get_fresh())
+        self.delta_p_friction.append(state.delta_p_friction.get_fresh())
+
+
+def profile_friction_loss_Pa(
+    s_nodes: Sequence[float],
+    P_nodes: Sequence[float],
+    h_nodes: Sequence[float],
+    mass_rate_elements: Sequence[float],
+    *,
+    diameter: float,
+    roughness: float,
+    friction_model: FrictionModel,
+    common: Common,
+) -> float:
+    """Wall friction (Pa) along a well profile an external simulator reports, by tango's own friction model.
+
+    Each element between two nodes loses Darcy-Weisbach friction over its
+    length, with the fluid's density and viscosity averaged over its two
+    nodes and the friction factor from ``friction_model``: the same
+    calculation a numerical well makes per cell. This uses only the
+    profile's reported state, not how the simulator got it.
+
+    Args:
+        s_nodes: Distance (m) of each node along the well, in flow order.
+        P_nodes: Pressure (Pa) at each node.
+        h_nodes: Specific enthalpy (J/kg) at each node.
+        mass_rate_elements: Mass flow (kg/s) through each element; one fewer than the nodes.
+        diameter: Inner diameter (m).
+        roughness: Absolute wall roughness (m).
+        friction_model: Friction factor correlation.
+        common: Fluid name and property backend.
+
+    Returns:
+        The summed friction, a positive magnitude (Pa).
+
+    Raises:
+        ValueError: The profile's lengths don't match: ``s_nodes``,
+            ``P_nodes``, and ``h_nodes`` need one entry per node, and
+            ``mass_rate_elements`` one per element between them.
+    """
+    n_nodes = len(s_nodes)
+    if len(P_nodes) != n_nodes or len(h_nodes) != n_nodes or len(mass_rate_elements) != n_nodes - 1:
+        raise ValueError(
+            f"A well profile needs one pressure and enthalpy per node and one mass rate per element; got "
+            f"{n_nodes} nodes, {len(P_nodes)} pressures, {len(h_nodes)} enthalpies, and "
+            f"{len(mass_rate_elements)} mass rates.",
+        )
+    states = [
+        FluidState.with_HP(common.fluid_name, h, P, common.coolprop_backend)
+        for h, P in zip(h_nodes, P_nodes, strict=True)
+    ]
+    total = 0.0
+    for i, mass_rate in enumerate(mass_rate_elements):
+        flow = abs(mass_rate)
+        if flow == 0.0:
+            continue
+        rho = 0.5 * (states[i].rho + states[i + 1].rho)
+        mu = 0.5 * (states[i].mu + states[i + 1].mu)
+        friction_factor = compute_friction_factor(
+            friction_model,
+            reynolds_number(flow, diameter, mu),
+            diameter,
+            roughness,
+        )
+        length = abs(s_nodes[i + 1] - s_nodes[i])
+        total += pressure_drop_friction(
+            friction_factor,
+            length,
+            diameter,
+            rho,
+            mean_velocity(flow, rho, diameter),
+        )
+    return total
+
+
+class SegmentGeometry(Protocol):
+    """What the loop needs to know of a segment to report it as a drilled section."""
+
+    @property
+    def well_length(self) -> float:
+        """Drilled length (m)."""
+        ...
+
+    @property
+    def diameter(self) -> float:
+        """Inner diameter (m)."""
+        ...
 
 
 class GroupedSubsurfaceComponent(FlowComponent, ABC):
@@ -230,8 +331,45 @@ class GroupedSubsurfaceComponent(FlowComponent, ABC):
     history: GroupedSubsurfaceHistory = Field(default_factory=GroupedSubsurfaceHistory)
 
     @abstractmethod
-    def well_sections(self) -> list[WellSection]:
-        """Return the loop's drilled sections, in flow order, for the economic model."""
+    def segments(self) -> tuple[SegmentGeometry, SegmentGeometry, SegmentGeometry]:
+        """Return the injection, horizontal and production segments, in flow order."""
+
+    def drilling_quantities(self) -> list[DrillingQuantity]:
+        """Report the three segments as injection, horizontal and production sections."""
+        roles = (WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION)
+        return [
+            DrillingQuantity(
+                role=role,
+                length_m=segment.well_length,
+                diameter_m=segment.diameter,
+                asset_group=default_asset_group(role, self.component_idx),
+            )
+            for role, segment in zip(roles, self.segments(), strict=True)
+        ]
+
+    def _sizing_quantities(self) -> dict[str, float]:
+        """The step's friction loss (``state.delta_p_friction``), for the startup pump.
+
+        The loop's drilling is priced from its geometry, and it carries no
+        pump, so nothing else is sized on its run.
+        """
+        return {FRICTION_LOSS_QUANTITY: self.state.delta_p_friction.get_fresh()}
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The loop's wall friction on its first step (Pa): its share of what starts a thermosiphon's flow."""
+        return self.sizing.first(FRICTION_LOSS_QUANTITY)
+
+    def cost_items(self, basis: SizingBasis, context: CostContext) -> list[CostItem]:
+        """Report no equipment beyond the drilling: the loop's segments carry no downhole pump.
+
+        Args:
+            basis: Unused.
+            context: Unused.
+
+        Returns:
+            An empty list.
+        """
+        return []
 
     @abstractmethod
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
@@ -270,7 +408,8 @@ class GroupedSubsurfaceComponent(FlowComponent, ABC):
 
         ``P_inlet`` is the solved injection pressure, not ``inlet.P`` (a
         starting guess). The outlet's mass rate is the inlet's (constant mass
-        flow around the loop).
+        flow around the loop). ``state.delta_p_friction`` is left to the
+        variant, which knows its loop's friction at a different point.
         """
         s = self.state
         h_inlet = inlet.h.get_fresh()
@@ -392,6 +531,12 @@ class NumericalGroupedSubsurface(GroupedSubsurfaceComponent):
             outlet = self._march(inlet, P_in, step)
             residual = outlet.P.get_fresh() - P_outlet
             if abs(residual) <= _SHOOTING_REL_TOL * abs(P_outlet):
+                self.state.delta_p_friction.update(
+                    sum(
+                        (segment.state.delta_p_friction.get_fresh() for segment in self.segments()),
+                        start=0.0,
+                    ),
+                )
                 return self._record_loop_state(
                     inlet,
                     P_inlet=P_in,
@@ -438,22 +583,8 @@ class NumericalGroupedSubsurface(GroupedSubsurfaceComponent):
         """Add every segment's ``(state, history)`` pairs to the loop's own."""
         pairs = super()._state_history_pairs()
         for segment in self.segments():
-            pairs.extend(segment._state_history_pairs())  # noqa: SLF001
+            pairs.extend(segment._state_history_pairs())
         return pairs
-
-    def well_sections(self) -> list[WellSection]:
-        """Return the three segments as injection, horizontal and production sections."""
-        roles = (WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION)
-        return [
-            WellSection(
-                role,
-                segment.well_length,
-                segment.diameter,
-                tuple(segment.history.pump_power_watts),
-                tuple(self.time_history.dt),
-            )
-            for role, segment in zip(roles, self.segments(), strict=True)
-        ]
 
 
 class WellSegment(BaseModel):
@@ -470,7 +601,7 @@ class WellSegment(BaseModel):
     wellhead_depth: float = Field(default=0.0, frozen=True)
     """True vertical depth (m) of the segment's shallow end; for the horizontal
     well, derived from the injection well's length (see
-    ``tango_core.workflows.linked_quantities``)."""
+    ``tango_core.config.linked_quantities``)."""
 
 
 class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
@@ -501,6 +632,10 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
     the folder, or the module's server was started on it."""
     loop_model: ExternalLoopWrapper = Field(default_factory=ExternalLoopWrapper)
     """The wrapper that reaches the module, with the model's own per-timestep ``state`` and ``history``."""
+    friction_model: FrictionModel = Field(default=FrictionModel.HAALAND, frozen=True)
+    """Friction factor correlation tango uses to work out the loop's wall friction from the well profile
+    the module reports (see ``accept_timestep``). The contract carries no friction of its own; for the
+    RAFT module, tango's default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses."""
 
     def segments(self) -> tuple[WellSegment, WellSegment, WellSegment]:
         """Return the three segments in flow order."""
@@ -533,7 +668,11 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
         self.loop_model.prepare(self.common, LoopSetup(template=self.template, geometry=geometry))
 
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
-        """Run one trial of the loop model over this timestep, with the model solving for the injection pressure."""
+        """Run one trial of the loop model over this timestep, with the model solving for the injection pressure.
+
+        The loop's friction is left to ``accept_timestep``, since the model's well
+        profile is recorded only for the trial that is accepted.
+        """
         result = self.loop_model.solve(inlet, step.dt, P_outlet)
         return self._record_loop_state(
             inlet,
@@ -554,19 +693,53 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
         self.loop_model.state = copy.deepcopy(snapshot["model"])
 
     def accept_timestep(self) -> None:
-        """Keep the model's last trial for this timestep."""
+        """Keep the model's last trial for this timestep, and work out the loop's friction from its well profile.
+
+        A loop model's pressures mix the gravity head with friction, and the
+        contract reports no friction on its own, so tango works out the loop's
+        wall friction from the profile the model reports
+        (``profile_friction_loss_Pa``), which the wrapper's ``accept`` records.
+        The loop carries one mass rate all round, so every element of the
+        profile gets the accepted trial's. A model that reports no profile
+        leaves the friction unknown (NaN); see ``startup_friction_loss_Pa``.
+        """
         self.loop_model.accept()
+        profile = self.loop_model.state
+        s_nodes = profile.s_nodes.get_fresh()
+        if not s_nodes:
+            self.state.delta_p_friction.update(math.nan)
+            return
+        self.state.delta_p_friction.update(
+            profile_friction_loss_Pa(
+                s_nodes,
+                profile.P_nodes.get_fresh(),
+                profile.h_nodes.get_fresh(),
+                [self.state.mass_rate.get_fresh()] * (len(s_nodes) - 1),
+                diameter=self.injection_well.diameter,
+                roughness=self.injection_well.pipe_roughness,
+                friction_model=self.friction_model,
+                common=self.common,
+            ),
+        )
+
+    def startup_friction_loss_Pa(self) -> float:
+        """The loop's wall friction on its first step (Pa), worked out from the module's well profile.
+
+        Raises:
+            ConfigError: The module reports no well profile, so the friction
+                that sizes the pump starting the circuit's flow is unknown.
+        """
+        friction = super().startup_friction_loss_Pa()
+        if math.isnan(friction):
+            raise ConfigError(
+                f"grouped_subsurface: the {self.module} module reports no well profile, so tango cannot work "
+                "out the loop's friction to size the pump that starts the circuit's flow. Set the economic "
+                "component's startup_pump_sizing to none, or use a module that reports a well profile.",
+            )
+        return friction
 
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
         """Add the model's ``(state, history)`` pair to the loop's own."""
         pairs = super()._state_history_pairs()
         pairs.append((self.loop_model.state, self.loop_model.history))
         return pairs
-
-    def well_sections(self) -> list[WellSection]:
-        """Return the three segments as injection, horizontal and production sections (no downhole pumps)."""
-        roles = (WellRole.INJECTION, WellRole.HORIZONTAL, WellRole.PRODUCTION)
-        return [
-            WellSection(role, segment.well_length, segment.diameter)
-            for role, segment in zip(roles, self.segments(), strict=True)
-        ]

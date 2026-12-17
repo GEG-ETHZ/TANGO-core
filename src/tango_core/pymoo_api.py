@@ -1354,7 +1354,7 @@ class Minimization:
             )
             if not moved[i]:
                 continue  # bounds leave no room to move; nothing to judge
-            if len(moved[i]) == 2 and not any(moved[i].values()):  # noqa: PLR2004
+            if len(moved[i]) == 2 and not any(moved[i].values()):
                 inert.append(
                     f"{p.name} (baseline {x0[i]:.6g}, tried {', '.join(f'{v:.6g}' for v in tried[i])})",
                 )
@@ -1740,7 +1740,7 @@ class _Problem(ElementwiseProblem):
         )
 
     def _evaluate(self, x: list[float], out: dict[str, Any], *args: Any, **kwargs: Any) -> None:
-        f, g = self.mgr._evaluate_one(list(x))  # noqa: SLF001
+        f, g = self.mgr._evaluate_one(list(x))
         out["F"] = f
         out["G"] = g
 
@@ -2194,7 +2194,7 @@ def plot_pareto_parallel_coordinates_interactive(
 
     """
     try:
-        import plotly.graph_objects as go  # noqa: PLC0415
+        import plotly.graph_objects as go
     except ImportError:
         print(f"plotly not installed — skipping {out_path.name} (install with `uv sync --group dev`)")
         return False

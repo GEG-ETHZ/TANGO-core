@@ -159,7 +159,7 @@ def test_param_check_warns_on_one_sided_dead_param_at_a_bound(
     at_lower_bound = _param(name, path, (7.0e6, 9.0e6))  # AGS_direct_heat.yml sets 7 MPa
     m = _minimization("AGS_direct_heat.yml", [_param(*_MASS_RATE), at_lower_bound], tmp_path)
     with caplog.at_level(logging.WARNING, logger="tango_core.pymoo_api"):
-        m._check_param_sensitivity(_Problem(m))  # noqa: SLF001
+        m._check_param_sensitivity(_Problem(m))
     assert f"moving {name} up from its lower bound" in caplog.text
 
 
@@ -172,7 +172,7 @@ def test_param_check_can_be_turned_off(tmp_path: Path) -> None:
 def test_param_check_falls_back_to_bounds_midpoint_without_read(tmp_path: Path) -> None:
     """Without ParamSpec.read the baseline is the bounds midpoint, and the check still runs."""
     m = _minimization("AGS_direct_heat.yml", [_param(*_MASS_RATE, with_read=False)], tmp_path)
-    assert m._baseline_x()[0] == pytest.approx(30.0)  # noqa: SLF001
+    assert m._baseline_x()[0] == pytest.approx(30.0)
     m.run()
 
 
@@ -198,7 +198,7 @@ def test_non_finite_objective_counts_as_infeasible(tmp_path: Path) -> None:
     """A design whose objective is NaN (e.g. LCOE when net power <= 0) is a constraint violation, not a front member."""
     m = _minimization("AGS_direct_heat.yml", [_param(*_MASS_RATE)], tmp_path)
     m.objectives = [ObjectiveSpec(name="nan", evaluate=_NanObjective())]
-    _f, g = m._evaluate_one([30.0])  # noqa: SLF001
+    _f, g = m._evaluate_one([30.0])
     assert g[0] > 0
 
 
@@ -227,7 +227,7 @@ def test_param_check_skips_param_with_no_room(tmp_path: Path) -> None:
     ]["diameter"]
     pinned = _param("pinned_diameter_m", "components.injection_well.diameter", (diameter, diameter))
     m = _minimization("AGS_direct_heat.yml", [_param(*_MASS_RATE), pinned], tmp_path)
-    m._check_param_sensitivity(_Problem(m))  # noqa: SLF001
+    m._check_param_sensitivity(_Problem(m))
 
 
 def test_minimization_pickles_for_worker_processes(tmp_path: Path) -> None:
@@ -242,7 +242,7 @@ def test_minimization_pickles_for_worker_processes(tmp_path: Path) -> None:
     mgr = _minimization("hydro_ORC_electric.yml", [mass_rate], tmp_path)
     copy = pickle.loads(pickle.dumps(_Problem(mgr)))
     assert not any(isinstance(value, Workflow) for value in vars(copy.mgr).values())
-    f, g = copy.mgr._evaluate_one([30.0])  # noqa: SLF001
+    f, g = copy.mgr._evaluate_one([30.0])
     assert np.isfinite(f).all()
     assert g[0] <= 0
 
@@ -250,12 +250,12 @@ def test_minimization_pickles_for_worker_processes(tmp_path: Path) -> None:
 def test_evaluation_resolves_well_cells_for_its_own_length(tmp_path: Path) -> None:
     """A loop-length param gets the default resolution for the NEW length, not the base design's cell count."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "applications" / "opt_AGS_direct_heat"))
-    from opt_AGS_direct_heat import APP  # noqa: PLC0415
+    from opt_AGS_direct_heat import APP
 
     loop_length = next(p for p in APP.param_specs() if p.name == "loop_length_m")
     mgr = _minimization("AGS_direct_heat.yml", [loop_length], tmp_path)
     cfg = loop_length.apply(copy.deepcopy(mgr.base_cfg), 8000.0)
-    loop = Workflow(cfg)._orchestrator.components["horizontal_well"]  # noqa: SLF001
+    loop = Workflow(cfg)._orchestrator.components["horizontal_well"]
     assert loop.num_cells == 40
 
 
@@ -283,7 +283,7 @@ def test_ideal_distance_treats_a_constant_objective_as_zero() -> None:
 
 def test_archive_keeps_every_non_dominated_feasible_design_across_generations(tmp_path: Path) -> None:
     """report_archive's archive holds the non-dominated feasible designs of all generations, once each."""
-    from pymoo.core.population import Population  # noqa: PLC0415
+    from pymoo.core.population import Population
 
     mgr = _minimization("hydro_ORC_electric.yml", [_param(*_MASS_RATE)], tmp_path)
 
@@ -298,14 +298,14 @@ def test_archive_keeps_every_non_dominated_feasible_design_across_generations(tm
         F=np.array([[1.0, 4.0], [2.0, 3.0], [0.0, 0.0]]),
         G=np.array([*feasible, *feasible, *infeasible]),
     )
-    mgr._update_archive(algorithm)  # noqa: SLF001
+    mgr._update_archive(algorithm)
     # Generation 2: one design dominates [2, 3], one duplicates [1, 4], one extends the front.
     algorithm.off = Population.new(
         X=np.array([[21.0], [11.0], [40.0]]),
         F=np.array([[1.5, 2.5], [1.0, 4.0], [3.0, 1.0]]),
         G=np.array([*feasible, *feasible, *feasible]),
     )
-    mgr._update_archive(algorithm)  # noqa: SLF001
-    assert mgr._archive_f is not None  # noqa: SLF001
-    got = sorted(map(tuple, mgr._archive_f.tolist()))  # noqa: SLF001
+    mgr._update_archive(algorithm)
+    assert mgr._archive_f is not None
+    got = sorted(map(tuple, mgr._archive_f.tolist()))
     assert got == [(1.0, 4.0), (1.5, 2.5), (3.0, 1.0)]

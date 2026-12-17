@@ -87,9 +87,8 @@ def _param(name: str, bounds: tuple[float, float], *paths: str) -> ParamSpec:
 class _WellDiameterApply:
     """Picklable ``ParamSpec.apply`` for a wellbore diameter, set on every well segment in ``wells``.
 
-    ``reservoir.well_eff_diameter``, the average of the injection and
-    production well diameters, is derived from these
-    (``tango_core.workflows.linked_quantities``).
+    The fractured (``gringarten``) reservoir does not depend on well
+    diameter: its fracture flow has no near-wellbore term.
     """
 
     wells: tuple[str, ...]
@@ -159,8 +158,7 @@ def param_specs(bounds: dict[str, tuple[float, float]]) -> list[ParamSpec]:
 
     - ``production_well_diameter_m`` sets both production well sections
       together: ``DoubletEconomicComponent`` costs them as one well and
-      requires one diameter. ``reservoir.well_eff_diameter``, their
-      average, is derived from both.
+      requires one diameter.
     - ``surface_pipe_diameter_m`` sets both the surface pipe's friction
       pressure drop and its cost.
     """
@@ -232,7 +230,7 @@ class _NegativeProductionTemperatureEvaluate:
     """
 
     def __call__(self, wf: Workflow) -> float:
-        t_outlet_k: list[float] = wf._orchestrator.components["production_well_upper"].history.T_outlet  # noqa: SLF001
+        t_outlet_k: list[float] = wf._orchestrator.components["production_well_upper"].history.T_outlet
         return -(t_outlet_k[-1] - 273.15)
 
 

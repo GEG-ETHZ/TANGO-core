@@ -547,8 +547,9 @@ For a low-permeability reservoir the required injection pressure is much higher 
 can reach 15–20% of gross — large enough to determine whether a site is economically viable.
 Getting this right matters most exactly where the resource is marginal.
 
-Production-well pump electricity is now wired to `DoubletEconomicComponent`
-(`_production_pump_parasitic_power`, `src/tango_core/components/economic/doublet.py`).
+Production-well pump electricity is now wired to `DoubletEconomicComponent`: each pumped
+production well reports it as the `parasitic_power_W` of a `downhole_pump` cost item
+(`WellComponent._downhole_pump_item`, `src/tango_core/components/well/base.py`).
 Injection-well pump electricity is not yet wired to any `EconomicComponent` —
 it remains a `TODO` placeholder (see `LumpedProductionWellWithPump` /
 demo plots for where the zero shows up today).
@@ -594,7 +595,20 @@ goal is a general modeling/scripting-bridge tool, not only a SaaS-tier feature.
 
 Moved to [GitHub #102](https://github.com/GEG-ETHZ/TANGO-core/issues/102), which holds the full design text and the first step taken toward it (the `grouped_subsurface` component).
 
-#### Object-oriented per-component economics — capex/opex/periodic cost tiers (alternative to a centralized economic component) — parked, needs careful thought
+#### Object-oriented per-component economics — capex/opex/periodic cost tiers (alternative to a centralized economic component) — adopted for capex and O&M
+
+**Adopted by `add-component-costs` (2026-12).** FlexGEO needs components
+that are not TESPy networks costed (the RevORC surface, models behind the
+wrapper base), so the decision below to keep the central component was
+revisited. Each component now reports its own `cost_items` and, for wells,
+`drilling_quantities`; the asset-group question is answered by pricing
+drilling per asset group in the economic component, which keeps project
+costs and financing. The surface-plant and permitting/exploration questions
+raised below were settled the same way: `GraphSurface` reports items from
+its node history, and permitting and exploration stay central. The periodic
+tier is not built: each cost will be discounted in its own year, as its own
+change (`add-component-costs` design D8). The note below is kept as the
+record of the earlier decision.
 
 Raised 2026-08-17 while fixing `DoubletEconomicComponent`'s (`components/economic/
 doublet.py`) well-costing logic (it was crashing on `opt_AGS_direct_heat`'s
@@ -627,9 +641,9 @@ should be three methods, not two:
 The aggregator (whichever shape it ends up taking — the tree-walk sketched
 below, or the centralized component) needs a notion of *which year* it's
 computing for to evaluate the periodic term (`year % N == 0`), which neither
-`capex()` nor `opex()` need — `_total_project_years` already exists
-(`DoubletEconomicComponent._total_project_years`) but is only ever used as a
-single scalar (the CRF/discounting term over the whole horizon), never
+`capex()` nor `opex()` need — the project lifetime already reaches the
+economic component (the `lifetime` argument of `EconomicComponent.solve`) but
+is only ever used as a single scalar (the CRF/discounting term over the whole horizon), never
 walked year-by-year. Whether periodic costs get discounted-and-summed
 analytically (closed form, like CRF) or need an actual per-year loop is
 itself an open question the eventual design needs to answer, not something
