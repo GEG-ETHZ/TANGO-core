@@ -8,6 +8,7 @@ Generated from the Google-style docstrings in `src/tango_core/` by [mkdocstrings
 | [Components](components.md) | `tango_core.components` | `COMPONENT_REGISTRY`, `GraphSurface`, `DoubletEconomicComponent` |
 | [Orchestrators](orchestrators.md) | `tango_core.orchestrators` | `SystemDirect`, `SystemBCIteration` |
 | [Workflow](workflows.md) | `tango_core.workflows` | `Workflow` |
+| [Config tools](config-tools.md) | `tango_core.config` | `resolve_linked_quantities` |
 | [Optimization](optimization.md) | `tango_core.pymoo_api` | `Minimization` |
 | [CLI and export](cli.md) | `tango_core.cli`, `tango_core.results_export` | `main`, `write_results` |
 

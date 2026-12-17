@@ -86,7 +86,7 @@ class _DepthApply:
     """Picklable ``ParamSpec.apply`` for the loop's depth, i.e. the injection well's length.
 
     The production well's length and the horizontal well's starting depth
-    are derived from it (``tango_core.workflows.linked_quantities``). The length
+    are derived from it (``tango_core.config.linked_quantities``). The length
     changes through ``set_well_length`` with ``KEEP_CELL_LENGTH``, so the
     well's axial resolution stays what the config asked for (or the
     default) instead of stretching a fixed cell count over the new length.
