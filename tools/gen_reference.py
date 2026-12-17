@@ -282,9 +282,14 @@ def block_outputs_text(cls: type[BaseModel]) -> str:
         history_cls = model.model_fields["history"].annotation
         state_cls = model.model_fields["state"].annotation if "state" in model.model_fields else None
         state_cls = state_cls if isinstance(state_cls, type) else None
-        rows = (
-            history_rows(history_cls, f"<name>.{name}_", state_cls) if isinstance(history_cls, type) else []
+        # A wrapper whose records are named after the module it reaches (its ``output_name``, as
+        # results_export writes them) gets ``<module>`` in its columns, not its field's name.
+        prefix = (
+            "<name>.<module>_"
+            if isinstance(getattr(model, "output_name", None), property)
+            else f"<name>.{name}_"
         )
+        rows = history_rows(history_cls, prefix, state_cls) if isinstance(history_cls, type) else []
         if rows:
             text += (
                 f"`{name}:` block (`{model.__name__}`):\n\n| Column | Meaning |\n|---|---|\n"

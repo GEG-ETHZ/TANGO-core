@@ -154,3 +154,16 @@ def test_smry_csv_has_a_column_per_loop_model_statistic(
         [1.0] * _N_TSTEPS_FAST,
     )
     assert "grouped_subsurface.raft_dt_min_proceeds [-]" in rows[0]
+
+
+def test_the_outputs_reference_names_a_loop_models_columns_after_its_module() -> None:
+    """The generated reference writes a loop model's columns as the export does: ``<name>.<module>_<value>``."""
+    reference = (
+        _TEMPLATES_DIR.parent / "docs" / "reference" / "generated" / "outputs-grouped_subsurface.md"
+    ).read_text(
+        encoding="utf-8",
+    )
+
+    assert "`<name>.<module>_P_inlet`" in reference
+    assert "`<name>.<module>_<statistic>`" in reference
+    assert "loop_model_" not in reference

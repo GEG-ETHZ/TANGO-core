@@ -18,15 +18,15 @@
 
 | Column | Meaning |
 |---|---|
-| `<name>.loop_model_P_inlet` | Pressure (Pa) at the well inlet (injection wellhead), solved by the model. |
-| `<name>.loop_model_T_inlet` | Temperature (K) at the well inlet (set by tango). |
-| `<name>.loop_model_mass_rate_inlet` | Mass flow (kg/s) into the well inlet (set by tango: the loop's mass rate). |
-| `<name>.loop_model_P_outlet` | Pressure (Pa) at the well outlet (production wellhead; set by tango: `target_extraction_pressure`). |
-| `<name>.loop_model_T_outlet` | Temperature (K) at the well outlet, solved by the model. |
-| `<name>.loop_model_mass_rate_outlet` | Mass flow (kg/s) out of the well outlet, solved by the model. |
-| `<name>.loop_model_trial_solves` | Model solves this timestep took, one per tango injection-enthalpy iteration. |
-| `<name>.loop_model_solve_seconds` | Wall time (s) of all of this timestep's model trials, including the backend's checks. |
-| `<name>.loop_model_<statistic>` | The model's own statistics of the accepted trial, under the model's names and units. |
+| `<name>.<module>_P_inlet` | Pressure (Pa) at the well inlet (injection wellhead), solved by the model. |
+| `<name>.<module>_T_inlet` | Temperature (K) at the well inlet (set by tango). |
+| `<name>.<module>_mass_rate_inlet` | Mass flow (kg/s) into the well inlet (set by tango: the loop's mass rate). |
+| `<name>.<module>_P_outlet` | Pressure (Pa) at the well outlet (production wellhead; set by tango: `target_extraction_pressure`). |
+| `<name>.<module>_T_outlet` | Temperature (K) at the well outlet, solved by the model. |
+| `<name>.<module>_mass_rate_outlet` | Mass flow (kg/s) out of the well outlet, solved by the model. |
+| `<name>.<module>_trial_solves` | Model solves this timestep took, one per tango injection-enthalpy iteration. |
+| `<name>.<module>_solve_seconds` | Wall time (s) of all of this timestep's model trials, including the backend's checks. |
+| `<name>.<module>_<statistic>` | The model's own statistics of the accepted trial, under the model's names and units. |
 
 ### `grouped_subsurface` · `numerical` → `NumericalGroupedSubsurface`
 
