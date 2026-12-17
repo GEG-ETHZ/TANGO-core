@@ -36,7 +36,7 @@ The test suite checks that TANGO's building blocks behave as specified and that 
 
 | Trigger | Command | Covers |
 |---|---|---|
-| GitHub Actions CI (pull requests, `main`) | `uv run python -X warn_default_encoding -m pytest -m "not slow and not perf" tests/` | The pre-push selection, on Linux, macOS, and Windows |
+| GitHub Actions CI (pull requests, `main`) | `uv run python -X warn_default_encoding -m pytest -m "not slow and not perf" tests/ -n auto`, with `OMP_NUM_THREADS=1` and `PYTHONWARNDEFAULTENCODING=1` (`.github/workflows/tests.yml` says why) | The pre-push selection, on Linux, macOS, and Windows, on every core of the runner |
 | GitHub Actions CI, RAFT job (pushes to `main`/`develop`, manual run) | The CI selection with RAFT installed, then `tests/regtest/test_raft_integration.py` | The pre-push selection plus one year on the real RAFT, on Linux |
 | Pre-push hook | `uv run python -X warn_default_encoding -m pytest -m "not perf and not slow"` | Unit and regression tests, without `slow` and `perf` |
 | Release-tag push | `just test --all` (enforced by `tools/check_full_tests_before_tag_push.py`) | Everything; refuses to run without RAFT (`just setup-raft`) |
