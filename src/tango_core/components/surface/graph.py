@@ -1386,6 +1386,27 @@ class GraphSurface(SurfaceComponent):
             else:
                 conn.set_attr(**{tespy_attr: float(value)})
 
+    def node_fluids(self) -> dict[str, str]:
+        """The fluid each recorded connection state carries, by its key in ``node_detail``/``node_history``.
+
+        The keys are those ``_collect_node_detail`` gives a node's outgoing
+        connections: the bare node name for one outgoing connection, else
+        ``"<node>:<port>"`` per connection. A node without an outgoing
+        connection (the ``outlet`` sink) has none.
+
+        The fluid is read off the live TESPy connection, which is
+        authoritative. It cannot be read off the config: ``fluid_out<N>``
+        appears only on the one node that introduces a secondary loop, not
+        on every node that carries its fluid.
+        """
+        fluids: dict[str, str] = {}
+        for name, node in self._nodes.items():
+            outgoing = [c for c in self._conns if c.source is node]
+            for conn in outgoing:
+                key = name if len(outgoing) == 1 else f"{name}:{conn.source_id}"
+                (fluids[key],) = conn.fluid.val.keys()
+        return fluids
+
     def _collect_node_detail(self) -> dict[str, dict[str, float]]:
         """Snapshot every node's P/Q (if present) and every outgoing connection's T/p/m/h.
 
