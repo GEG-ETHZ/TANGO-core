@@ -12,6 +12,7 @@ from tango_module_sdk.conformance import ConformanceError, PlantCase, check_surf
 from tango_module_sdk.contract.surface_plant import (
     OperatingPoint,
     OperatingPoints,
+    PlantInput,
     PlantMode,
     PlantResults,
     PlantSettings,
@@ -58,9 +59,9 @@ class LinearPlant:
             modes=self.modes(),
             required_inputs={
                 PlantMode.POWER: [
-                    "brine_inlet_temperature",
-                    "brine_available_mass_rate",
-                    "brine_min_outlet_temperature",
+                    PlantInput.BRINE_INLET_TEMPERATURE,
+                    PlantInput.BRINE_AVAILABLE_MASS_RATE,
+                    PlantInput.BRINE_MIN_OUTLET_TEMPERATURE,
                 ],
                 PlantMode.OFF: [],
             },

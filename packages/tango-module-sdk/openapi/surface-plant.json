@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "TANGO surface-plant contract",
-    "version": "2.0"
+    "version": "3.0"
   },
   "paths": {
     "/v1/info": {
@@ -390,9 +390,8 @@
       "InputRange": {
         "properties": {
           "input": {
-            "type": "string",
-            "title": "Input",
-            "description": "The input's field name in ``OperatingPoint``."
+            "$ref": "#/components/schemas/PlantInput",
+            "description": "The input the range bounds."
           },
           "minimum": {
             "type": "number",
@@ -594,6 +593,21 @@
         "title": "PlantEvaluateResponse",
         "description": "The results of one evaluation."
       },
+      "PlantInput": {
+        "type": "string",
+        "enum": [
+          "brine_inlet_temperature",
+          "brine_inlet_pressure",
+          "brine_available_mass_rate",
+          "brine_min_outlet_temperature",
+          "ambient_temperature",
+          "heat_demand",
+          "sink_supply_temperature",
+          "sink_return_temperature"
+        ],
+        "title": "PlantInput",
+        "description": "An input of an operating point, by its ``OperatingPoint`` field: what a module's settings name.\n\nEvery field of ``OperatingPoint`` but ``mode`` is one, so a module names an input by type\nand a misspelled name is refused where it enters."
+      },
       "PlantMode": {
         "type": "string",
         "enum": [
@@ -672,7 +686,7 @@
           "required_inputs": {
             "additionalProperties": {
               "items": {
-                "type": "string"
+                "$ref": "#/components/schemas/PlantInput"
               },
               "type": "array"
             },
@@ -681,7 +695,7 @@
             },
             "type": "object",
             "title": "Required Inputs",
-            "description": "For each supported mode, the ``OperatingPoint`` fields a point in that mode must give."
+            "description": "For each supported mode, the inputs a point in that mode must give."
           },
           "validity": {
             "additionalProperties": {

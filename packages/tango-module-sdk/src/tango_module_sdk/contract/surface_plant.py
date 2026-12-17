@@ -56,13 +56,30 @@ class PlantSetup(BaseModel):
     """The brine, by TANGO's fluid name (``common.fluid_name``), for example ``"H2O"``."""
 
 
+class PlantInput(StrEnum):
+    """An input of an operating point, by its ``OperatingPoint`` field: what a module's settings name.
+
+    Every field of ``OperatingPoint`` but ``mode`` is one, so a module names an input by type
+    and a misspelled name is refused where it enters.
+    """
+
+    BRINE_INLET_TEMPERATURE = "brine_inlet_temperature"
+    BRINE_INLET_PRESSURE = "brine_inlet_pressure"
+    BRINE_AVAILABLE_MASS_RATE = "brine_available_mass_rate"
+    BRINE_MIN_OUTLET_TEMPERATURE = "brine_min_outlet_temperature"
+    AMBIENT_TEMPERATURE = "ambient_temperature"
+    HEAT_DEMAND = "heat_demand"
+    SINK_SUPPLY_TEMPERATURE = "sink_supply_temperature"
+    SINK_RETURN_TEMPERATURE = "sink_return_temperature"
+
+
 class InputRange(BaseModel):
     """The range of one input within which a module's results are valid; endpoints included."""
 
     model_config = MESSAGE_CONFIG
 
-    input: str
-    """The input's field name in ``OperatingPoint``."""
+    input: PlantInput
+    """The input the range bounds."""
     minimum: float
     """Lower end, in the input's SI unit."""
     maximum: float
@@ -82,8 +99,8 @@ class PlantSettings(BaseModel):
     """What one unit of the plant is, in words, for example one nominal module of a given size."""
     modes: list[PlantMode]
     """The modes the module supports; ``off`` is always among them."""
-    required_inputs: dict[PlantMode, list[str]]
-    """For each supported mode, the ``OperatingPoint`` fields a point in that mode must give."""
+    required_inputs: dict[PlantMode, list[PlantInput]]
+    """For each supported mode, the inputs a point in that mode must give."""
     validity: dict[PlantMode, list[InputRange]]
     """For each supported mode, the declared range of each bounded input, in SI units."""
 
@@ -174,7 +191,7 @@ class PlantResults(BaseModel):
 
 SURFACE_PLANT = ContractSpec(
     name="surface-plant",
-    version=ContractVersion(major=2, minor=0),
+    version=ContractVersion(major=3, minor=0),
     trial_mode=TrialMode.STATELESS,
     setup=PlantSetup,
     settings=PlantSettings,

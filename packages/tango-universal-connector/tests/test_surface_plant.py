@@ -23,6 +23,7 @@ from tango_module_sdk.contract.surface_plant import (
     InputRange,
     OperatingPoint,
     OperatingPoints,
+    PlantInput,
     PlantMode,
     PlantResults,
     PlantSettings,
@@ -36,10 +37,10 @@ from tango_universal_connector.plant_client import HttpSurfacePlantBackend, conn
 STAND_IN_CONFIG = "stand_in_plant.yaml"
 """The only config file the stand-in module knows."""
 POWER_INPUTS = [
-    "brine_inlet_temperature",
-    "brine_inlet_pressure",
-    "brine_available_mass_rate",
-    "ambient_temperature",
+    PlantInput.BRINE_INLET_TEMPERATURE,
+    PlantInput.BRINE_INLET_PRESSURE,
+    PlantInput.BRINE_AVAILABLE_MASS_RATE,
+    PlantInput.AMBIENT_TEMPERATURE,
 ]
 CP_BRINE = 4200.0
 """The stand-in's brine heat capacity (J/(kg K))."""
@@ -65,7 +66,9 @@ class StandInPlant:
             modes=[PlantMode.POWER, PlantMode.OFF],
             required_inputs={PlantMode.POWER: POWER_INPUTS, PlantMode.OFF: []},
             validity={
-                PlantMode.POWER: [InputRange(input="brine_inlet_temperature", minimum=360.0, maximum=400.0)],
+                PlantMode.POWER: [
+                    InputRange(input=PlantInput.BRINE_INLET_TEMPERATURE, minimum=360.0, maximum=400.0),
+                ],
             },
         )
 
@@ -156,7 +159,7 @@ def test_over_http_the_results_equal_the_modules_own() -> None:
 def test_the_session_reports_the_modules_settings_and_bounds(plant: HttpSurfacePlantBackend) -> None:
     """``bounds`` gives the validity the module reported when the session opened."""
     assert plant.bounds() == {
-        PlantMode.POWER: [InputRange(input="brine_inlet_temperature", minimum=360.0, maximum=400.0)],
+        PlantMode.POWER: [InputRange(input=PlantInput.BRINE_INLET_TEMPERATURE, minimum=360.0, maximum=400.0)],
     }
 
 

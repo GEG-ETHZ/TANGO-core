@@ -24,6 +24,7 @@ from tango_module_sdk.contract.subsurface_loop import (
 from tango_module_sdk.contract.surface_plant import (
     InputRange,
     OperatingPoints,
+    PlantInput,
     PlantMode,
     PlantResults,
     PlantSettings,
@@ -34,7 +35,7 @@ from tango_module_sdk.modules import SubsurfaceLoopModule, SurfacePlantModule
 
 FIXED_NET_POWER_W = 1.0e6
 """The net electric power (W) the fixed plant answers every point with."""
-FIXED_PLANT_RANGE = InputRange(input="brine_inlet_temperature", minimum=350.0, maximum=450.0)
+FIXED_PLANT_RANGE = InputRange(input=PlantInput.BRINE_INLET_TEMPERATURE, minimum=350.0, maximum=450.0)
 """The one range the fixed plant declares for ``power``."""
 MISSING_TEMPLATE = "missing.yaml"
 """A template the fixed plant cannot find."""
@@ -62,7 +63,7 @@ class FixedPlant:
             model_version="1",
             unit="one fixed unit",
             modes=[PlantMode.POWER, PlantMode.OFF],
-            required_inputs={PlantMode.POWER: ["brine_inlet_temperature"], PlantMode.OFF: []},
+            required_inputs={PlantMode.POWER: [PlantInput.BRINE_INLET_TEMPERATURE], PlantMode.OFF: []},
             validity={PlantMode.POWER: [FIXED_PLANT_RANGE], PlantMode.OFF: []},
         )
 
