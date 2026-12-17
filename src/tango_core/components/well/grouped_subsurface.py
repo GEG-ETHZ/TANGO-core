@@ -33,7 +33,7 @@ The loop's geometry is given as three segment blocks, each a well config::
 The production well's length and the horizontal well's ``wellhead_depth``
 both equal the injection well's length, and ``layout.well_spacing`` equals
 the horizontal well's length; these are derived (see
-``tango_core.workflows.linked_quantities``). The loop sets each segment's
+``tango_core.config.linked_quantities``). The loop sets each segment's
 ``common``, circuit indices, ``save_interval`` and
 ``angle_from_vert_deg`` itself, so a segment block may not give them.
 
@@ -586,7 +586,7 @@ class WellSegment(BaseModel):
     wellhead_depth: float = Field(default=0.0, frozen=True)
     """True vertical depth (m) of the segment's shallow end; for the horizontal
     well, derived from the injection well's length (see
-    ``tango_core.workflows.linked_quantities``)."""
+    ``tango_core.config.linked_quantities``)."""
 
 
 class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
