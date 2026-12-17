@@ -132,7 +132,8 @@ def raft_timestep_error() -> type[Exception]:
     """Return ``geg_raft.subsurface.TimestepError`` (RAFT failed to converge at its minimum timestep)."""
     from geg_raft.subsurface import TimestepError  # optional dependency
 
-    return TimestepError
+    error: type[Exception] = TimestepError  # typed here: without RAFT installed, mypy sees Any
+    return error
 
 
 class RaftBackend:
