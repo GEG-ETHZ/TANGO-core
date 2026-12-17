@@ -1,15 +1,16 @@
 # tango format — Advanced Geothermal System (AGS), binary (ORC) power
 # extraction, with the subsurface loop (injection well, horizontal well,
-# production well and the surrounding rock) simulated by RAFT: the raft
-# variant of grouped_subsurface (see tango_core.external.raft_wrapper). Needs
-# RAFT installed: in your own project
-# `uv add "geg-raft @ git+https://github.com/GEG-ETHZ/RAFT@v0.2.1"`, in a source
-# checkout `just setup-raft`. Run it from the folder that holds templates/.
+# production well and the surrounding rock) simulated by RAFT: the external
+# variant of grouped_subsurface with the RAFT module (modules/raft). Needs the
+# RAFT module with RAFT installed: in a source checkout `just setup-raft`. The
+# modules file says how RAFT runs; from a checkout's root, in tango's process:
+#
+#   uv run tango_core run templates/AGS_ORC_electric_raft.yml --no-save --modules modules/modules.yml
 #
 # The same hypothetical site and plant as
 # AGS_ORC_electric_grouped_subsurface.yml (the numerical variant); only the
 # subsurface model differs, so the two can be compared directly. RAFT's own
-# config template and mesh live in templates/raft/ (made by hand with
+# config template and mesh live in modules/raft/templates/ (made by hand with
 # RAFT's developer); the wrapper checks that the template's rock
 # properties, initial temperatures and well alignment agree with this file.
 #
@@ -75,17 +76,17 @@ economic:
 components:
 
   grouped_subsurface:
-    # The whole subsurface loop as one component, simulated by RAFT (see
-    # tango_core.components.well.grouped_subsurface and
-    # tango_core.external.raft_wrapper). The segment lengths must match the well
-    # alignment in RAFT's template, which its mesh is built for.
+    # The whole subsurface loop as one component, simulated by the RAFT module
+    # (see tango_core.components.well.grouped_subsurface). The segment lengths
+    # must match the well alignment in RAFT's template, which its mesh is built for.
     type: grouped_subsurface
-    variant: raft
-    raft:
-      template: templates/raft/config_example_AGS_coupled_single.yaml  # relative to the working directory
-      # verbosity: lite  # RAFT's own console output: quiet (default), lite (one line
-      #                  # per internal RAFT timestep), or full (everything RAFT
-      #                  # prints, including each timestep's extrapolation error)
+    variant: external
+    module: raft               # the name the RAFT module (tango-raft-module) registers
+    template: config_example_AGS_coupled_single.yaml  # in RAFT's template folder, which the modules file gives
+    # RAFT's own console output is quiet unless asked, apart from tango's
+    # --log-level: `--module-log-level raft=DEBUG` shows everything RAFT prints
+    # (each timestep's extrapolation error included), raft=INFO one line per
+    # internal RAFT timestep.
     component_idx: 0           # circuit entry — where the solve pass begins each timestep
     prev: 1
     next: 1

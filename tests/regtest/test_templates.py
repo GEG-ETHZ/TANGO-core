@@ -39,6 +39,8 @@ from typing import Any
 import pytest
 
 from tango_core.components.well.grouped_subsurface import NumericalGroupedSubsurface
+from tango_core.external.module_servers import using_modules
+from tango_core.external.modules_file import ModulesFile
 from tango_core.workflows.workflow import Workflow
 
 TEMPLATES_DIR = Path(__file__).parents[2] / "templates"
@@ -118,11 +120,12 @@ def test_template_full_run(
     """Run one templates/*.yml at its own full sim_config.num_tsteps and check it."""
     if filename in _NEEDS_RAFT:
         pytest.importorskip("geg_raft")
-    # RAFT's config template is given relative to the repository root.
+    # The checkout's modules file gives RAFT's template folder relative to the repository root.
     monkeypatch.chdir(TEMPLATES_DIR.parent)
     path = TEMPLATES_DIR / filename
-    wf = Workflow.from_file(path)
-    wf.run()
+    with using_modules(ModulesFile.from_file(TEMPLATES_DIR.parent / "modules" / "modules.yml")):
+        wf = Workflow.from_file(path)
+        wf.run()
 
     comps = _components(wf)
     inj = _injection_well(comps)

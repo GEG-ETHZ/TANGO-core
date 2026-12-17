@@ -39,7 +39,12 @@ from pathlib import Path
 
 from tango_core import __version__, phase_diagrams, results_export
 from tango_core.core.errors import ConfigError, TangoError
+from tango_core.external.in_process import DEFAULT_MODULE_LOG_LEVEL
+from tango_core.external.module_log_levels import request_module_log_levels
+from tango_core.external.module_servers import using_modules
+from tango_core.external.modules_file import ModulesFile
 from tango_core.workflows.workflow import Workflow
+from tango_module_sdk.contract.envelope import LogLevel
 
 _AVAILABLE_APPS = frozenset(
     {
@@ -53,6 +58,30 @@ _AVAILABLE_APPS = frozenset(
 # [tool.hatch.build.targets.wheel.force-include] entries for them
 
 _LICENSE_NOTICE = "Copyright 2025 ETH Zurich. Licensed under the Apache License, Version 2.0."
+
+
+def add_modules_argument(parser: argparse.ArgumentParser) -> None:
+    """Add ``--modules``, the modules file, to ``parser``."""
+    parser.add_argument(
+        "--modules",
+        type=Path,
+        default=None,
+        metavar="MODULES_FILE",
+        help=(
+            "The modules file: per module the config uses, how it runs (in_process, start_server "
+            "or running_server) and its template folder. A config with an external module needs "
+            "it; servers TANGO starts stop when the run ends (see tango_core.external.modules_file)."
+        ),
+    )
+
+
+def read_modules_file(path: Path | None) -> ModulesFile | None:
+    """Return the modules file at ``path``, or ``None`` without one.
+
+    Raises:
+        ConfigError: The file cannot be read or is not a modules file.
+    """
+    return None if path is None else ModulesFile.from_file(path)
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -166,6 +195,21 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Write nothing to disk (tests, quick checks). Either this or --save-dir is required.",
     )
+    add_modules_argument(run_p)
+    run_p.add_argument(
+        "--module-log-level",
+        action="append",
+        type=module_log_level_argument,
+        default=[],
+        metavar="MODULE=LEVEL",
+        help=(
+            "How much the module MODULE logs, apart from --log-level: one of "
+            f"{', '.join(level.value for level in LogLevel)}, e.g. raft=DEBUG for all of RAFT's "
+            "output. MODULE is an installed module or one the modules file names. Repeat for each "
+            "module. It holds in tango's process and on a module's server. "
+            f"Default: {DEFAULT_MODULE_LOG_LEVEL.value} in process, the server's own level on a server."
+        ),
+    )
     run_p.add_argument(
         "--phase-diagram-config",
         default=None,
@@ -200,15 +244,17 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="INPUT_FILE",
         help="Path to the tango YAML input file to validate.",
     )
+    add_modules_argument(val_p)
 
     # ---- init ----
     init_p = sub.add_parser(
         "init",
         allow_abbrev=False,
-        help="Copy the bundled templates and applications into a local directory.",
+        help="Copy the bundled templates, module files and applications into a local directory.",
         description=(
-            "Copy tango's bundled templates/ and every applications/ "
-            "pipeline into DEST (created if needed) as a starting point for "
+            "Copy tango's bundled templates/, the RAFT example's module files "
+            "(modules/: the modules file and RAFT's template and mesh) and every "
+            "applications/ pipeline into DEST (created if needed) as a starting point for "
             "your own analysis. Anything that already exists under DEST is "
             "left as-is (not overwritten, not an error), so re-running init "
             "is always safe -- e.g. to pull down applications/ after an "
@@ -239,7 +285,7 @@ def _build_parser() -> argparse.ArgumentParser:
     init_p.add_argument(
         "--no-apps",
         action="store_true",
-        help="Copy only templates/, skipping applications/ entirely.",
+        help="Copy only templates/ and modules/, skipping applications/ entirely.",
     )
     init_p.add_argument(
         "--list-apps",
@@ -248,6 +294,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     return parser
+
+
+def module_log_level_argument(text: str) -> tuple[str, LogLevel]:
+    """Return the module name and level of a ``--module-log-level`` value, ``MODULE=LEVEL``.
+
+    Raises:
+        argparse.ArgumentTypeError: ``text`` is not a name, ``=`` and a level.
+    """
+    name, separator, level = text.partition("=")
+    levels = [member.value for member in LogLevel]
+    if not separator or not name or level.upper() not in levels:
+        raise argparse.ArgumentTypeError(f"expected MODULE=LEVEL with LEVEL one of {levels}, got {text!r}")
+    return name, LogLevel(level.upper())
 
 
 def _configure_logging(level: str) -> None:
@@ -287,6 +346,26 @@ def _cmd_run(args: argparse.Namespace, log_level: str) -> int:
             logger.error("Phase diagram config error: %s", exc)
             return 1
 
+    try:
+        modules = read_modules_file(args.modules)
+        request_module_log_levels(
+            dict(args.module_log_level),
+            in_modules_file=() if modules is None else modules.root.keys(),
+        )
+    except ConfigError as exc:
+        logger.error("Configuration error: %s", exc)
+        return 1
+    with using_modules(modules):
+        return _run_workflow(args, phase_config)
+
+
+def _run_workflow(args: argparse.Namespace, phase_config: phase_diagrams.PhaseDiagramConfig | None) -> int:
+    """Build, run and save the workflow of ``args.input_file``, with the run's modules in force.
+
+    Returns:
+        Exit code: 0 on success, 1 on a configuration error, 2 on a simulation error.
+    """
+    logger = logging.getLogger(__name__)
     try:
         wf = Workflow.from_file(args.input_file)
     except ConfigError as exc:
@@ -331,7 +410,8 @@ def _cmd_validate(args: argparse.Namespace, log_level: str) -> int:
     logger.info("Validating: %s", args.input_file)
 
     try:
-        Workflow.from_file(args.input_file)
+        with using_modules(read_modules_file(args.modules)):
+            Workflow.from_file(args.input_file)
         logger.info("OK — input file is valid.")
         return 0
     except (ConfigError, Exception) as exc:
@@ -377,32 +457,36 @@ def _cmd_init(args: argparse.Namespace, log_level: str) -> int:
                 logger.error("%s already exists -- remove it or choose a different DEST.", target)
                 return 1
 
+    copy_shipped(("templates",), templates_dest)
+    copy_shipped(("modules",), args.dest / "modules")
+    for app, app_dest in zip(apps, app_targets, strict=True):
+        copy_shipped(("applications", app), app_dest)
+
+    print(f"tango_core run {templates_dest / 'hydro_sf_electric.yml'} --save-dir results/")
+    print(
+        "With RAFT and the RAFT module installed, from DEST: "
+        "tango_core run templates/AGS_ORC_electric_raft.yml --save-dir results/ --modules modules/modules.yml",
+    )
+    return 0
+
+
+def copy_shipped(parts: tuple[str, ...], dest: Path) -> None:
+    """Copy the folder the package ships at ``tango_core/<parts>`` to ``dest``, unless ``dest`` exists."""
+    logger = logging.getLogger(__name__)
+    if dest.exists():
+        logger.info("%s already exists -- leaving it as-is.", dest)
+        return
     # NOT importlib.resources.files("tango_core.templates") -- templates/
     # has no __init__.py, so Python treats it as an implicit namespace package,
     # and importlib.resources.as_file() cannot materialize a namespace
     # package's MultiplexedPath as a directory (tries to read it as a single
     # file's bytes, raising FileNotFoundError). Resolving it as a subdirectory
-    # of the real tango package (which has __init__.py) avoids that path --
-    # same reasoning applies to each applications/<app> copy below.
-    if templates_dest.exists():
-        logger.info("%s already exists -- leaving it as-is.", templates_dest)
-    else:
-        src = importlib.resources.files("tango_core") / "templates"
-        with importlib.resources.as_file(src) as src_path:
-            shutil.copytree(src_path, templates_dest)
-        logger.info("Copied templates to %s", templates_dest)
-
-    for app, app_dest in zip(apps, app_targets, strict=True):
-        if app_dest.exists():
-            logger.info("%s already exists -- leaving it as-is.", app_dest)
-            continue
-        src = importlib.resources.files("tango_core") / "applications" / app
-        with importlib.resources.as_file(src) as src_path:
-            shutil.copytree(src_path, app_dest)
-        logger.info("Copied applications/%s to %s", app, app_dest)
-
-    print(f"tango_core run {templates_dest / 'hydro_sf_electric.yml'} --save-dir results/")
-    return 0
+    # of the real tango package (which has __init__.py) avoids that path; the
+    # same holds for modules/ and each applications/<app>.
+    src = importlib.resources.files("tango_core").joinpath(*parts)
+    with importlib.resources.as_file(src) as src_path:
+        shutil.copytree(src_path, dest)
+    logger.info("Copied %s to %s", "/".join(parts), dest)
 
 
 def main() -> None:

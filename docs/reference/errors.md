@@ -16,13 +16,13 @@ A failure happens at one of three stages:
 
 | Class | Stage | Raised in | Cause |
 |---|---|---|---|
-| [`ConfigError`](core.md#tango_core.core.errors.ConfigError) | load; run, for a check that needs solved values; optimization | `workflows/`, `core/component.py`, `components/`, `orchestrators/`, `external/raft_wrapper.py`, `phase_diagrams.py`, `pymoo_api.py` | config |
+| [`ConfigError`](core.md#tango_core.core.errors.ConfigError) | load; run, for a check that needs solved values; optimization | `workflows/`, `core/component.py`, `components/`, `orchestrators/`, `external/`, `phase_diagrams.py`, `pymoo_api.py` | config |
 | [`InertParameterError`](core.md#tango_core.core.errors.InertParameterError)<br/>a `ConfigError` | optimization | `pymoo_api.py` | optimization setup |
-| [`ConvergenceError`](core.md#tango_core.core.errors.ConvergenceError) | run | `core/numerics.py`, `orchestrators/system_bc_iteration.py`, `components/well/grouped_subsurface.py`, `external/raft_wrapper.py` | config |
+| [`ConvergenceError`](core.md#tango_core.core.errors.ConvergenceError) | run | `core/numerics.py`, `orchestrators/system_bc_iteration.py`, `components/well/grouped_subsurface.py`, `external/in_process.py` (a module's convergence failure) | config |
 | [`TESPyConvergenceError`](core.md#tango_core.core.errors.TESPyConvergenceError)<br/>a `TESPyError` and a `ConvergenceError` | run | `components/surface/graph.py` | config |
 | [`TESPyCoolPropError`](core.md#tango_core.core.errors.TESPyCoolPropError)<br/>a `TESPyError` and a `CoolPropError` | run | `components/surface/graph.py` | config |
 | [`CoolPropError`](core.md#tango_core.core.errors.CoolPropError) | run | `core/fluid_state.py`; the orchestrators add the step and the component | config |
-| [`SaturationError`](core.md#tango_core.core.errors.SaturationError) | run | `components/well/numerical.py`, `external/raft_wrapper.py` | config |
+| [`SaturationError`](core.md#tango_core.core.errors.SaturationError) | run | `components/well/numerical.py`, `external/loop_wrapper.py` | config |
 | [`WellPressureCollapseError`](core.md#tango_core.core.errors.WellPressureCollapseError) | run | `components/well/numerical.py` | config |
 | [`FrackingViolationError`](core.md#tango_core.core.errors.FrackingViolationError) | run, under `injection_mode: manual-fracking-check` | `orchestrators/system_bc_iteration.py` | config |
 | [`InvalidPowerStateError`](core.md#tango_core.core.errors.InvalidPowerStateError) | run | `components/surface/graph.py`, `components/well/numerical.py`, `components/well/lumped.py` | config |

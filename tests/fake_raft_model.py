@@ -6,7 +6,7 @@
 ``FakeRaftModel`` honors RAFT's coupling contract (each ``solve`` starts
 from the last accepted time; ``get_fresh`` accepts the pending trial) with a
 trivial physics stand-in, so tests need neither RAFT nor its mesh.
-Installed by the ``fake_raft`` fixture in ``tests/conftest.py``.
+Installed by the ``fake_raft`` fixture in ``tests/conftest.py`` (and in ``modules/raft/tests/conftest.py``).
 """
 
 from __future__ import annotations
@@ -19,8 +19,14 @@ from typing import Any, ClassVar
 import yaml
 
 _ROOT = Path(__file__).resolve().parents[1]
-RAFT_TEMPLATE = _ROOT / "templates" / "raft" / "config_example_AGS_coupled_single.yaml"
-"""The RAFT example's config template."""
+RAFT_TEMPLATE_DIR = _ROOT / "modules" / "raft" / "templates"
+"""The RAFT module's template folder."""
+RAFT_TEMPLATE_NAME = "config_example_AGS_coupled_single.yaml"
+"""The RAFT example's template, as a scenario names it."""
+RAFT_TEMPLATE = RAFT_TEMPLATE_DIR / RAFT_TEMPLATE_NAME
+"""The RAFT example's template file."""
+RAFT_MODULE_NAME = "raft"
+"""The name the RAFT module registers under the ``tango.modules`` entry-point group."""
 
 FAKE_HEATING_K = 60.0
 """Temperature rise (K) ``FakeRaftModel`` gives the fluid."""
@@ -79,8 +85,8 @@ class FakeRaftModel:
     dt_min_proceeds: ClassVar[int] = 0
 
     def __init__(self, config_name: str, t_start: float, config_dir: Path, verbosity: str) -> None:
-        """Read the config tango wrote, as RAFT would."""
-        del verbosity
+        """Read the config tango wrote, as RAFT would, and keep the verbosity it was given."""
+        self.verbosity = verbosity
         self.config: dict[str, Any] = yaml.safe_load(
             (Path(config_dir) / config_name).read_text(encoding="utf-8"),
         )
@@ -108,8 +114,9 @@ class FakeRaftModel:
         t_end: float,
         bcs: dict[str, dict[str, float]],
     ) -> dict[str, dict[str, Any]]:
-        """Return the stand-in outlet; a trial must start from the accepted state."""
+        """Return the stand-in outlet; a trial must start from the accepted state, and a failed one leaves none pending."""
         assert t_start == self.accepted_time, "a trial must start from the accepted state"
+        self.pending_time = None
         if FakeRaftModel.fail:
             raise FakeTimestepError("forced")
         self.solves.append((t_start, t_end))
@@ -150,8 +157,9 @@ class FakeRaftModel:
         }
 
     def get_fresh(self) -> None:
-        """Accept the pending trial."""
-        assert self.pending_time is not None, "nothing to accept"
+        """Accept the pending trial; without one, raise ``RuntimeError`` as RAFT does."""
+        if self.pending_time is None:
+            raise RuntimeError("No trial state to accept: call solve before each get_fresh.")
         self.accepted_time = self.pending_time
         self.accepted_times.append(self.accepted_time)
         self.pending_time = None

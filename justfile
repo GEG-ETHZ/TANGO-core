@@ -148,8 +148,48 @@ test *args:
 hash-src:
     uv run python tools/hash_tango.py --stage
 
-# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test
-check: fmt lint typecheck typecheck-ty test
+# TANGO's module SDK, packages/tango-module-sdk/ (experimental): what a module's server installs, without
+# tango-core. A workspace package with its own dependencies, which `uv run` there installs. fmt and lint above cover it.
+
+# Type-check the module SDK: mypy strict on its sources and tests, ty on its sources
+typecheck-sdk:
+    cd packages/tango-module-sdk && uv run mypy
+    uv run --package tango-module-sdk ty check packages/tango-module-sdk/src/
+
+# Run the module SDK's tests
+test-sdk:
+    cd packages/tango-module-sdk && uv run python -X warn_default_encoding -m pytest
+
+# The universal connector, packages/tango-universal-connector/ (experimental): TANGO's side, built on the
+# module SDK. A workspace package with its own dependencies, which `uv run` there installs. fmt and lint above cover it.
+
+# Type-check the universal connector: mypy strict on its sources, tests and demo, ty on its sources
+typecheck-connector:
+    cd packages/tango-universal-connector && uv run mypy
+    uv run --package tango-universal-connector ty check packages/tango-universal-connector/src/
+
+# Run the universal connector's tests, which include TANGO-core's backend-contract and lifecycle tests over HTTP
+test-connector:
+    cd packages/tango-universal-connector && uv run python -X warn_default_encoding -m pytest
+
+# Run TANGO's RAFT example with RAFT in process and over HTTP, and compare the results (real RAFT, ~9 min)
+demo-connector years="3":
+    cd packages/tango-universal-connector && uv run --group raft python demo/run_raft_demo.py --years {{years}}
+
+# The RAFT module, modules/raft/ (experimental): RAFT behind the subsurface-loop contract. A workspace member,
+# so it runs in TANGO's environment (in process) and the dev group installs it, without RAFT itself.
+
+# Type-check the RAFT module: mypy strict on its sources and tests, ty on its sources
+typecheck-raft-module:
+    cd modules/raft && uv run mypy
+    uv run --package tango-raft-module ty check modules/raft/src/
+
+# Run the RAFT module's tests, on TANGO's fake RAFT
+test-raft-module:
+    cd modules/raft && uv run python -X warn_default_encoding -m pytest
+
+# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the module SDK's, the universal connector's and the RAFT module's
+check: fmt lint typecheck typecheck-ty test typecheck-sdk test-sdk typecheck-connector test-connector typecheck-raft-module test-raft-module
 
 # The gitleaks hook only checks each commit's staged changes; run this to scan the whole history, e.g. before pushing rewritten history.
 # prek builds the gitleaks version pinned in .pre-commit-config.yaml, so nothing else needs installing.

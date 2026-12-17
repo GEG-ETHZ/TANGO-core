@@ -13,10 +13,21 @@ by different models behind the same config shape:
 - ``NumericalGroupedSubsurface`` (variant ``numerical``): the three wells are
   ``NumericalWell`` segments marched in sequence, exactly as when they are
   configured as three separate components.
-- ``RaftGroupedSubsurface`` (variant ``raft``): RAFT simulates the wells and
-  the surrounding rock (see ``tango_core.external.raft_wrapper``). Its segment
+- ``ExternalLoopSubsurface`` (variant ``external``): a subsurface-loop module
+  (RAFT, for one) simulates the wells and the surrounding rock. Its segment
   blocks give only geometry (``well_length``, ``diameter``,
-  ``pipe_roughness``), and a ``raft:`` block names RAFT's config template.
+  ``pipe_roughness``); ``module`` names the module by the name its package
+  registers, and ``template`` the file in the module's template folder that
+  the module reads. How the module runs (in TANGO's process, or on a server)
+  is not the scenario's: the modules file says it (see
+  ``tango_core.external.modules_file``, ``tango_core.external.loop_connection``
+  and ``tango_core.external.loop_wrapper``)::
+
+      grouped_subsurface:
+        type: grouped_subsurface
+        variant: external
+        module: raft
+        template: config_example_AGS_coupled_single.yaml
 
 The loop's geometry is given as three segment blocks, each a well config::
 
@@ -54,7 +65,7 @@ wellhead), and it solves for the injection pressure that delivers that:
   surface plant gets as the minimum pressure it needs at its inlet).
 - **Solved by the subsurface model:** the injection wellhead pressure
   (``state.P_inlet``), the production temperature and enthalpy, and, for
-  RAFT, the production mass flow.
+  an external module, the production mass flow.
 
 ``SystemBCIteration`` hands the solved injection pressure to the surface
 plant in the same pass (``SurfaceComponent.set_injection_pressure``), so the
@@ -82,6 +93,7 @@ reproduces that march's results (tested to 1e-6 relative in
 from __future__ import annotations
 
 import copy
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol
@@ -113,7 +125,10 @@ from tango_core.core.specs import Common
 from tango_core.core.state_methods import StateMethods
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import TimeStep
-from tango_core.external.raft_wrapper import LoopGeometry, RaftWrapper
+from tango_core.external.loop_connection import loop_backend
+from tango_core.external.loop_wrapper import ExternalLoopWrapper
+from tango_module_sdk.contract.envelope import TemplateName
+from tango_module_sdk.contract.subsurface_loop import LoopGeometry, LoopSetup
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -589,16 +604,18 @@ class WellSegment(BaseModel):
     ``tango_core.config.linked_quantities``)."""
 
 
-class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
-    """Closed loop simulated by RAFT: wells and surrounding rock (see ``tango_core.external.raft_wrapper``).
+class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
+    """Closed loop simulated by a subsurface-loop module: wells and surrounding rock (variant ``external``).
 
-    RAFT models the loop as one well with one diameter and roughness, so the
-    three segments must share them. The segment lengths must match the well
-    alignment in RAFT's config template, which its mesh was built for.
+    The module is named by the name its package registers (``module``) and reached in TANGO's
+    process or over REST, as the run's modules file says (``tango_core.external.modules_file``),
+    through the loop's wrapper (``loop_model``, see ``tango_core.external.loop_wrapper``), which
+    holds the model's per-timestep ``state`` and ``history``. The loop's contract describes it as one well with one diameter and roughness, so
+    the three segments must share them; the segments give only geometry.
     """
 
     keeps_external_state: ClassVar[bool] = True
-    """RAFT holds its own rock and fluid state, committed only by ``accept()``."""
+    """The model holds its own rock and fluid state, committed only by ``accept()``."""
 
     injection_well: WellSegment
     """The injection segment's geometry."""
@@ -606,51 +623,57 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
     """The horizontal segment's geometry."""
     production_well: WellSegment
     """The production segment's geometry."""
-    raft: RaftWrapper
-    """RAFT's config template and the RAFT model run from it, with RAFT's own
-    per-timestep ``state``/``history``."""
+    module: str = Field(min_length=1, frozen=True)
+    """The module, by the name its package registers under the ``tango.modules`` entry-point group
+    (``raft`` for the RAFT module). It also names the model's records: ``<component>.<module>_<value>``."""
+    template: TemplateName = Field(frozen=True)
+    """The module's template: a file in the module's template folder, named relative to it
+    (``config_example_AGS_coupled_single.yaml`` for the RAFT example). The modules file gives
+    the folder, or the module's server was started on it."""
+    loop_model: ExternalLoopWrapper = Field(default_factory=ExternalLoopWrapper)
+    """The wrapper that reaches the module, with the model's own per-timestep ``state`` and ``history``."""
     friction_model: FrictionModel = Field(default=FrictionModel.HAALAND, frozen=True)
-    """Friction factor correlation tango uses to work out the loop's wall friction from the profile
-    RAFT reports (see ``accept_timestep``). RAFT reports no friction of its own; tango's
-    default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses."""
+    """Friction factor correlation tango uses to work out the loop's wall friction from the well profile
+    the module reports (see ``accept_timestep``). The contract carries no friction of its own; for the
+    RAFT module, tango's default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses."""
 
     def segments(self) -> tuple[WellSegment, WellSegment, WellSegment]:
         """Return the three segments in flow order."""
         return self.injection_well, self.horizontal_well, self.production_well
 
     def init(self) -> None:
-        """Check the segments and prepare RAFT's config from its template.
+        """Check the segments, connect to the module, and have it check its settings against this config.
 
         Raises:
-            ConfigError: The segments differ in diameter or roughness, or the
-                RAFT template disagrees with this config (see
-                ``RaftWrapper.prepare``).
+            ConfigError: The segments differ in diameter or roughness, the modules file does
+                not say how the module runs, the module cannot be reached, or its settings disagree with this config (see
+                ``ExternalLoopWrapper.prepare``).
         """
         for quantity in ("diameter", "pipe_roughness"):
             values = {getattr(segment, quantity) for segment in self.segments()}
             if len(values) > 1:
                 raise ConfigError(
-                    f"grouped_subsurface variant 'raft' models the loop as one well, so all three segments "
-                    f"need the same {quantity}; got {sorted(values)}.",
+                    f"grouped_subsurface: {self.module} models the loop as one well, so all "
+                    f"three segments need the same {quantity}; got {sorted(values)}.",
                 )
-        self.raft.prepare(
-            self.common,
-            LoopGeometry(
-                injection_length=self.injection_well.well_length,
-                horizontal_length=self.horizontal_well.well_length,
-                production_length=self.production_well.well_length,
-                diameter=self.injection_well.diameter,
-                pipe_roughness=self.injection_well.pipe_roughness,
-            ),
+        backend, url = loop_backend(self.module)
+        self.loop_model.connect(self.module, backend, url)
+        geometry = LoopGeometry(
+            injection_length=self.injection_well.well_length,
+            horizontal_length=self.horizontal_well.well_length,
+            production_length=self.production_well.well_length,
+            diameter=self.injection_well.diameter,
+            pipe_roughness=self.injection_well.pipe_roughness,
         )
+        self.loop_model.prepare(self.common, LoopSetup(template=self.template, geometry=geometry))
 
     def solve_for_outlet_pressure(self, inlet: Stream, P_outlet: float, step: TimeStep) -> Stream:
-        """Run one RAFT trial over this timestep, with RAFT solving for the injection pressure.
+        """Run one trial of the loop model over this timestep, with the model solving for the injection pressure.
 
-        The loop's friction is left to ``accept_timestep``, since RAFT's well
+        The loop's friction is left to ``accept_timestep``, since the model's well
         profile is recorded only for the trial that is accepted.
         """
-        result = self.raft.solve(inlet, step.dt, P_outlet)
+        result = self.loop_model.solve(inlet, step.dt, P_outlet)
         return self._record_loop_state(
             inlet,
             P_inlet=result.P_inlet,
@@ -661,30 +684,37 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
         )
 
     def snapshot_convergence_state(self) -> Any:
-        """Deep-copy the loop's own ``state`` and RAFT's (RAFT restarts each trial from its accepted state itself)."""
-        return {"loop": copy.deepcopy(self.state), "raft": copy.deepcopy(self.raft.state)}
+        """Deep-copy the loop's own ``state`` and the model's (the model restarts each trial from its accepted state)."""
+        return {"loop": copy.deepcopy(self.state), "model": copy.deepcopy(self.loop_model.state)}
 
     def restore_convergence_state(self, snapshot: Any) -> None:
-        """Restore the loop's own ``state`` and RAFT's from a ``snapshot_convergence_state()`` result."""
+        """Restore the loop's own ``state`` and the model's from a ``snapshot_convergence_state()`` result."""
         self.state = copy.deepcopy(snapshot["loop"])
-        self.raft.state = copy.deepcopy(snapshot["raft"])
+        self.loop_model.state = copy.deepcopy(snapshot["model"])
 
     def accept_timestep(self) -> None:
-        """Keep RAFT's last trial for this timestep, and work out the loop's friction from its well profile.
+        """Keep the model's last trial for this timestep, and work out the loop's friction from its well profile.
 
-        RAFT's pressures mix the gravity head with friction and report no
-        friction on its own, so tango works out the loop's wall friction from
-        the profile RAFT reports (``profile_friction_loss_Pa``), which RAFT's
-        ``accept`` records.
+        A loop model's pressures mix the gravity head with friction, and the
+        contract reports no friction on its own, so tango works out the loop's
+        wall friction from the profile the model reports
+        (``profile_friction_loss_Pa``), which the wrapper's ``accept`` records.
+        The loop carries one mass rate all round, so every element of the
+        profile gets the accepted trial's. A model that reports no profile
+        leaves the friction unknown (NaN); see ``startup_friction_loss_Pa``.
         """
-        self.raft.accept()
-        profile = self.raft.state
+        self.loop_model.accept()
+        profile = self.loop_model.state
+        s_nodes = profile.s_nodes.get_fresh()
+        if not s_nodes:
+            self.state.delta_p_friction.update(math.nan)
+            return
         self.state.delta_p_friction.update(
             profile_friction_loss_Pa(
-                profile.s_nodes.get_fresh(),
+                s_nodes,
                 profile.P_nodes.get_fresh(),
                 profile.h_nodes.get_fresh(),
-                profile.mass_rate_elements.get_fresh(),
+                [self.state.mass_rate.get_fresh()] * (len(s_nodes) - 1),
                 diameter=self.injection_well.diameter,
                 roughness=self.injection_well.pipe_roughness,
                 friction_model=self.friction_model,
@@ -692,8 +722,24 @@ class RaftGroupedSubsurface(GroupedSubsurfaceComponent):
             ),
         )
 
+    def startup_friction_loss_Pa(self) -> float:
+        """The loop's wall friction on its first step (Pa), worked out from the module's well profile.
+
+        Raises:
+            ConfigError: The module reports no well profile, so the friction
+                that sizes the pump starting the circuit's flow is unknown.
+        """
+        friction = super().startup_friction_loss_Pa()
+        if math.isnan(friction):
+            raise ConfigError(
+                f"grouped_subsurface: the {self.module} module reports no well profile, so tango cannot work "
+                "out the loop's friction to size the pump that starts the circuit's flow. Set the economic "
+                "component's startup_pump_sizing to none, or use a module that reports a well profile.",
+            )
+        return friction
+
     def _state_history_pairs(self) -> list[tuple[Any, Any]]:
-        """Add RAFT's ``(state, history)`` pair to the loop's own."""
+        """Add the model's ``(state, history)`` pair to the loop's own."""
         pairs = super()._state_history_pairs()
-        pairs.append((self.raft.state, self.raft.history))
+        pairs.append((self.loop_model.state, self.loop_model.history))
         return pairs

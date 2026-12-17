@@ -14,8 +14,11 @@ import csv
 import dataclasses
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
+from fake_raft_model import RAFT_MODULE_NAME
 
 from tango_core import results_export
 from tango_core.workflows.workflow import Workflow
@@ -25,14 +28,19 @@ _N_TSTEPS_FAST = 3
 
 
 def _run_fast(filename: str, request: pytest.FixtureRequest | None = None) -> Workflow:
-    """Run ``filename`` for ``_N_TSTEPS_FAST`` timesteps; a RAFT subsurface runs against the fake RAFT."""
+    """Run ``filename`` for ``_N_TSTEPS_FAST`` timesteps; a RAFT subsurface runs against the fake RAFT.
+
+    The fake is installed before the workflow is built, which loads the RAFT module, so a run
+    with RAFT is skipped, not failed, where the module is not installed.
+    """
+    raw: dict[str, Any] = yaml.safe_load((_TEMPLATES_DIR / filename).read_text(encoding="utf-8"))
+    uses_raft = any(component.get("module") == RAFT_MODULE_NAME for component in raw["components"].values())
+    if uses_raft:
+        assert request is not None, f"{filename} needs the fake_raft fixture"
+        request.getfixturevalue("fake_raft")
+        request.getfixturevalue("raft_in_process")
     cfg = Workflow.from_file(_TEMPLATES_DIR / filename).to_dict()
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
-    for component in cfg["components"].values():
-        if component.get("variant") == "raft":
-            assert request is not None, f"{filename} needs the fake_raft fixture"
-            request.getfixturevalue("fake_raft")
-            component["raft"]["template"] = str(request.getfixturevalue("raft_template"))
     wf = Workflow(cfg)
     wf.run()
     return wf
@@ -129,3 +137,33 @@ def test_every_csv_column_has_a_unit(filename: str, tmp_path: Path, request: pyt
         with path.open(encoding="utf-8") as f:
             header = next(csv.reader(f))
         assert all(re.fullmatch(r".+ \[[^\]]+\]", column) for column in header), path.name
+
+
+def test_smry_csv_has_a_column_per_loop_model_statistic(
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+) -> None:
+    """A loop model's own statistics get one column each, named and unitized as the model reported them."""
+    wf = _run_fast("AGS_ORC_electric_raft.yml", request)
+    results_export.write_results(wf, tmp_path, "raft")
+
+    with (tmp_path / "raft.smry.csv").open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+
+    assert [float(row["grouped_subsurface.raft_accepted_steps [-]"]) for row in rows] == pytest.approx(
+        [1.0] * _N_TSTEPS_FAST,
+    )
+    assert "grouped_subsurface.raft_dt_min_proceeds [-]" in rows[0]
+
+
+def test_the_outputs_reference_names_a_loop_models_columns_after_its_module() -> None:
+    """The generated reference writes a loop model's columns as the export does: ``<name>.<module>_<value>``."""
+    reference = (
+        _TEMPLATES_DIR.parent / "docs" / "reference" / "generated" / "outputs-grouped_subsurface.md"
+    ).read_text(
+        encoding="utf-8",
+    )
+
+    assert "`<name>.<module>_P_inlet`" in reference
+    assert "`<name>.<module>_<statistic>`" in reference
+    assert "loop_model_" not in reference
