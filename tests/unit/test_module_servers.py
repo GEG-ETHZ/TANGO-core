@@ -8,11 +8,13 @@ own process exactly as a module's server would be.
 
 from __future__ import annotations
 
+import http.client
 import socket
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 import pytest
 import yaml
@@ -290,3 +292,47 @@ def test_run_and_validate_take_a_modules_file(command: str) -> None:
     given = _build_parser().parse_args([command, "f.yml", *save, "--modules", "m.yml"])
     assert given.modules == Path("m.yml")
     assert _build_parser().parse_args([command, "f.yml", *save]).modules is None
+
+
+def test_a_server_whose_start_is_interrupted_is_stopped(
+    server: ServerToStart,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ctrl-C while TANGO waits for a server it started stops that server; none outlives the run."""
+    processes: list[subprocess.Popen[bytes]] = []
+
+    def start_sleeper(arguments: list[str], log: IO[bytes], module_name: str) -> subprocess.Popen[bytes]:
+        del arguments
+        process = real_start_process([sys.executable, "-c", "import time; time.sleep(60)"], log, module_name)
+        processes.append(process)
+        return process
+
+    def interrupted(started: object, module_name: str) -> None:
+        del started, module_name
+        raise KeyboardInterrupt
+
+    real_start_process = module_servers.start_process
+    monkeypatch.setattr(module_servers, "start_process", start_sleeper)
+    monkeypatch.setattr(module_servers, "wait_until_answering", interrupted)
+    modules = ModulesInUse(ModulesFile({STAND_IN: server}), tmp_path)
+
+    with pytest.raises(KeyboardInterrupt):
+        modules.server_url(STAND_IN, server)
+
+    (process,) = processes
+    assert process.poll() is not None
+
+
+def test_a_malformed_answer_while_a_server_starts_counts_as_no_answer_yet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A server still binding may answer with a broken status line; TANGO keeps waiting rather than failing."""
+
+    def broken(url: str, timeout: float) -> object:
+        del url, timeout
+        raise http.client.BadStatusLine("")
+
+    monkeypatch.setattr(module_servers.urllib.request, "urlopen", broken)
+
+    assert module_servers.answers("http://127.0.0.1:1") is False

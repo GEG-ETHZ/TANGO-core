@@ -10,6 +10,7 @@ and stops when the run ends, however it ends. Its output goes to a log file whos
 
 from __future__ import annotations
 
+import http.client
 import logging
 import socket
 import subprocess
@@ -110,7 +111,8 @@ class ModulesInUse:
         started = StartedServer(server, process, log_path)
         try:
             wait_until_answering(started, module_name)
-        except ConfigError:
+        except BaseException:
+            # Also on Ctrl-C: the server is not yet in ``self.started``, so ``close`` would not stop it.
             started.stop()
             raise
         return started
@@ -148,7 +150,8 @@ def answers(url: str) -> bool:
         # http on localhost
         with urllib.request.urlopen(f"{url}{INFO.path}", timeout=POLL_SECONDS) as response:
             return bool(response.status == HTTPStatus.OK)
-    except (urllib.error.URLError, ConnectionError, TimeoutError):
+    except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError):
+        # A server still starting may refuse, drop, or garble the request: not an answer yet.
         return False
 
 
