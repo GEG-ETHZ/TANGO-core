@@ -1,9 +1,0 @@
-# RevORC template. TANGO names this file when it opens a session; the module reads it
-# from its template folder. Every key is required.
-
-# Which of RevORC's model files to evaluate: "joblib" (the scikit-learn bundles RevORC
-# installs) or "portable" (its exported models, without scikit-learn's pickles).
-backend: joblib
-
-# The ORC's design: 1 for the one-stage expander, 2 for the two-stage expander.
-design_expander_stage_count: 1

@@ -113,3 +113,6 @@ scratch_output/
 
 # Study runs that never go through DVC, e.g. tools/n_max_gen_study_job.sh
 studies/
+
+# The RevORC module is kept out of tango-core's history: it stays a local, untracked folder
+modules/revorc/
