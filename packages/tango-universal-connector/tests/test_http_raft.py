@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """TANGO's loop wrapper, unchanged, reaching the RAFT module on a server over real HTTP; RAFT is ``FakeRaftModel`` here.
 
-``connection: rest`` with the server's ``url`` is the one change to a TANGO config. TANGO's
-lifecycle tests run with it, and a whole workflow records the same values as with RAFT
+The modules file says the module runs on a server; the TANGO config does not change. TANGO's
+lifecycle tests run that way, and a whole workflow records the same values as with RAFT
 in its own process: RAFT's diagnostics included, wall time excluded.
 """
 

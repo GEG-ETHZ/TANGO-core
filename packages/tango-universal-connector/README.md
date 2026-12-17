@@ -21,8 +21,8 @@ environment:
 Each module type has its own contract, and the same server serves every module of that type:
 `subsurface-loop` for a reservoir loop such as RAFT (trials and commits from a committed state),
 and `surface-plant` for a plant at the surface such as RevORC (batches of operating points,
-nothing kept between calls). `docs/architecture/index.md` keeps HTTP code out of this
-repository, so where the connector goes on `main` is still open.
+nothing kept between calls). `docs/architecture/index.md` keeps a service that serves TANGO
+out of this repository, not this client: here TANGO calls a module's server.
 
 ## What the prototype shows
 
@@ -242,7 +242,7 @@ just test-connector                   # the tests; RAFT runs as FakeRaftModel
 just demo-connector                   # real RAFT, about 9 minutes: the two runs go one after the other
 ```
 
-`just check` runs TANGO-core's checks and then the first four; CI has a job for the SDK, this
+`just check` runs TANGO-core's checks, the first four and the RAFT module's checks; CI has a job for the SDK, this
 package and the RAFT module, and ruff covers them with the rest of the repository.
 
 ## Questions for review
