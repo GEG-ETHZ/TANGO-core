@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
 
-"""The unit of every field a run records.
+"""The unit of measure of every field a run records.
 
 One table for all of TANGO: a field name has the same unit wherever it
 occurs, on a well, the reservoir, the surface plant or the economics. A
