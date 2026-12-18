@@ -89,3 +89,28 @@ def test_every_state_attribute_has_history_analog(state_cls: type, history_cls: 
         f"_DOCUMENTED_EXCEPTIONS[{state_cls.__name__}] lists {sorted(stale_exceptions)}, "
         "which are no longer LockedState fields on that class — remove the stale exception."
     )
+
+
+def test_the_node_history_has_one_entry_per_recorded_step() -> None:
+    """A quantity a node reports on some steps only is recorded as 0.0 on the others.
+
+    A ``PumpOrValve`` node reports its power only on the steps it pumps. Its
+    series still has one entry per recorded step, so each value stays at
+    its own step and the series is as long as the time axis.
+    """
+    valve = {"circulation_control": {"T": 300.0}, "turbine": {"P": -5.0}}
+    pump = {"circulation_control": {"T": 300.0, "P": 7.0}, "turbine": {"P": -5.0}}
+    state = GraphSurfaceState()
+    history = GraphSurfaceHistory()
+
+    for node_detail in (valve, pump, pump, valve):
+        state.mark_all_stale()
+        for name in _locked_state_field_names(GraphSurfaceState):
+            getattr(state, name).update(node_detail if name == "node_detail" else 1.0)
+        history.record(state)
+
+    assert history.node_history == {
+        "circulation_control": {"T": [300.0] * 4, "P": [0.0, 7.0, 7.0, 0.0]},
+        "turbine": {"P": [-5.0] * 4},
+    }
+    assert len(history.mass_rate) == 4

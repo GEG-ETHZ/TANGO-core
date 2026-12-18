@@ -501,9 +501,12 @@ class GraphSurfaceHistory:
     node_history: dict[str, dict[str, list[float]]] = field(default_factory=dict)
     """``node_history[node_name][quantity]`` -> time series. Populated
     lazily from ``state.node_detail``; stays empty if
-    ``record_node_detail=False``. Keys appear the first timestep a node
-    reports that quantity; every recorded node/quantity pair grows one
-    entry per ``record()`` call so all lists stay the same length."""
+    ``record_node_detail=False``. Every node/quantity pair has one entry
+    per ``record()`` call, so all lists are as long as the time axis. A
+    quantity a node does not report on a step is recorded as ``0.0``. The
+    one such quantity is the power ``P`` of a ``PumpOrValve`` node, which
+    reports it only on the steps it pumps: on a valve step the pump is
+    installed and off, so its power is 0 W."""
 
     def record(self, state: GraphSurfaceState) -> None:
         """Append a snapshot of ``state`` as one timestep entry."""
@@ -521,10 +524,18 @@ class GraphSurfaceHistory:
         self.net_power_W.append(state.net_power_W.get_fresh())
         self.net_thermal_W.append(state.net_thermal_W.get_fresh())
 
+        steps = len(self.mass_rate)
         for node_name, values in state.node_detail.get_fresh().items():
             node_hist = self.node_history.setdefault(node_name, {})
             for quantity, value in values.items():
-                node_hist.setdefault(quantity, []).append(value)
+                series = node_hist.setdefault(quantity, [])
+                # First reported on a later step: the earlier steps had none.
+                series.extend([0.0] * (steps - 1 - len(series)))
+                series.append(value)
+        for node_hist in self.node_history.values():
+            for series in node_hist.values():
+                # Not reported on this step.
+                series.extend([0.0] * (steps - len(series)))
 
 
 # ---------------------------------------------------------------------------
