@@ -255,6 +255,11 @@ TANGO-core SHALL offer functions that compute, from a result alone: the end time
 - **WHEN** a 20-year run shut in at the start of year 14
 - **THEN** the operating fraction is 0.65
 
+#### Scenario: The mean of an empty series
+
+- **WHEN** a program asks for the mean of a series that recorded no steps, on a component or a part
+- **THEN** it gets not-a-number (`nan`)
+
 ### Requirement: The summary table is a function of the result
 
 TANGO-core SHALL offer a function that returns, from a result alone, one table of the scalar series of every component and of its segment parts: a time column of step end times in seconds, and per series its name, its unit and its values. Series that hold a profile per step SHALL be left out. A value SHALL sit in the row of its own step's end time, and a series with no step ending at a row's time SHALL have no value there.

@@ -587,7 +587,7 @@ def operating_fraction(result: RunResult) -> float:
 
 
 def mean(component: ComponentResult, field_name: str, part: str | None = None) -> float:
-    """Mean of a scalar series, each value weighted by the length of its step; 0.0 for an empty series.
+    """Mean of a scalar series, each value weighted by the length of its step; ``nan`` for an empty series.
 
     Args:
         component: The component whose time axis the series is on.
@@ -602,7 +602,7 @@ def mean(component: ComponentResult, field_name: str, part: str | None = None) -
     if series.is_profile:
         raise TypeError(f"{field_name!r} holds a profile per step; a mean is defined for one value per step.")
     if not series.values:
-        return 0.0
+        return math.nan
     return time_weighted_mean(series.values, component.time.dt)
 
 

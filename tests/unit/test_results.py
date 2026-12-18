@@ -575,8 +575,8 @@ def test_step_end_times_and_means(short: tuple[Workflow, RunResult]) -> None:
         mean(result.components["injection_well"], "T_cells")
 
 
-def test_the_mean_of_a_part_that_recorded_nothing_is_zero() -> None:
-    """A part may hold an empty series while its component recorded steps; its mean is 0.0, as for any empty series."""
+def test_the_mean_of_an_empty_series_is_nan() -> None:
+    """An empty series — on a component or on a part whose component recorded steps — has mean ``nan``."""
     component = ComponentResult(
         time=TimeAxis(t_start=(0.0, 10.0), dt=(10.0, 10.0)),
         series={"T_outlet": Series(unit="K", values=(350.0, 340.0))},
@@ -585,8 +585,14 @@ def test_the_mean_of_a_part_that_recorded_nothing_is_zero() -> None:
             "segment": PartResult(kind=PartKind.SEGMENT, series={"T_outlet": Series(unit="K", values=())}),
         },
     )
+    empty_component = ComponentResult(
+        time=TimeAxis(),
+        series={"T_outlet": Series(unit="K", values=())},
+        sizing={},
+    )
 
-    assert mean(component, "T_outlet", part="segment") == 0.0
+    assert math.isnan(mean(component, "T_outlet", part="segment"))
+    assert math.isnan(mean(empty_component, "T_outlet"))
     assert mean(component, "T_outlet") == 345.0
 
 
