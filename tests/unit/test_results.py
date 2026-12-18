@@ -6,9 +6,12 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib
+import inspect
 import json
 import math
 import pickle
+import pkgutil
 import subprocess
 import sys
 from pathlib import Path
@@ -23,9 +26,11 @@ from tango_core.core.time_stepping import time_weighted_mean
 from tango_core.results import (
     ComponentResult,
     PartKind,
+    Quantity,
     RunResult,
     Series,
     TimeAxis,
+    build_result,
     economic_summary,
     final,
     mean,
@@ -119,12 +124,72 @@ def test_a_result_is_written_as_json_and_read_back(short: tuple[Workflow, RunRes
     assert back == result
 
 
+def test_a_value_that_is_not_a_finite_number_is_null_in_the_json_form(
+    short: tuple[Workflow, RunResult],
+) -> None:
+    """The JSON form is strict JSON: not-a-number and infinity are written as ``null`` and read back as ``None``."""
+    _, result = short
+    assert result.economics is not None
+    undefined = result.model_copy(
+        update={
+            "economics": {
+                **result.economics,
+                "LCOE": Quantity(value=math.nan, unit="USD/kWh"),
+                "OPEX": Quantity(value=math.inf, unit="USD/yr"),
+            },
+        },
+    )
+
+    def refuse(constant: str) -> None:
+        raise AssertionError(f"{constant} is not strict JSON")
+
+    text = undefined.model_dump_json()
+    written = json.loads(text, parse_constant=refuse)
+    back = RunResult.model_validate_json(text)
+
+    assert written["economics"]["LCOE"] == {"value": None, "unit": "USD/kWh"}
+    assert back.economics is not None
+    assert back.economics["LCOE"].value is None
+    assert back.economics["OPEX"].value is None
+    assert back.components == undefined.components
+    assert math.isnan(to_plain(undefined)["economics"]["LCOE"]["value"])
+
+
 def test_a_result_refuses_a_value_of_the_wrong_kind() -> None:
     """A series holds plain values or profiles of them, and a class takes no field it does not declare."""
     with pytest.raises(ValidationError):
         Series(values=({"T": 1.0},))  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
         TimeAxis(t_start=(0.0,), dt=(1.0,), t_end=(1.0,))  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("part", ["a segment", "equipment"])
+def test_a_part_that_recorded_other_steps_than_its_component_is_refused(part: str) -> None:
+    """A part shares its component's time axis, so a result is not built when one of its series has another length."""
+    if part == "a segment":
+        wf, result = _run(_config("AGS_ORC_electric_grouped_subsurface.yml"))
+        dump = wf.to_dict()
+        segment = dump["components"]["grouped_subsurface"]["injection_well"]
+        for values in (*segment["history"].values(), *segment["outlet_history"].values()):
+            values.pop()
+        where = "grouped_subsurface.injection_well"
+    else:
+        wf, result = _run(_config())
+        dump = wf.to_dict()
+        node_history = dump["components"]["surface"]["history"]["node_history"]
+        node = next(iter(node_history))
+        for values in node_history[node].values():
+            values.pop()
+        where = f"surface.{node}"
+
+    with pytest.raises(ValueError, match=f"{where}: its recorded fields .* differ in length"):
+        build_result(
+            dump,
+            shut_in=None,
+            period=result.period,
+            external_outputs={},
+            tango_core_version=__version__,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -442,6 +507,41 @@ def test_every_quantity_of_a_plant_node_has_a_unit() -> None:
         "m": "kg/s",
         "h": "J/kg",
     }
+
+
+def test_every_field_a_component_can_record_has_a_unit() -> None:
+    """Every state and history field of every component class has a unit, so no run can end on a missing one.
+
+    A run fails after its solve when a recorded field has no unit. This
+    reads the classes and runs nothing, so it also covers the components
+    that no test runs.
+    """
+    import tango_core.components as components
+    from tango_core.external import raft_wrapper
+
+    modules = [raft_wrapper] + [
+        importlib.import_module(info.name)
+        for info in pkgutil.walk_packages(components.__path__, f"{components.__name__}.")
+    ]
+    nested = {
+        "node_detail",
+        "node_history",
+    }  # the surface plant's equipment; its quantities are checked above
+    without: dict[str, set[str]] = {}
+    records = 0
+    for module in modules:
+        for name, cls in vars(module).items():
+            if not (inspect.isclass(cls) and dataclasses.is_dataclass(cls)):
+                continue
+            if not name.endswith(("State", "History")):
+                continue
+            records += 1
+            for field in dataclasses.fields(cls):
+                if field.name not in nested and field.name not in units.FIELD_UNITS:
+                    without.setdefault(field.name, set()).add(name)
+
+    assert records > 10
+    assert not without, f"add these fields to FIELD_UNITS in tango_core/core/units.py: {without}"
 
 
 def test_a_field_without_a_unit_fails_the_run(monkeypatch: pytest.MonkeyPatch) -> None:

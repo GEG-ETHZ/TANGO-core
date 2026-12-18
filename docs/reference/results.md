@@ -40,7 +40,7 @@ if result.shut_in is not None:
 results_export.write_results(result, Path("results"), "hydro_sf_electric")
 ```
 
-The result classes are frozen pydantic models, like the config classes. So `result.model_dump_json()` gives the whole result as JSON, `RunResult.model_json_schema()` describes the shape of that JSON, and `RunResult.model_validate_json(text)` reads it back as a result. JSON cannot carry infinity or not-a-number, so pydantic writes them as `null`.
+The result classes are frozen pydantic models, like the config classes. So `result.model_dump_json()` gives the whole result as JSON, `RunResult.model_json_schema()` describes the shape of that JSON, and `RunResult.model_validate_json(text)` reads it back as a result. The JSON is strict JSON, which has no infinity and no not-a-number, so such a value is written as `null`: in the JSON form, `null` means "no defined value". A result read back from its JSON has `None` there and is otherwise equal to the one written. An economic value is not-a-number where it is not defined, for example the levelized cost of a plant without positive net power.
 
 `to_plain(result)` gives the same content as dicts, lists and numbers, and keeps infinity and not-a-number as floats.
 

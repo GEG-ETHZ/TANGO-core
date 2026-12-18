@@ -37,6 +37,13 @@ TANGO-core, so a result also gives its JSON form
 (``result.model_dump_json()``) and the schema of that form
 (``RunResult.model_json_schema()``).
 
+The JSON form is strict JSON, which has no infinity and no not-a-number.
+Such a value is written as ``null``, so in the JSON form ``null`` means
+"no defined value". A result read back from its JSON has ``None`` there,
+and is otherwise equal to the one written. An economic value is
+not-a-number where it is not defined, e.g. the levelized cost of a plant
+without positive net power. ``to_plain`` keeps these values as floats.
+
 Importing this module loads no solver: besides the standard library and
 pydantic it imports only ``tango_core.core.time_stepping`` and
 ``tango_core.core.units``.
@@ -97,7 +104,9 @@ _KEEPS_NODE_VALUES = "record_node_detail"
 class _Record(BaseModel):
     """Base of the result classes: nothing can be assigned to, and no field can be made up."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, ser_json_inf_nan="null")
+    # "null" keeps the JSON form strict JSON, which has no infinity or not-a-number;
+    # see the module docstring for what a reader of that form gets.
 
 
 class PartKind(enum.StrEnum):
@@ -457,6 +466,7 @@ def _split_component(
     time = TimeAxis(t_start=tuple(time_history["t_start"]), dt=tuple(time_history["dt"]))
     if any(len(s) != len(time) for s in series.values()):
         raise ValueError(f"{path[-1]}: its recorded fields and its time axis differ in length.")
+    _check_parts_share_the_time_axis(parts, len(time), path[-1])
     return config, ComponentResult(
         time=time,
         series=series,
@@ -464,6 +474,26 @@ def _split_component(
         unrecorded_final=final_state,
         parts=parts,
     )
+
+
+def _check_parts_share_the_time_axis(parts: Mapping[str, PartResult], steps: int, where: str) -> None:
+    """Require every series of every part to have one entry per recorded step of its component.
+
+    A series may also be empty: a part that records nothing of its own (a
+    segment of a RAFT subsurface, the equipment of a plant that keeps no
+    node detail) still has a series per field, for its unit.
+
+    Raises:
+        ValueError: A part's series is neither empty nor as long as the component's time axis.
+    """
+    for name, part in parts.items():
+        lengths = {len(series) for series in part.series.values()} - {0, steps}
+        if lengths:
+            raise ValueError(
+                f"{where}.{name}: its recorded fields ({sorted(lengths)} steps) and its component's "
+                f"time axis ({steps} steps) differ in length.",
+            )
+        _check_parts_share_the_time_axis(part.parts, steps, f"{where}.{name}")
 
 
 def _split_part(

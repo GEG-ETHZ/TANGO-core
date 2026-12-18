@@ -24,8 +24,8 @@ stem)`` writes it. ``tango_core run --save-dir DIR`` does both. The files:
   the config has no ``economic:`` block, since there's nothing to write.
 
 Every CSV column header ends in its unit, e.g. ``production_well_T_outlet
-[K]`` (``[-]`` for a dimensionless quantity), from the result's own
-``units``.
+[K]`` (``[-]`` for a dimensionless quantity), from the unit each
+series and each economic value of the result carries.
 
 An external simulator's own output files go next to these, in
 ``<stem>.raft/`` for a RAFT subsurface; ``keep_external_outputs`` sets that
