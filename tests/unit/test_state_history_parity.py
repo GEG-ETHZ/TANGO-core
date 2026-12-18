@@ -91,8 +91,20 @@ def test_every_state_attribute_has_history_analog(state_cls: type, history_cls: 
     )
 
 
+def _record_step(
+    state: GraphSurfaceState,
+    history: GraphSurfaceHistory,
+    node_detail: dict[str, dict[str, float]],
+) -> None:
+    """Populate ``state`` with ``node_detail`` and record one step into ``history``."""
+    state.mark_all_stale()
+    for name in _locked_state_field_names(GraphSurfaceState):
+        getattr(state, name).update(node_detail if name == "node_detail" else 1.0)
+    history.record(state)
+
+
 def test_the_node_history_has_one_entry_per_recorded_step() -> None:
-    """A quantity a node reports on some steps only is recorded as 0.0 on the others.
+    """A ``PumpOrValve`` node's power ``P`` is recorded as 0.0 on steps it does not pump.
 
     A ``PumpOrValve`` node reports its power only on the steps it pumps. Its
     series still has one entry per recorded step, so each value stays at
@@ -104,13 +116,38 @@ def test_the_node_history_has_one_entry_per_recorded_step() -> None:
     history = GraphSurfaceHistory()
 
     for node_detail in (valve, pump, pump, valve):
-        state.mark_all_stale()
-        for name in _locked_state_field_names(GraphSurfaceState):
-            getattr(state, name).update(node_detail if name == "node_detail" else 1.0)
-        history.record(state)
+        _record_step(state, history, node_detail)
 
     assert history.node_history == {
         "circulation_control": {"T": [300.0] * 4, "P": [0.0, 7.0, 7.0, 0.0]},
         "turbine": {"P": [-5.0] * 4},
     }
     assert len(history.mass_rate) == 4
+
+
+def test_node_history_refuses_missing_quantity_other_than_power() -> None:
+    """Only ``P`` may be absent on a step; any other missing quantity raises instead of padding 0.0."""
+    state = GraphSurfaceState()
+    history = GraphSurfaceHistory()
+
+    _record_step(state, history, {"circulation_control": {"T": 300.0, "p": 1.0e5}})
+    with pytest.raises(ValueError, match="circulation_control.*'T'.*step 2"):
+        _record_step(state, history, {"circulation_control": {"p": 1.0e5}})
+
+    assert history.node_history == {"circulation_control": {"T": [300.0], "p": [1.0e5]}}
+    assert len(history.mass_rate) == 1
+
+
+def test_node_history_refuses_late_quantity_other_than_power() -> None:
+    """Only ``P`` may first appear after step 1; any other late quantity raises instead of backfilling 0.0."""
+    state = GraphSurfaceState()
+    history = GraphSurfaceHistory()
+
+    _record_step(state, history, {"heater": {"T": 300.0}})
+    with pytest.raises(ValueError, match="heater.*'Q'.*step 2"):
+        _record_step(state, history, {"heater": {"T": 300.0, "Q": 500.0}})
+    with pytest.raises(ValueError, match="late_node.*'T'.*step 2"):
+        _record_step(state, history, {"heater": {"T": 300.0}, "late_node": {"T": 310.0}})
+
+    assert history.node_history == {"heater": {"T": [300.0]}}
+    assert len(history.mass_rate) == 1

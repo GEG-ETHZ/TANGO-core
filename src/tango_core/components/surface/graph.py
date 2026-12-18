@@ -502,14 +502,40 @@ class GraphSurfaceHistory:
     """``node_history[node_name][quantity]`` -> time series. Populated
     lazily from ``state.node_detail``; stays empty if
     ``record_node_detail=False``. Every node/quantity pair has one entry
-    per ``record()`` call, so all lists are as long as the time axis. A
-    quantity a node does not report on a step is recorded as ``0.0``. The
-    one such quantity is the power ``P`` of a ``PumpOrValve`` node, which
-    reports it only on the steps it pumps: on a valve step the pump is
-    installed and off, so its power is 0 W."""
+    per ``record()`` call, so all lists are as long as the time axis. The
+    power ``P`` of a ``PumpOrValve`` node is reported only on the steps it
+    pumps and is recorded as ``0.0`` on valve steps (the pump is installed
+    and off, so its power is 0 W). Any other quantity that is missing on a
+    step, or first appears after the first step, raises ``ValueError`` in
+    ``record()``."""
 
     def record(self, state: GraphSurfaceState) -> None:
-        """Append a snapshot of ``state`` as one timestep entry."""
+        """Append a snapshot of ``state`` as one timestep entry.
+
+        Raises:
+            ValueError: A node quantity other than ``P`` is missing on a
+                step or first appears after the first recorded step.
+        """
+        node_detail = state.node_detail.get_fresh()
+        steps = len(self.mass_rate) + 1
+        if steps > 1:
+            for node_name, values in node_detail.items():
+                node_hist = self.node_history.get(node_name, {})
+                for quantity in values:
+                    if quantity not in node_hist and quantity != "P":
+                        raise ValueError(
+                            f"node_history[{node_name!r}][{quantity!r}] first appeared on step {steps}; "
+                            "only 'P' may be absent on earlier steps.",
+                        )
+            for node_name, node_hist in self.node_history.items():
+                reported = node_detail.get(node_name, {})
+                for quantity in node_hist:
+                    if quantity not in reported and quantity != "P":
+                        raise ValueError(
+                            f"node_history[{node_name!r}][{quantity!r}] was missing on step {steps}; "
+                            "only 'P' may be absent on a step.",
+                        )
+
         self.h_inlet.append(state.h_inlet.get_fresh())
         self.h_outlet.append(state.h_outlet.get_fresh())
         self.T_inlet.append(state.T_inlet.get_fresh())
@@ -524,17 +550,16 @@ class GraphSurfaceHistory:
         self.net_power_W.append(state.net_power_W.get_fresh())
         self.net_thermal_W.append(state.net_thermal_W.get_fresh())
 
-        steps = len(self.mass_rate)
-        for node_name, values in state.node_detail.get_fresh().items():
+        for node_name, values in node_detail.items():
             node_hist = self.node_history.setdefault(node_name, {})
             for quantity, value in values.items():
                 series = node_hist.setdefault(quantity, [])
-                # First reported on a later step: the earlier steps had none.
+                # First reported on a later step (only 'P' passes the check above): earlier steps had 0 W.
                 series.extend([0.0] * (steps - 1 - len(series)))
                 series.append(value)
         for node_hist in self.node_history.values():
             for series in node_hist.values():
-                # Not reported on this step.
+                # Not reported on this step (only 'P' passes the check above): 0 W on a valve step.
                 series.extend([0.0] * (steps - len(series)))
 
 
