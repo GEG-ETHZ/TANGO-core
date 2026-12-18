@@ -26,6 +26,7 @@ from tango_core.core.time_stepping import time_weighted_mean
 from tango_core.results import (
     ComponentResult,
     PartKind,
+    PartResult,
     Quantity,
     RunResult,
     Series,
@@ -158,7 +159,7 @@ def test_a_value_that_is_not_a_finite_number_is_null_in_the_json_form(
 def test_a_result_refuses_a_value_of_the_wrong_kind() -> None:
     """A series holds plain values or profiles of them, and a class takes no field it does not declare."""
     with pytest.raises(ValidationError):
-        Series(values=({"T": 1.0},))  # type: ignore[arg-type]
+        Series(unit="K", values=({"T": 1.0},))  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
         TimeAxis(t_start=(0.0,), dt=(1.0,), t_end=(1.0,))  # type: ignore[call-arg]
 
@@ -572,6 +573,21 @@ def test_step_end_times_and_means(short: tuple[Workflow, RunResult]) -> None:
     )
     with pytest.raises(TypeError, match="profile per step"):
         mean(result.components["injection_well"], "T_cells")
+
+
+def test_the_mean_of_a_part_that_recorded_nothing_is_zero() -> None:
+    """A part may hold an empty series while its component recorded steps; its mean is 0.0, as for any empty series."""
+    component = ComponentResult(
+        time=TimeAxis(t_start=(0.0, 10.0), dt=(10.0, 10.0)),
+        series={"T_outlet": Series(unit="K", values=(350.0, 340.0))},
+        sizing={},
+        parts={
+            "segment": PartResult(kind=PartKind.SEGMENT, series={"T_outlet": Series(unit="K", values=())}),
+        },
+    )
+
+    assert mean(component, "T_outlet", part="segment") == 0.0
+    assert mean(component, "T_outlet") == 345.0
 
 
 def test_the_summary_table_has_one_row_per_step_and_only_scalar_series(

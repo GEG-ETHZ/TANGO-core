@@ -601,6 +601,8 @@ def mean(component: ComponentResult, field_name: str, part: str | None = None) -
     series = (component if part is None else component.parts[part]).series[field_name]
     if series.is_profile:
         raise TypeError(f"{field_name!r} holds a profile per step; a mean is defined for one value per step.")
+    if not series.values:
+        return 0.0
     return time_weighted_mean(series.values, component.time.dt)
 
 

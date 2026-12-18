@@ -167,7 +167,7 @@ The table gains entries for the quantities of the surface plant's equipment: `T`
 
 ### D7. The structure is typed; components, parts and fields are read by name
 
-`RunResult`, `ComponentResult`, `PartResult`, `TimeAxis`, `Series`, `ShutIn` and `RunningMean` are typed classes. Which component, which part and which field is a string key: `result.components["reservoir"].series["T_outlet"]`. A missing key raises a `KeyError`, as for any dict.
+`RunResult`, `ComponentResult`, `PartResult`, `TimeAxis`, `Series`, `Quantity`, `ShutIn`, `SummaryTable` and `Column` are typed classes. Which component, which part and which field is a string key: `result.components["reservoir"].series["T_outlet"]`. A missing key raises a `KeyError`, as for any dict.
 
 *Alternative: a typed result class per component type.* Four reasons against it:
 
@@ -187,7 +187,7 @@ They are functions and not methods of the result classes, so that the two kinds 
 *Alternative considered:* methods or read-only properties on the classes. They are easier to find through an editor's completion, and they can hide a storage detail, which functions over public fields cannot. The stored final state is such a detail (D5). It is handled by its name, `unrecorded_final`, and it goes away with a later task, so it does not justify a second style. If more such cases appear, the rule to move to is: a view of one object that needs no argument becomes a property, and everything that builds a new structure or needs several objects stays a function.
 
 ```
-t_end(component)             step end times
+t_end(component.time)        step end times
 final(component)             the stored final state, or the last value of every series
 outlet(component)            mass_rate, P_outlet, h_outlet
 operating_fraction(result)
