@@ -369,6 +369,11 @@ class RaftWrapper(BaseModel, StateMethods):
         self._inlet_label = inlet_bc["label"]
         self._outlet_label = outlet_bc["label"]
 
+    @property
+    def output_dir(self) -> Path | None:
+        """Where RAFT's own output files are kept (``set_output_dir``); ``None`` when they are not kept."""
+        return self._output_dir
+
     def set_output_dir(self, directory: Path) -> None:
         """Keep RAFT's own output files (VTKs, flow logs) in ``directory``.
 

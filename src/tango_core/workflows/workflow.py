@@ -18,6 +18,7 @@ from tango_core import __version__
 from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.components.surface.graph import GraphSurface
+from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
 from tango_core.config.linked_quantities import resolve_linked_quantities
 from tango_core.core.component import Component, FlowComponent
 from tango_core.core.errors import ConfigError
@@ -303,9 +304,9 @@ class Workflow:
         self._orchestrator.run()
         intervals = self._orchestrator.intervals
         external_outputs = {
-            name: directory
+            name: component.raft.output_dir
             for name, component in self._orchestrator.components.items()
-            if (directory := getattr(getattr(component, "raft", None), "_output_dir", None)) is not None
+            if isinstance(component, RaftGroupedSubsurface) and component.raft.output_dir is not None
         }
         fluids = {
             name: component.node_fluids()
