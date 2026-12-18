@@ -501,12 +501,41 @@ class GraphSurfaceHistory:
     node_history: dict[str, dict[str, list[float]]] = field(default_factory=dict)
     """``node_history[node_name][quantity]`` -> time series. Populated
     lazily from ``state.node_detail``; stays empty if
-    ``record_node_detail=False``. Keys appear the first timestep a node
-    reports that quantity; every recorded node/quantity pair grows one
-    entry per ``record()`` call so all lists stay the same length."""
+    ``record_node_detail=False``. Every node/quantity pair has one entry
+    per ``record()`` call, so all lists are as long as the time axis. The
+    power ``P`` of a ``PumpOrValve`` node is reported only on the steps it
+    pumps and is recorded as ``0.0`` on valve steps (the pump is installed
+    and off, so its power is 0 W). Any other quantity that is missing on a
+    step, or first appears after the first step, raises ``ValueError`` in
+    ``record()``."""
 
     def record(self, state: GraphSurfaceState) -> None:
-        """Append a snapshot of ``state`` as one timestep entry."""
+        """Append a snapshot of ``state`` as one timestep entry.
+
+        Raises:
+            ValueError: A node quantity other than ``P`` is missing on a
+                step or first appears after the first recorded step.
+        """
+        node_detail = state.node_detail.get_fresh()
+        steps = len(self.mass_rate) + 1
+        if steps > 1:
+            for node_name, values in node_detail.items():
+                node_hist = self.node_history.get(node_name, {})
+                for quantity in values:
+                    if quantity not in node_hist and quantity != "P":
+                        raise ValueError(
+                            f"node_history[{node_name!r}][{quantity!r}] first appeared on step {steps}; "
+                            "only 'P' may be absent on earlier steps.",
+                        )
+            for node_name, node_hist in self.node_history.items():
+                reported = node_detail.get(node_name, {})
+                for quantity in node_hist:
+                    if quantity not in reported and quantity != "P":
+                        raise ValueError(
+                            f"node_history[{node_name!r}][{quantity!r}] was missing on step {steps}; "
+                            "only 'P' may be absent on a step.",
+                        )
+
         self.h_inlet.append(state.h_inlet.get_fresh())
         self.h_outlet.append(state.h_outlet.get_fresh())
         self.T_inlet.append(state.T_inlet.get_fresh())
@@ -521,10 +550,17 @@ class GraphSurfaceHistory:
         self.net_power_W.append(state.net_power_W.get_fresh())
         self.net_thermal_W.append(state.net_thermal_W.get_fresh())
 
-        for node_name, values in state.node_detail.get_fresh().items():
+        for node_name, values in node_detail.items():
             node_hist = self.node_history.setdefault(node_name, {})
             for quantity, value in values.items():
-                node_hist.setdefault(quantity, []).append(value)
+                series = node_hist.setdefault(quantity, [])
+                # First reported on a later step (only 'P' passes the check above): earlier steps had 0 W.
+                series.extend([0.0] * (steps - 1 - len(series)))
+                series.append(value)
+        for node_hist in self.node_history.values():
+            for series in node_hist.values():
+                # Not reported on this step (only 'P' passes the check above): 0 W on a valve step.
+                series.extend([0.0] * (steps - len(series)))
 
 
 # ---------------------------------------------------------------------------
@@ -1385,6 +1421,27 @@ class GraphSurface(SurfaceComponent):
                 conn.set_attr(p0=float(value) * 10.0)  # MPa -> bar (the network's pressure unit)
             else:
                 conn.set_attr(**{tespy_attr: float(value)})
+
+    def node_fluids(self) -> dict[str, str]:
+        """The fluid each recorded connection state carries, by its key in ``node_detail``/``node_history``.
+
+        The keys are those ``_collect_node_detail`` gives a node's outgoing
+        connections: the bare node name for one outgoing connection, else
+        ``"<node>:<port>"`` per connection. A node without an outgoing
+        connection (the ``outlet`` sink) has none.
+
+        The fluid is read off the live TESPy connection, which is
+        authoritative. It cannot be read off the config: ``fluid_out<N>``
+        appears only on the one node that introduces a secondary loop, not
+        on every node that carries its fluid.
+        """
+        fluids: dict[str, str] = {}
+        for name, node in self._nodes.items():
+            outgoing = [c for c in self._conns if c.source is node]
+            for conn in outgoing:
+                key = name if len(outgoing) == 1 else f"{name}:{conn.source_id}"
+                (fluids[key],) = conn.fluid.val.keys()
+        return fluids
 
     def _collect_node_detail(self) -> dict[str, dict[str, float]]:
         """Snapshot every node's P/Q (if present) and every outgoing connection's T/p/m/h.

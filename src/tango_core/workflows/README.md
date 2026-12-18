@@ -10,7 +10,7 @@
 
 **One key chooses the orchestrator.** If `sim_config.injection_mode` is set, the workflow uses `SystemBCIteration`, which iterates each timestep until the circuit closes. If it is absent, it uses `SystemDirect`, which makes one pass.
 
-**The config goes both ways.** `to_dict`, `to_str` and `to_file` rebuild the config from the live objects, including solved state. The output can be loaded again. This is how `results_export.write_results` saves a run.
+**The config goes both ways.** `to_dict`, `to_str` and `to_file` rebuild the config from the live objects, including solved state. The output can be loaded again. A run's result rebuilds the same content without the workflow (`to_config_dict` in `tango_core.results`), which is what `results_export.write_results` writes.
 
 ## Read these first
 
@@ -25,7 +25,7 @@
 | `Workflow` | The class. Its docstring has a usage example |
 | `from_file`, `from_str` | Parse YAML (`yaml.safe_load`), then construct |
 | `to_dict`, `to_str`, `to_file` | Write the live config back out |
-| `run` | Delegate to the orchestrator |
+| `run` | Delegate to the orchestrator, then return the run's result (`RunResult`) |
 | `_check_common_identity` | Every component shares the one `Common` |
 | `_build_economic_component` | The `economic:` block |
 | `_build_components` | The `components:` block |

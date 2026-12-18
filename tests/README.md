@@ -22,7 +22,8 @@ The test suite checks that TANGO's building blocks behave as specified and that 
 | `regtest/test_lcoe_regression.py` | Economic component behavior and the reference LCOE |
 | `regtest/test_config_validation.py` | Invalid configurations raise `ConfigError` with a clear message |
 | `regtest/test_error_handling.py` | Runtime failures raise the right `TangoError` subclass |
-| `regtest/test_results_export.py` | `write_results` output files |
+| `unit/test_results.py` | The result object a run returns, and the functions that read it |
+| `regtest/test_results_export.py` | `write_results` output files, written from a result |
 | `regtest/test_cmg.py` | Placeholder for a future CMG adapter; empty |
 
 ## Markers

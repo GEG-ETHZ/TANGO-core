@@ -35,7 +35,7 @@ flowchart TB
 3. **Choose how to solve.** When `sim_config.injection_mode` is set, the workflow picks `SystemBCIteration`, which iterates every timestep until the circuit closes. Every shipped example sets it. Without it, the workflow picks `SystemDirect`, which makes one pass per timestep.
 4. **Step through time.** `SimConfig.time_stepping_for()` gives the run's subsystems and their time grids, which split the run into sync intervals (see [time stepping](https://github.com/GEG-ETHZ/TANGO-core/blob/main/docs/runtime/time-stepping.md)); with the `num_tsteps`/`dt_years` shorthand, every step is its own interval. For each interval, the components are solved in circuit order: injection well → reservoir → production well(s) → surface plant → back to the injection well, each subsystem through its own steps. Each component turns its inlet `Stream` into an outlet `Stream`.
 5. **Price it.** After the last timestep, the economics component asks each solved component for its costs and output once and computes CAPEX, OPEX and LCOE. It never feeds back into the physics.
-6. **Save.** `results_export.write_results` writes the config with every solved value (reloadable), a per-step CSV and an economics CSV.
+6. **Save.** `Workflow.run` returns the result of the run. `results_export.write_results` writes it as the config with every solved value (reloadable), a per-step CSV and an economics CSV.
 
 ## The ideas you need
 
@@ -63,7 +63,8 @@ flowchart TB
 | [`orchestrators/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/orchestrators/README.md) | The time loop (`SystemDirect`) and the iteration that closes the circuit (`SystemBCIteration`) | A run is slow or does not converge |
 | [`workflows/`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/workflows/README.md) | `Workflow`: YAML in, validated objects and an orchestrator out | You add a config block or call `tango_core` from Python |
 | `cli.py` | `tango_core run`, `validate`, `init` | You use the command line |
-| `results_export.py` | Writes `<name>.results.yml`, `.smry.csv`, `.econ.csv` | You need the output files |
+| `results.py` | `RunResult`, the result a run returns, and the functions that read it (`summary_table`, `economic_summary`, ...) | You read what a run produced |
+| `results_export.py` | Writes a result as `<name>.results.yml`, `.smry.csv`, `.econ.csv` | You need the output files |
 | `pymoo_api.py` | Multi-objective optimization (NSGA-II). Each candidate design is one full `Workflow` run, in parallel | You optimize a design |
 | `surrogate_api.py` | Samples many runs, trains ML surrogates on them, optimizes on the surrogate, then re-checks the best designs with real runs | Full runs are too slow to optimize directly |
 | `utils.py` | `print_datetime` for sweep logs | — |

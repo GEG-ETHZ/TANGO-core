@@ -14,14 +14,18 @@ import numpy as np
 import yaml
 from pydantic import ValidationError
 
+from tango_core import __version__
 from tango_core.components.economic.base import EconomicComponent
 from tango_core.components.registry import COMPONENT_REGISTRY
+from tango_core.components.surface.graph import GraphSurface
+from tango_core.components.well.grouped_subsurface import RaftGroupedSubsurface
 from tango_core.config.linked_quantities import resolve_linked_quantities
 from tango_core.core.component import Component, FlowComponent
 from tango_core.core.errors import ConfigError
 from tango_core.core.specs import Common, Description, Layout, SimConfig
 from tango_core.orchestrators.system_bc_iteration import SystemBCIteration
-from tango_core.orchestrators.system_direct import ShutIn, SystemDirect
+from tango_core.orchestrators.system_direct import SystemDirect
+from tango_core.results import RunResult, ShutIn, build_result
 
 logger = logging.getLogger(__name__)
 
@@ -286,9 +290,37 @@ class Workflow:
         """Write this Workflow's config to a YAML file at ``path``."""
         Path(path).write_text(self.to_str(), encoding="utf-8")
 
-    def run(self) -> None:
-        """Execute the full simulation."""
+    def run(self) -> RunResult:
+        """Execute the full simulation and return its result.
+
+        The result is a snapshot of the complete record of the run (see
+        ``tango_core.results``). It stays as it is when this workflow runs
+        again. Running writes no file; ``results_export.write_results``
+        writes the result files from the returned object.
+
+        Raises:
+            TangoError: The run failed; no result is returned.
+        """
         self._orchestrator.run()
+        intervals = self._orchestrator.intervals
+        external_outputs = {
+            name: component.raft.output_dir
+            for name, component in self._orchestrator.components.items()
+            if isinstance(component, RaftGroupedSubsurface) and component.raft.output_dir is not None
+        }
+        fluids = {
+            name: component.node_fluids()
+            for name, component in self._orchestrator.components.items()
+            if isinstance(component, GraphSurface)
+        }
+        return build_result(
+            self.to_dict(),
+            shut_in=self.shut_in,
+            period=(intervals[0].t_start, intervals[-1].t_end),
+            external_outputs=external_outputs,
+            tango_core_version=__version__,
+            fluids=fluids,
+        )
 
     @property
     def shut_in(self) -> ShutIn | None:

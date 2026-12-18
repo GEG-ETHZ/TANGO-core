@@ -292,7 +292,9 @@ def test_output_dir_keeps_raft_output_at_the_template_settings(
     loop = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(loop, RaftGroupedSubsurface)
     target = tmp_path / "run.raft"
+    assert loop.raft.output_dir is None
     loop.raft.set_output_dir(target)
+    assert loop.raft.output_dir == target.resolve()
     wf.run()
     model = FakeRaftModel.instances[0]
     raft_config = model.config
