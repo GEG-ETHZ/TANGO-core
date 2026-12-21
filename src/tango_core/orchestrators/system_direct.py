@@ -39,7 +39,6 @@ from __future__ import annotations
 import copy
 import logging
 import math
-from dataclasses import dataclass
 from typing import Any
 
 from tango_core.components.economic.base import EconomicComponent
@@ -55,6 +54,7 @@ from tango_core.core.errors import (
 from tango_core.core.orchestrator import Orchestrator
 from tango_core.core.stream import Stream
 from tango_core.core.time_stepping import SyncInterval, SyncRule, TimeStep, TimeStepping, sync_stream
+from tango_core.results import ShutIn
 
 logger = logging.getLogger(__name__)
 
@@ -80,28 +80,6 @@ generate power, or a fluid state out of range may come from the plant
 cooling, but may as well come from a model limit or a bug, and only an
 error lets someone find out which.
 """
-
-
-@dataclass(frozen=True)
-class ShutIn:
-    """When and why a run's plant stopped operating before the end of its lifetime."""
-
-    time: float
-    """Start of the interval the plant could not operate in; it ran up to here (s).
-
-    The whole interval is dropped, so this understates the time the plant
-    operated by up to one sync interval; see ``docs/runtime/time-stepping.md``.
-    """
-    reason: str
-    """The failure that stopped it, with its type, e.g. ``NegativeNetPowerError: ...``."""
-    T_produced: float
-    """Temperature of the produced fluid reaching the surface plant in the interval it could not operate in (K).
-
-    When that interval failed to solve (``SHUT_IN_SOLVE_ERRORS``), the
-    temperature in the last interval it operated in.
-    """
-    T_produced_initial: float
-    """The same temperature in the first interval (K); higher than ``T_produced``."""
 
 
 class SystemDirect(Orchestrator):

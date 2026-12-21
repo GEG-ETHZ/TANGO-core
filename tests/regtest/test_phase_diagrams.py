@@ -24,6 +24,7 @@ from tango_core import phase_diagrams
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.grouped_subsurface import SEGMENT_NAMES, NumericalGroupedSubsurface
 from tango_core.core.errors import ConfigError
+from tango_core.results import RunResult
 from tango_core.workflows.workflow import Workflow
 
 # Frozen scenario copies of templates; see test_lcoe_regression.py.
@@ -31,18 +32,18 @@ _TEMPLATES_DIR = Path(__file__).parent / "fixtures" / "scenarios"
 _N_TSTEPS_FAST = 3
 
 
-def _run_fast(filename: str) -> Workflow:
+def _run_fast(filename: str) -> tuple[Workflow, RunResult]:
+    """Run ``filename`` briefly; the workflow is for checks against its live state, the result for the diagrams."""
     cfg = Workflow.from_file(_TEMPLATES_DIR / filename).to_dict()
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
     wf = Workflow(cfg)
-    wf.run()
-    return wf
+    return wf, wf.run()
 
 
 def test_single_fluid_config_writes_one_file(tmp_path: Path) -> None:
     """A single-working-fluid config (Single-Flash, H2O) writes exactly one HTML file."""
-    wf = _run_fast("hydro_sf_electric.yml")
-    written = phase_diagrams.write_phase_diagrams(wf, tmp_path, "hydro_sf_electric")
+    wf, result = _run_fast("hydro_sf_electric.yml")
+    written = phase_diagrams.write_phase_diagrams(result, tmp_path, "hydro_sf_electric")
 
     assert written == [tmp_path / "hydro_sf_electric.phase_H2O.html"]
     assert written[0].exists()
@@ -50,8 +51,8 @@ def test_single_fluid_config_writes_one_file(tmp_path: Path) -> None:
 
 def test_binary_cycle_config_writes_one_file_per_fluid(tmp_path: Path) -> None:
     """A binary (ORC) config writes one HTML per fluid: the geofluid and the secondary fluid."""
-    wf = _run_fast("hydro_ORC_electric.yml")
-    written = phase_diagrams.write_phase_diagrams(wf, tmp_path, "hydro_ORC_electric")
+    wf, result = _run_fast("hydro_ORC_electric.yml")
+    written = phase_diagrams.write_phase_diagrams(result, tmp_path, "hydro_ORC_electric")
 
     assert set(written) == {
         tmp_path / "hydro_ORC_electric.phase_H2O.html",
@@ -73,7 +74,7 @@ def test_branching_node_records_each_outgoing_connection_separately() -> None:
     (feeding the recirculation pump); if they matched, this would still be
     the bug.
     """
-    wf = _run_fast("hydro_sf_electric.yml")
+    wf, result = _run_fast("hydro_sf_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     node_history = surface.history.node_history
@@ -100,22 +101,22 @@ def test_splitting_node_with_unported_edge_connects_every_branch() -> None:
     -- it rendered as a disconnected terminal node (found via Chad's
     2026-09-26 screenshot).
     """
-    wf = _run_fast("hydro_sf_electric.yml")
+    wf, result = _run_fast("hydro_sf_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
 
-    targets = phase_diagrams._target_history_keys(surface, "separator", None)
+    targets = phase_diagrams._target_history_keys(result.components["surface"], "separator", None)
 
     assert set(targets) == {"separator:out1", "separator:out2"}
 
 
 def test_fluid_groups_separates_geofluid_from_secondary_fluid() -> None:
     """A dual-fluid HeatExchanger's two sides are correctly attributed to different fluids."""
-    wf = _run_fast("hydro_ORC_electric.yml")
+    wf, result = _run_fast("hydro_ORC_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
 
-    groups = phase_diagrams._fluid_groups(surface)
+    groups = phase_diagrams._fluid_groups(result.components["surface"])
 
     assert set(groups.keys()) == {"H2O", "R245fa"}
     assert "evaporator:out1" in groups["H2O"]
@@ -134,13 +135,13 @@ def test_every_frame_pins_its_own_axis_range() -> None:
     identical axis range for the fix to actually hold across the whole
     slider.
     """
-    wf = _run_fast("hydro_sf_electric.yml")
+    wf, result = _run_fast("hydro_sf_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    groups = phase_diagrams._fluid_groups(surface)
+    groups = phase_diagrams._fluid_groups(result.components["surface"])
     fluid_name, node_names = next(iter(groups.items()))
 
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+    fig = phase_diagrams._build_figure(result, "surface", fluid_name, node_names)
 
     assert fig.frames
     for frame in fig.frames:
@@ -160,7 +161,7 @@ def test_two_phase_state_gets_its_own_color_not_the_gray_fallback() -> None:
     bucket for them, so they all silently fell back to an unstyled gray
     until a 4th color was added for ``iphase_twophase`` (2026-09-28).
     """
-    wf = _run_fast("hydro_sf_electric.yml")
+    wf, result = _run_fast("hydro_sf_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     hist = surface.history.node_history["turbine"]
@@ -174,24 +175,30 @@ def test_two_phase_state_gets_its_own_color_not_the_gray_fallback() -> None:
 
 
 def test_no_graph_surface_writes_nothing(tmp_path: Path) -> None:
-    """A Workflow with no GraphSurface component writes nothing (nothing to error on either)."""
-    wf = _run_fast("hydro_sf_electric.yml")
-    surface = wf._orchestrator.components.pop("surface")
-    try:
-        written = phase_diagrams.write_phase_diagrams(wf, tmp_path, "no_surface")
-        assert written == []
-    finally:
-        wf._orchestrator.components["surface"] = surface
+    """A result with no GraphSurface component writes nothing (nothing to error on either)."""
+    _, result = _run_fast("hydro_sf_electric.yml")
+    others = {name: component for name, component in result.components.items() if name != "surface"}
+    without_surface = result.model_copy(update={"components": others})
+
+    assert phase_diagrams.write_phase_diagrams(without_surface, tmp_path, "no_surface") == []
+
+
+def test_a_workflow_is_refused_with_the_new_call(tmp_path: Path) -> None:
+    """Passing the workflow, as before this function took a result, says what to pass instead."""
+    wf, _ = _run_fast("hydro_sf_electric.yml")
+
+    with pytest.raises(TypeError, match=r"pass what Workflow\.run\(\) returned"):
+        phase_diagrams.write_phase_diagrams(wf, tmp_path, "out")  # type: ignore[arg-type]
 
 
 def _sf_figure(config: phase_diagrams.PropertyLineConfig | None = None) -> object:
-    wf = _run_fast("hydro_sf_electric.yml")
+    wf, result = _run_fast("hydro_sf_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(result.components["surface"]).items()))
     return phase_diagrams._build_figure(
-        wf,
-        surface,
+        result,
+        "surface",
         fluid_name,
         node_names,
         config,
@@ -319,14 +326,14 @@ def test_surface_exit_point_is_the_recorded_state_into_outlet() -> None:
     a tabular backend drifted 16 kJ/kg from the node feeding ``outlet``
     for near-critical CO2 (75 bar, ~31.7 degC).
     """
-    wf = _run_fast("CO2_EGS_ORC_electric.yml")
+    wf, result = _run_fast("CO2_EGS_ORC_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     h_kj: dict[str, list[float]] = {"circulation_control": [1.0, 2.0, 3.0]}
     p_bar: dict[str, list[float]] = {"circulation_control": [4.0, 5.0, 6.0]}
     phase_diagrams._add_subsurface_points(
-        wf,
-        surface,
+        result,
+        "surface",
         surface.common.coolprop_backend,
         _N_TSTEPS_FAST,
         h_kj,
@@ -344,12 +351,12 @@ def test_wells_are_drawn_as_their_marched_profiles() -> None:
     It starts at the well's own first node, not the upstream point, so a
     state lost across the boundary shows as a gap rather than being bridged.
     """
-    wf = _run_fast("CO2_EGS_ORC_electric.yml")
+    wf, result = _run_fast("CO2_EGS_ORC_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     well = wf._orchestrator.components["injection_well"]
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(result.components["surface"]).items()))
+    fig = phase_diagrams._build_figure(result, "surface", fluid_name, node_names)
     for t, frame in enumerate(fig.frames):
         trace = next(tr for tr in frame.data if tr.name == "outlet -> injection_well")
         assert list(trace.x) == pytest.approx([h / 1000 for h in well.history.h_cells[t]])
@@ -367,12 +374,12 @@ def test_raft_loop_is_drawn_as_its_three_segments(
     cfg["components"]["grouped_subsurface"]["raft"]["template"] = str(raft_template)
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
-    wf.run()
+    result = wf.run()
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     raft = wf._orchestrator.components["grouped_subsurface"].raft.history  # type: ignore[attr-defined]
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(result.components["surface"]).items()))
+    fig = phase_diagrams._build_figure(result, "surface", fluid_name, node_names)
     edges = [
         ("outlet", "injection_well"),
         ("injection_well", "horizontal_well"),
@@ -400,14 +407,14 @@ def test_numerical_grouped_loop_is_drawn_as_its_three_segments(tmp_path: Path) -
     )
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
     wf = Workflow(cfg)
-    wf.run()
+    result = wf.run()
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     grouped = wf._orchestrator.components["grouped_subsurface"]
     assert isinstance(grouped, NumericalGroupedSubsurface)
     segments = dict(zip(SEGMENT_NAMES, grouped.segments(), strict=True))
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(result.components["surface"]).items()))
+    fig = phase_diagrams._build_figure(result, "surface", fluid_name, node_names)
     assert len(fig.frames) == _N_TSTEPS_FAST
     sources = ("outlet", *SEGMENT_NAMES[:-1])
     for t, frame in enumerate(fig.frames):
@@ -417,8 +424,8 @@ def test_numerical_grouped_loop_is_drawn_as_its_three_segments(tmp_path: Path) -
             assert list(trace.x) == pytest.approx([h / 1000 for h in history.h_cells[t]])
             assert list(trace.y) == pytest.approx([p * phase_diagrams.PA_TO_BAR for p in history.P_cells[t]])
 
-    written = phase_diagrams.write_phase_diagrams(wf, tmp_path, "grouped")
-    assert len(written) == len(phase_diagrams._fluid_groups(surface))
+    written = phase_diagrams.write_phase_diagrams(result, tmp_path, "grouped")
+    assert len(written) == len(phase_diagrams._fluid_groups(result.components["surface"]))
     assert all(path.is_file() for path in written)
 
 
@@ -428,13 +435,13 @@ def test_pumped_well_line_starts_at_the_pump_suction() -> None:
     The march starts at the pump discharge, so without the suction point the
     pump's pressure and enthalpy rise would be a gap between the two wells.
     """
-    wf = _run_fast("hydro_sf_electric.yml")
+    wf, result = _run_fast("hydro_sf_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
     lower = wf._orchestrator.components["production_well_lower"]
     upper = wf._orchestrator.components["production_well_upper"]
-    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
-    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(result.components["surface"]).items()))
+    fig = phase_diagrams._build_figure(result, "surface", fluid_name, node_names)
     for t, frame in enumerate(fig.frames):
         assert upper.history.pump_power_watts[t] > 0
         trace = next(tr for tr in frame.data if tr.name == "production_well_lower -> production_well_upper")
@@ -446,8 +453,8 @@ def test_pumped_well_line_starts_at_the_pump_suction() -> None:
 
 def test_written_diagram_title_names_the_config(tmp_path: Path) -> None:
     """A saved diagram's title carries the config file's stem and the config's own ``title``."""
-    wf = _run_fast("hydro_sf_electric.yml")
-    (path,) = phase_diagrams.write_phase_diagrams(wf, tmp_path, "hydro_sf_electric")
+    wf, result = _run_fast("hydro_sf_electric.yml")
+    (path,) = phase_diagrams.write_phase_diagrams(result, tmp_path, "hydro_sf_electric")
     html = path.read_text(encoding="utf-8")
     for text in ("hydro_sf_electric — H2O P–h phase diagram", str(wf.to_dict()["title"])):
         # plotly writes non-ASCII characters as-is when orjson is installed,
@@ -473,8 +480,8 @@ def test_pump_from_saturated_liquid_is_colored_liquid() -> None:
 
 def test_written_diagram_opens_static_on_the_final_year(tmp_path: Path) -> None:
     """The HTML doesn't animate on load, and its slider starts on the final year the plot shows."""
-    wf = _run_fast("hydro_sf_electric.yml")
-    (path,) = phase_diagrams.write_phase_diagrams(wf, tmp_path, "hydro_sf_electric")
+    wf, result = _run_fast("hydro_sf_electric.yml")
+    (path,) = phase_diagrams.write_phase_diagrams(result, tmp_path, "hydro_sf_electric")
     assert "Plotly.animate(" not in path.read_text(encoding="utf-8")
 
     fig = _sf_figure()
@@ -483,12 +490,12 @@ def test_written_diagram_opens_static_on_the_final_year(tmp_path: Path) -> None:
 
 def test_state_points_are_numbered_in_flow_order() -> None:
     """Geofluid points are numbered from the surface inlet downstream; the key lists every point once."""
-    wf = _run_fast("hydro_ORC_electric.yml")
+    wf, result = _run_fast("hydro_ORC_electric.yml")
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    groups = phase_diagrams._fluid_groups(surface)
+    groups = phase_diagrams._fluid_groups(result.components["surface"])
     for fluid_name, node_names in groups.items():
-        fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+        fig = phase_diagrams._build_figure(result, "surface", fluid_name, node_names)
         key = [tr.name for tr in fig.data if tr.legend == "legend2"]
         names = [entry.split("  ", 1)[1] for entry in key]
         assert [entry.split("  ", 1)[0] for entry in key] == [str(i) for i in range(1, len(key) + 1)]

@@ -27,7 +27,7 @@ sequenceDiagram
   OR->>C: finalize: economics, LCOE
   Note over CLI,C: TangoError → exit 2
   opt --save-dir (not --no-save)
-    CLI->>U: write_results: .yml, .csv
+    CLI->>U: write_results(result): .yml, .csv
   end
 ```
 
@@ -38,7 +38,8 @@ sequenceDiagram
 | Timestep loop | `SystemDirect.run` (`src/tango_core/orchestrators/system_direct.py`) |
 | Shut in a plant whose produced fluid has cooled too far | `SystemDirect.run`, `SHUT_IN_ERRORS`, `SHUT_IN_SOLVE_ERRORS` |
 | Economics, once | `SystemDirect.finalize` → `DoubletEconomicComponent.solve` (`src/tango_core/components/economic/doublet.py`) |
-| Write files | `write_results` (`src/tango_core/results_export.py`) |
+| Build the result | `Workflow.run` returns a `RunResult` (`src/tango_core/results.py`) |
+| Write files | `write_results(result, ...)` (`src/tango_core/results_export.py`), `write_phase_diagrams(result, ...)` (`src/tango_core/phase_diagrams.py`) |
 
 A plant is shut in when a timestep after the first solves but its net
 heat, or its net power after every parasitic load, is negative

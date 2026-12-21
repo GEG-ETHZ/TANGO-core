@@ -41,7 +41,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -49,19 +49,15 @@ import plotly.graph_objects as go
 import yaml
 from CoolProp import CoolProp as CP
 
-from tango_core.components.surface.graph import GraphSurface
-from tango_core.components.well.grouped_subsurface import (
-    SEGMENT_NAMES,
-    NumericalGroupedSubsurface,
-    RaftGroupedSubsurface,
-)
+from tango_core.components.well.grouped_subsurface import SEGMENT_NAMES
 from tango_core.core.constants import J_PER_KG_TO_KJ_PER_KG, PA_TO_BAR
 from tango_core.core.errors import ConfigError
 from tango_core.core.fluid_state import FluidState
+from tango_core.results import ComponentResult, PartKind, PartResult, RunResult, t_end
+from tango_core.results_export import require_result
 
-if TYPE_CHECKING:
-    from tango_core.core.component import FlowComponent
-    from tango_core.workflows.workflow import Workflow
+_RAFT_PART = "raft"
+"""Name of the part that holds an external RAFT simulator's own values."""
 
 _N_DOME_POINTS = 200
 """Points per saturation-curve branch (liquid/vapor) when tracing the dome."""
@@ -252,15 +248,15 @@ def load_phase_diagram_config(source: str) -> PhaseDiagramConfig:
 
 
 def write_phase_diagrams(
-    wf: Workflow,
+    result: RunResult,
     save_dir: Path,
     stem: str,
     config: PhaseDiagramConfig | None = None,
 ) -> list[Path]:
-    """Write one ``<stem>.phase_<fluid>.html`` per working fluid found in ``wf``.
+    """Write one ``<stem>.phase_<fluid>.html`` per working fluid found in ``result``.
 
     Args:
-        wf: A Workflow whose ``run()`` has already completed.
+        result: What ``Workflow.run()`` returned.
         save_dir: Directory to write into; created if it doesn't exist.
         stem: Base filename (no extension) -- typically the input YAML's
             own stem.
@@ -268,21 +264,24 @@ def write_phase_diagrams(
 
     Returns:
         Paths actually written, one per distinct working fluid across
-        every ``GraphSurface`` component in ``wf``. Empty if ``wf`` has no
+        every ``GraphSurface`` component in ``result``. Empty if it has no
         ``GraphSurface`` component (nothing to plot).
+
+    Raises:
+        TypeError: ``result`` is not a ``RunResult``, e.g. the ``Workflow``
+            itself, which this function took before.
     """
+    require_result(result, "write_phase_diagrams")
     config = config or PhaseDiagramConfig()
     save_dir.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
 
-    for component in wf._orchestrator.components.values():
-        if not isinstance(component, GraphSurface):
-            continue
+    for name, component in result.components.items():
         for fluid_name, node_names in _fluid_groups(component).items():
             path = save_dir / f"{stem}.phase_{fluid_name}.html"
             fig = _build_figure(
-                wf,
-                component,
+                result,
+                name,
                 fluid_name,
                 node_names,
                 config.for_fluid(fluid_name),
@@ -296,35 +295,38 @@ def write_phase_diagrams(
     return written
 
 
-def _fluid_groups(component: GraphSurface) -> dict[str, list[str]]:
-    """Map fluid name -> the ``node_history`` keys whose connection carries it.
+def _fluid_groups(component: ComponentResult) -> dict[str, list[str]]:
+    """Map fluid name -> the names of the component's equipment parts whose connection carries it.
 
-    Mirrors ``GraphSurface._collect_node_detail``'s own key-qualification
-    scheme exactly (bare node name for a single-output node, else
-    ``"{name}:{source_id}"`` per outgoing connection) so these keys line up
-    with what's actually recorded in ``node_history`` -- see that method's
-    docstring for why a node can have more than one outgoing connection
-    (a ``DropletSeparator``'s liquid/vapor split, a dual-fluid
-    ``HeatExchanger``'s two sides) and why picking only the first one used
-    to silently produce wrong data.
-
-    Fluid identity is read directly off the live TESPy connection
-    (``Connection.fluid.val``, authoritative) -- not inferred from YAML
+    Only a ``GraphSurface`` has such parts: one per outgoing connection of a
+    node of its graph, named with the bare node name for a single-output
+    node, else ``"{name}:{port}"`` per outgoing connection (a
+    ``DropletSeparator``'s liquid/vapor split, a dual-fluid
+    ``HeatExchanger``'s two sides). Each names its fluid, which the plant
+    read off its live TESPy connection when the run ended
+    (``GraphSurface.node_fluids``) -- it is not inferred from YAML
     (``fluid_out{N}`` only appears on the ONE node that introduces a
     secondary loop, not on every node carrying it).
     """
     groups: dict[str, list[str]] = {}
-    for name, node in component._nodes.items():
-        outgoing = [c for c in component._conns if c.source is node]
-        for conn in outgoing:
-            key = name if len(outgoing) == 1 else f"{name}:{conn.source_id}"
-            (fluid_name,) = conn.fluid.val.keys()
-            groups.setdefault(fluid_name, []).append(key)
+    for name, part in component.parts.items():
+        if part.kind is PartKind.EQUIPMENT and part.fluid is not None:
+            groups.setdefault(part.fluid, []).append(name)
     return groups
 
 
-def _node_history_key(component: GraphSurface, node_name: str, port: str | None) -> str:
-    """The ``node_history`` key for ``node_name``'s outgoing state on the given port.
+def _outgoing_ports(component: ComponentResult, node_name: str) -> list[str]:
+    """The ports of ``node_name``'s outgoing connections, when it has more than one; else empty."""
+    prefix = f"{node_name}:"
+    return [
+        name.removeprefix(prefix)
+        for name, part in component.parts.items()
+        if name.startswith(prefix) and part.fluid is not None
+    ]
+
+
+def _node_history_key(component: ComponentResult, node_name: str, port: str | None) -> str:
+    """The name of the equipment part for ``node_name``'s outgoing state on the given port.
 
     ``port`` is an edge's own ``source_port``/``target_port`` (already
     present in the YAML for exactly the multi-port cases this matters
@@ -336,18 +338,17 @@ def _node_history_key(component: GraphSurface, node_name: str, port: str | None)
     this matrix with more than one INCOMING port also has exactly that
     many outgoing ports, matched 1:1 by index).
     """
-    node = component._nodes[node_name]
-    outgoing = [c for c in component._conns if c.source is node]
-    if len(outgoing) <= 1:
+    ports = _outgoing_ports(component, node_name)
+    if not ports:
         return node_name
-    out_port = port.replace("in", "out") if port else outgoing[0].source_id
+    out_port = port.replace("in", "out") if port else ports[0]
     return f"{node_name}:{out_port}"
 
 
-def _target_history_keys(component: GraphSurface, node_name: str, port: str | None) -> list[str]:
-    """Every ``node_history`` key that receives this edge as an incoming connection.
+def _target_history_keys(component: ComponentResult, node_name: str, port: str | None) -> list[str]:
+    """Every equipment part that receives this edge as an incoming connection.
 
-    Usually a single key, same as ``_node_history_key``. But when the edge
+    Usually a single one, same as ``_node_history_key``. But when the edge
     specifies no ``target_port`` AND the target node has multiple outgoing
     branches (a splitting node, e.g. ``DropletSeparator``'s liquid/vapor
     split), the incoming stream physically arrives at ALL of those
@@ -357,58 +358,57 @@ def _target_history_keys(component: GraphSurface, node_name: str, port: str | No
     This fixes a real bug (Chad, 2026-09-26): ``flash_valve -> separator``
     has no ``target_port`` in the YAML (``separator`` has a single
     inlet, so there's no real ambiguity in the TESPy topology), but the
-    single-key version of this lookup used to fall back to
-    ``outgoing[0].source_id``, drawing the incoming edge to only
+    single-key version of this lookup used to fall back to the first
+    outgoing port, drawing the incoming edge to only
     ``separator:out1`` and leaving ``separator:out2`` (the
     vapor branch feeding the turbine) with no visible incoming connection
     at all -- it rendered as a disconnected terminal node.
     """
-    node = component._nodes[node_name]
-    outgoing = [c for c in component._conns if c.source is node]
-    if len(outgoing) <= 1:
+    ports = _outgoing_ports(component, node_name)
+    if not ports:
         return [node_name]
     if port is not None:
         return [f"{node_name}:{port.replace('in', 'out')}"]
-    return [f"{node_name}:{conn.source_id}" for conn in outgoing]
+    return [f"{node_name}:{out_port}" for out_port in ports]
 
 
-def _outer_circuit_order(wf: Workflow) -> list[tuple[str, FlowComponent, list[float]]]:
-    """Every component in ``wf``, in physical loop order (following ``.next`` from idx 0), with its step end times.
+def _outer_circuit_order(
+    result: RunResult,
+) -> list[tuple[str, str, ComponentResult | PartResult, list[float]]]:
+    """Every component of the run, in physical loop order, with its step end times.
 
-    Mirrors the outer-circuit convention used throughout ``tango_core``
-    (``component_idx``/``prev``/``next``, a single cycle across every
-    component including the surface plant) -- see ``Workflow``'s own class
-    docstring. A ``grouped_subsurface`` component is listed as its three well
-    segments, under their own names (``"injection_well"`` etc., as in a
-    config with three separate well components), so each gets its own
-    profile and label. For the ``raft`` variant, whose segments have no
-    state of their own, each entry is the component itself;
-    ``_raft_segment_profiles`` splits RAFT's profile along the loop into
-    the three.
+    Each entry is ``(name, component name, block, step end times)``. The
+    order follows each component's ``next`` from ``component_idx`` 0. A
+    ``grouped_subsurface`` component is listed as its three well segments,
+    under their own names (``"injection_well"`` etc., as in a config with
+    three separate well components), so each gets its own profile and
+    label; ``block`` is then the segment's part. For the ``raft`` variant,
+    whose segments record nothing of their own, ``block`` is the component
+    itself; ``_raft_segment_profiles`` splits RAFT's profile along the loop
+    into the three.
 
-    The step end times are the component's own ``time_history.t_end``. A
-    segment records whenever its ``grouped_subsurface`` does but keeps no
-    ``time_history`` of its own, so it gets that component's.
+    The step end times are the component's own. A segment records whenever
+    its ``grouped_subsurface`` does and shares its time axis.
     """
-    components = wf._orchestrator.components
-    by_idx = {c.component_idx: (name, c) for name, c in components.items()}
-    order: list[tuple[str, FlowComponent, list[float]]] = []
+    configs = result.config["components"]
+    by_idx = {configs[name]["component_idx"]: name for name in result.components}
+    order: list[tuple[str, str, ComponentResult | PartResult, list[float]]] = []
     idx = 0
     seen: set[int] = set()
     while idx not in seen:
         seen.add(idx)
-        name, comp = by_idx[idx]
-        t_end = comp.time_history.t_end
-        if isinstance(comp, NumericalGroupedSubsurface):
+        name = by_idx[idx]
+        component = result.components[name]
+        ends = list(t_end(component.time))
+        if _RAFT_PART in component.parts:
+            order += [(segment_name, name, component, ends) for segment_name in SEGMENT_NAMES]
+        elif all(segment_name in component.parts for segment_name in SEGMENT_NAMES):
             order += [
-                (segment_name, segment, t_end)
-                for segment_name, segment in zip(SEGMENT_NAMES, comp.segments(), strict=True)
+                (segment_name, name, component.parts[segment_name], ends) for segment_name in SEGMENT_NAMES
             ]
-        elif isinstance(comp, RaftGroupedSubsurface):
-            order += [(segment_name, comp, t_end) for segment_name in SEGMENT_NAMES]
         else:
-            order.append((name, comp, t_end))
-        idx = comp.next  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # every outer-circuit component has this field, just not declared on the shared base
+            order.append((name, name, component, ends))
+        idx = configs[name]["next"]
     return order
 
 
@@ -429,9 +429,15 @@ def _covering_indices(t_end: list[float], times: list[float]) -> list[int]:
     return indices
 
 
+def _values(block: ComponentResult | PartResult, field_name: str) -> tuple[Any, ...]:
+    """The recorded values of ``field_name``, or nothing if the block does not record it."""
+    series = block.series.get(field_name)
+    return () if series is None else series.values
+
+
 def _add_subsurface_points(
-    wf: Workflow,
-    component: GraphSurface,
+    result: RunResult,
+    surface_name: str,
     backend: str,
     n_tsteps: int,
     h_kj: dict[str, list[float]],
@@ -468,8 +474,9 @@ def _add_subsurface_points(
         plant's own ``inlet``/``outlet`` (the surface plant's own INTERNAL
         edges are already handled by the caller).
     """
-    fluid_name = component.common.fluid_name
-    surface_history = component.history
+    surface = result.components[surface_name]
+    surface_config = result.config["components"][surface_name]
+    fluid_name = result.config["common"]["fluid_name"]
     # The surface plant's exit state is the recorded state of the connection
     # INTO its "outlet" Sink (GraphSurface requires exactly one). Re-deriving
     # h from the plant's outlet (T, P) instead is unreliable near the critical
@@ -478,8 +485,8 @@ def _add_subsurface_points(
     # feeding it, drawing a visible gap in the loop.
     exit_key = next(
         (
-            _node_history_key(component, edge["source"], edge.get("source_port"))
-            for edge in component.power_plant.get("edges", {}).values()
+            _node_history_key(surface, edge["source"], edge.get("source_port"))
+            for edge in surface_config["power_plant"].get("edges", {}).values()
             if edge["target"] == "outlet"
         ),
         None,
@@ -491,28 +498,34 @@ def _add_subsurface_points(
         h_kj["outlet"] = [
             FluidState.with_PT(fluid_name, p, t, backend).H * J_PER_KG_TO_KJ_PER_KG
             for t, p in zip(
-                surface_history.T_outlet[:n_tsteps],
-                surface_history.P_outlet[:n_tsteps],
+                _values(surface, "T_outlet")[:n_tsteps],
+                _values(surface, "P_outlet")[:n_tsteps],
                 strict=False,
             )
         ]
-        p_bar["outlet"] = [p * PA_TO_BAR for p in surface_history.P_outlet[:n_tsteps]]
+        p_bar["outlet"] = [p * PA_TO_BAR for p in _values(surface, "P_outlet")[:n_tsteps]]
 
-    surface_times = component.time_history.t_end[:n_tsteps]
+    surface_times = list(t_end(surface.time))[:n_tsteps]
     covering: dict[str, list[int]] = {}
-    outer_order = _outer_circuit_order(wf)
-    for name, comp, t_end in outer_order:
-        if comp is component or not t_end:
+    outer_order = _outer_circuit_order(result)
+    for name, component_name, block, ends in outer_order:
+        if component_name == surface_name or not ends:
             continue
-        indices = covering[name] = _covering_indices(t_end, surface_times)
-        if isinstance(comp, RaftGroupedSubsurface):
-            profiles[name] = [_raft_segment_profiles(comp, i)[SEGMENT_NAMES.index(name)] for i in indices]
+        indices = covering[name] = _covering_indices(ends, surface_times)
+        if isinstance(block, ComponentResult) and _RAFT_PART in block.parts:
+            lengths = [
+                result.config["components"][component_name][segment]["well_length"]
+                for segment in SEGMENT_NAMES
+            ]
+            raft = block.parts[_RAFT_PART]
+            profiles[name] = [
+                _raft_segment_profiles(raft, lengths, i)[SEGMENT_NAMES.index(name)] for i in indices
+            ]
             h_kj[name] = [profile_h[-1] for profile_h, _ in profiles[name]]
             p_bar[name] = [profile_p[-1] for _, profile_p in profiles[name]]
             continue
-        history = comp.history  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # every outer-circuit component has this field, just not declared on the shared base
-        h_cells = getattr(history, "h_cells", None)
-        p_cells = getattr(history, "P_cells", None)
+        h_cells = _values(block, "h_cells")
+        p_cells = _values(block, "P_cells")
         if h_cells and p_cells:
             profiles[name] = [
                 (
@@ -524,26 +537,27 @@ def _add_subsurface_points(
             h_kj[name] = [profile_h[-1] for profile_h, _ in profiles[name]]
             p_bar[name] = [profile_p[-1] for _, profile_p in profiles[name]]
             continue
-        recorded_h = getattr(history, "h_outlet", None)
+        recorded_h = _values(block, "h_outlet")
+        p_outlet = _values(block, "P_outlet")
         if recorded_h:
             # the enthalpy the component actually handed downstream
             h_kj[name] = [recorded_h[i] * J_PER_KG_TO_KJ_PER_KG for i in indices]
         else:
+            t_outlet = _values(block, "T_outlet")
             h_kj[name] = [
-                FluidState.with_PT(fluid_name, history.P_outlet[i], history.T_outlet[i], backend).H
-                * J_PER_KG_TO_KJ_PER_KG
+                FluidState.with_PT(fluid_name, p_outlet[i], t_outlet[i], backend).H * J_PER_KG_TO_KJ_PER_KG
                 for i in indices
             ]
-        p_bar[name] = [history.P_outlet[i] * PA_TO_BAR for i in indices]
+        p_bar[name] = [p_outlet[i] * PA_TO_BAR for i in indices]
 
     # Second pass: every component's outlet is known now, including the
     # upstream neighbor of the loop's first component.
-    for i, (name, comp, _) in enumerate(outer_order):
-        pump_power = getattr(comp.history, "pump_power_watts", None)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]  # see above
+    for i, (name, _, block, _) in enumerate(outer_order):
+        pump_power = _values(block, "pump_power_watts")
         if name not in profiles or not pump_power:
             continue
-        upstream_name, upstream, _ = outer_order[i - 1]
-        upstream_key = "outlet" if upstream is component else upstream_name
+        upstream_name, upstream_component, _, _ = outer_order[i - 1]
+        upstream_key = "outlet" if upstream_component == surface_name else upstream_name
         pumped[name] = [pump_power[i] > 0 for i in covering[name]]
         for t in range(n_tsteps):
             if pumped[name][t]:
@@ -558,13 +572,15 @@ def _add_subsurface_points(
     # component name (which has no state of its own -- it's a whole
     # sub-network, not a single point).
     keyed_order = [
-        ("inlet", "outlet") if comp is component else (name, name) for name, comp, _ in outer_order
+        ("inlet", "outlet") if component_name == surface_name else (name, name)
+        for name, component_name, _, _ in outer_order
     ]
     return [(keyed_order[i][1], keyed_order[(i + 1) % len(keyed_order)][0]) for i in range(len(keyed_order))]
 
 
 def _raft_segment_profiles(
-    loop: RaftGroupedSubsurface,
+    raft: PartResult,
+    lengths: list[float],
     t: int,
 ) -> list[tuple[list[float], list[float]]]:
     """RAFT's recorded ``(h [kJ/kg], P [bar])`` profile in year ``t``, split into the loop's three segments.
@@ -572,13 +588,12 @@ def _raft_segment_profiles(
     RAFT's well runs from the injection wellhead to the production wellhead;
     it is split at the nodes nearest the segment boundaries (the alignment
     corners, which the mesh has nodes at), and each boundary node ends one
-    segment and starts the next, so the three lines join.
+    segment and starts the next, so the three lines join. ``lengths`` are
+    the three segments' well lengths (m), in loop order.
     """
-    history = loop.raft.history
-    s_nodes = history.s_nodes[t]
-    h = [value * J_PER_KG_TO_KJ_PER_KG for value in history.h_nodes[t]]
-    p = [value * PA_TO_BAR for value in history.P_nodes[t]]
-    lengths = [segment.well_length for segment in loop.segments()]
+    s_nodes = list(raft.series["s_nodes"].values[t])
+    h = [value * J_PER_KG_TO_KJ_PER_KG for value in raft.series["h_nodes"].values[t]]
+    p = [value * PA_TO_BAR for value in raft.series["P_nodes"].values[t]]
     boundaries = [0.0, lengths[0], lengths[0] + lengths[1], sum(lengths)]
     indices = [_nearest_index(s_nodes, boundary) for boundary in boundaries]
     return [
@@ -592,8 +607,8 @@ def _nearest_index(values: list[float], target: float) -> int:
 
 
 def _build_figure(
-    wf: Workflow,
-    component: GraphSurface,
+    result: RunResult,
+    surface_name: str,
     fluid_name: str,
     node_names: list[str],
     property_lines: PropertyLineConfig | None = None,
@@ -616,10 +631,16 @@ def _build_figure(
     The figure opens on the final recorded step. Each slider position is
     labeled with its step's end time (s since the start of operation).
     """
-    backend = component.common.coolprop_backend
-    node_history = component.history.node_history
+    component = result.components[surface_name]
+    power_plant = result.config["components"][surface_name]["power_plant"]
+    backend = result.config["common"]["coolprop_backend"]
+    node_history = {
+        name: {quantity: series.values for quantity, series in part.series.items()}
+        for name, part in component.parts.items()
+        if part.kind is PartKind.EQUIPMENT
+    }
     n_tsteps = min(len(node_history[name].get("h", [])) for name in node_names if name in node_history)
-    time_ends = component.time_history.t_end
+    time_ends = list(t_end(component.time))
 
     h_kj: dict[str, list[float]] = {}
     p_bar: dict[str, list[float]] = {}
@@ -635,7 +656,7 @@ def _build_figure(
 
     edges = [
         (source_key, target_key)
-        for edge in component.power_plant.get("edges", {}).values()
+        for edge in power_plant.get("edges", {}).values()
         if (source_key := _node_history_key(component, edge["source"], edge.get("source_port"))) in h_kj
         for target_key in _target_history_keys(component, edge["target"], edge.get("target_port"))
         if target_key in h_kj
@@ -643,8 +664,17 @@ def _build_figure(
 
     profiles: dict[str, list[tuple[list[float], list[float]]]] = {}
     pumped: dict[str, list[bool]] = {}
-    if fluid_name == component.common.fluid_name:
-        edges += _add_subsurface_points(wf, component, backend, n_tsteps, h_kj, p_bar, profiles, pumped)
+    if fluid_name == result.config["common"]["fluid_name"]:
+        edges += _add_subsurface_points(
+            result,
+            surface_name,
+            backend,
+            n_tsteps,
+            h_kj,
+            p_bar,
+            profiles,
+            pumped,
+        )
 
     h_dome, p_dome = _dome_xy(fluid_name, backend)
 
@@ -767,7 +797,7 @@ def _build_figure(
     fig = go.Figure(data=[*static_traces, *(frames[-1].data if frames else [])], frames=frames)
 
     fig.update_layout(
-        title=_figure_title(wf, fluid_name, config_name),
+        title=_figure_title(result, fluid_name, config_name),
         xaxis_title="Specific enthalpy h [kJ/kg]",
         xaxis_range=xaxis_range,
         xaxis_autorange=False,
@@ -810,14 +840,14 @@ def _build_figure(
     return fig
 
 
-def _figure_title(wf: Workflow, fluid_name: str, config_name: str | None) -> str:
+def _figure_title(result: RunResult, fluid_name: str, config_name: str | None) -> str:
     """``<config> — <fluid> P–h phase diagram``, with the config's own ``title`` as a smaller second line."""
     heading = (
         f"{config_name} — {fluid_name} P–h phase diagram"
         if config_name
         else f"{fluid_name} — P–h phase diagram"
     )
-    config_title = wf.to_dict().get("title")
+    config_title = result.config.get("title")
     return f"{heading}<br><sup>{config_title}</sup>" if config_title else heading
 
 
