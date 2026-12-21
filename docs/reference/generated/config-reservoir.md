@@ -4,15 +4,15 @@
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `reservoir_depth` | `float` | `5000.0` | Depth of the reservoir mid-point (m). |
+| `hydro_static_pressure` | `float` | required | Hydrostatic pressure at reservoir depth (Pa), used only for the fracking-safety ceiling. Derived from the config as `brine_density × gravity × reservoir_depth` (see `tango_core.config.linked_quantities`), so it's the same pressure the reservoir starts at; a config value that disagrees raises `ConfigError`. For another in-situ density, set `brine_density` and leave this out. |
+| `over_pressure_percentage` | `float` | `10.0` | Over-pressure as a percentage of hydrostatic pressure (%). Combines with `hydro_static_pressure` for the fracking-safety ceiling only. |
+| `brine_density` | `float` | `1000.0` | Brine density (kg/m³). Sets both the reservoir's initial/undepleted pressure and `hydro_static_pressure`, each `brine_density × g × reservoir_depth`. |
+| `gravity` | `float` | `9.81` | Gravitational acceleration (m/s²) — defaults to core/constants.py's GRAVITY, overridable per reservoir since gravity varies regionally. |
 | `component_idx` | `int` | required | Circuit index. 0 is the circuit entry (injection well, solved first). The BC checkpoint (surface) is identified separately via `bc_checkpoint_idx` in `sim_config`. |
 | `save_interval` | `int \| None` | `1` | Timestep interval at which `record()` appends state to history. `None` disables history recording entirely. Default `1` records every timestep (matches the original `record_history=True` behavior). |
 | `prev` | `int` | required | Circuit index of the upstream component. |
 | `next` | `int` | required | Circuit index of the downstream component. |
-| `reservoir_depth` | `float` | required | Depth of the reservoir mid-point (m). |
-| `hydro_static_pressure` | `float` | required | Hydrostatic pressure at reservoir depth (Pa), used only for the fracking-safety ceiling. Derived from the config as `brine_density × gravity × reservoir_depth` (see `tango_core.config.linked_quantities`), so it's the same pressure the reservoir starts at; a config value that disagrees raises `ConfigError`. For another in-situ density, set `brine_density` and leave this out. |
-| `over_pressure_percentage` | `float` | required | Over-pressure as a percentage of hydrostatic pressure (%). Combines with `hydro_static_pressure` for the fracking-safety ceiling only. |
-| `brine_density` | `float` | `1000.0` | Brine density (kg/m³). Sets both the reservoir's initial/undepleted pressure and `hydro_static_pressure`, each `brine_density × g × reservoir_depth`. |
-| `gravity` | `float` | `9.81` | Gravitational acceleration (m/s²) — defaults to core/constants.py's GRAVITY, overridable per reservoir since gravity varies regionally. |
 | `fracture_height` | `float` | required | Height H of each fracture, across the flow direction (m). |
 | `fracture_aperture` | `float` | required | Hydraulic aperture w of each fracture (m): the width of the open slot that carries the same flow under the cubic law. |
 | `fracture_count` | `int` | required | Number of identical parallel fractures; they share the mass rate equally. |
@@ -24,19 +24,19 @@ Filled in automatically, not set in this block: `common` from the `common:` bloc
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
+| `reservoir_depth` | `float` | `5000.0` | Depth of the reservoir mid-point (m). |
+| `hydro_static_pressure` | `float` | required | Hydrostatic pressure at reservoir depth (Pa), used only for the fracking-safety ceiling. Derived from the config as `brine_density × gravity × reservoir_depth` (see `tango_core.config.linked_quantities`), so it's the same pressure the reservoir starts at; a config value that disagrees raises `ConfigError`. For another in-situ density, set `brine_density` and leave this out. |
+| `over_pressure_percentage` | `float` | `10.0` | Over-pressure as a percentage of hydrostatic pressure (%). Combines with `hydro_static_pressure` for the fracking-safety ceiling only. |
+| `brine_density` | `float` | `1000.0` | Brine density (kg/m³). Sets both the reservoir's initial/undepleted pressure and `hydro_static_pressure`, each `brine_density × g × reservoir_depth`. |
+| `gravity` | `float` | `9.81` | Gravitational acceleration (m/s²) — defaults to core/constants.py's GRAVITY, overridable per reservoir since gravity varies regionally. |
+| `thickness` | `float` | `300.0` | Reservoir thickness (m). |
+| `permeability` | `float` | `5e-14` | Reservoir permeability (m²). |
+| `porosity` | `float` | `0.1` | Reservoir porosity (dimensionless). |
+| `well_eff_diameter` | `float` | `0.41` | Effective well diameter for the impedance calculation (m); see `LumpedReservoirSpec.well_eff_diameter`. |
+| `net_to_gross_ratio` | `float` | `1.0` | Net-to-gross ratio for effective reservoir thickness (dimensionless). |
 | `component_idx` | `int` | required | Circuit index. 0 is the circuit entry (injection well, solved first). The BC checkpoint (surface) is identified separately via `bc_checkpoint_idx` in `sim_config`. |
 | `save_interval` | `int \| None` | `1` | Timestep interval at which `record()` appends state to history. `None` disables history recording entirely. Default `1` records every timestep (matches the original `record_history=True` behavior). |
 | `prev` | `int` | required | Circuit index of the upstream component. |
 | `next` | `int` | required | Circuit index of the downstream component. |
-| `reservoir_depth` | `float` | required | Depth of the reservoir mid-point (m). |
-| `hydro_static_pressure` | `float` | required | Hydrostatic pressure at reservoir depth (Pa), used only for the fracking-safety ceiling. Derived from the config as `brine_density × gravity × reservoir_depth` (see `tango_core.config.linked_quantities`), so it's the same pressure the reservoir starts at; a config value that disagrees raises `ConfigError`. For another in-situ density, set `brine_density` and leave this out. |
-| `over_pressure_percentage` | `float` | required | Over-pressure as a percentage of hydrostatic pressure (%). Combines with `hydro_static_pressure` for the fracking-safety ceiling only. |
-| `brine_density` | `float` | `1000.0` | Brine density (kg/m³). Sets both the reservoir's initial/undepleted pressure and `hydro_static_pressure`, each `brine_density × g × reservoir_depth`. |
-| `gravity` | `float` | `9.81` | Gravitational acceleration (m/s²) — defaults to core/constants.py's GRAVITY, overridable per reservoir since gravity varies regionally. |
-| `thickness` | `float` | required | Reservoir thickness (m). |
-| `permeability` | `float` | required | Reservoir permeability (m²). |
-| `porosity` | `float` | required | Reservoir porosity (dimensionless). |
-| `well_eff_diameter` | `float` | `0.41` | Effective well diameter for the impedance calculation (m): the mean of the injection and production well diameters. Derived from the config (see `tango_core.config.linked_quantities`); a config value that disagrees raises `ConfigError`. |
-| `net_to_gross_ratio` | `float` | `1.0` | Net-to-gross ratio for effective reservoir thickness (dimensionless). |
 
 Filled in automatically, not set in this block: `common` from the `common:` block, `well_spacing` from `layout.well_spacing`, `well_pattern` from `layout.well_pattern`.

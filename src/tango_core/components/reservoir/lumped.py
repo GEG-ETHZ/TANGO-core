@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
-from pydantic import Field, PositiveFloat
+from pydantic import Field
 from scipy.special import erfc  # type: ignore[import-untyped]
 
 from tango_core.components.reservoir.base import ReservoirComponent
@@ -278,12 +278,6 @@ class LumpedReservoir(ReservoirComponent, LumpedReservoirSpec):
     """Shared fluid/rock parameters — a reference to the SAME Common
     instance every other component in the Workflow holds, not an
     independent copy. See core/specs.py."""
-    thickness: PositiveFloat = Field(frozen=True)
-    """Reservoir thickness (m)."""
-    permeability: PositiveFloat = Field(frozen=True)
-    """Reservoir permeability (m²)."""
-    porosity: PositiveFloat = Field(frozen=True)
-    """Reservoir porosity (dimensionless)."""
     well_spacing: float = Field(default=707.0, frozen=True)
     """Injector-to-producer horizontal distance (m) — from layout: block."""
     # Redeclared from LumpedReservoirSpec, where it is optional because a

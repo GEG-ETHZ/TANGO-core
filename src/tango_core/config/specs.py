@@ -224,12 +224,6 @@ class ReservoirSpec(ComponentSpec):
 
     reservoir_depth: PositiveFloat = spec_field(5000.0, unit="m", review=True)
     """Depth of the reservoir mid-point (m)."""
-    thickness: PositiveFloat = spec_field(300.0, unit="m", review=True)
-    """Reservoir thickness (m)."""
-    permeability: PositiveFloat = spec_field(5.0e-14, unit="m2", review=True)
-    """Reservoir permeability (m²)."""
-    porosity: PositiveFloat = spec_field(0.1, unit=None, review=True)
-    """Reservoir porosity (dimensionless)."""
     hydro_static_pressure: PositiveFloat | None = spec_field(unit="Pa", derived=True)
     """Hydrostatic pressure at reservoir depth (Pa), used only for the
     fracking-safety ceiling. Derived from the config as ``brine_density ×
@@ -259,6 +253,12 @@ class LumpedReservoirSpec(ReservoirSpec):
         "out1": frozenset({PortKind.DOWNHOLE}),
     }
 
+    thickness: PositiveFloat = spec_field(300.0, unit="m", review=True)
+    """Reservoir thickness (m)."""
+    permeability: PositiveFloat = spec_field(5.0e-14, unit="m2", review=True)
+    """Reservoir permeability (m²)."""
+    porosity: PositiveFloat = spec_field(0.1, unit=None, review=True)
+    """Reservoir porosity (dimensionless)."""
     well_eff_diameter: PositiveFloat | None = spec_field(unit="m", derived=True)
     """Effective well diameter for the impedance calculation (m): the mean
     of the injection and production well diameters. Derived from the config
