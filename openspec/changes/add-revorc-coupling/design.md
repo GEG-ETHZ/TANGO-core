@@ -134,9 +134,19 @@ The surrogate was trained on brine. A config whose geofluid is not water or brin
 
 ### D10: The detailed model verifies; the surrogate iterates
 
-Not shared yet (2026-12-14); the v1.0.2 release contains only the surrogates. The authors' answers of 2026-11-18: the detailed model is Python, uses CoolProp, accepts batches of hourly inputs, and can size the hardware for given conditions within the machine limits. Indicative timings on the author's PC: about 50 s for the design procedure, 0.04 to 0.6 s per hourly heat-pump point, 1.2 to 4.5 s per hourly ORC point. Linux compatibility is not yet verified.
+Received 2026-12-21 from the authors as a zip ("vopt_1_1", 14 December 2026), not in their public repository: they keep it off GitHub until a paper on it is published, and it has no license file yet. TANGO therefore never commits, vendors or publishes it; the analytical backend loads it from a local path or a repository the authors share privately, and tests that need it are skipped when it is absent, as RAFT's are.
 
-At 288 representative hours per step, one ORC evaluation of a step takes 6 to 22 minutes. Inside the BC iteration (several evaluations per step) a 25-year run would take roughly 12 to 45 hours, too slow for an optimizer. Called once per step it takes 2.4 to 9 hours, or about 0.3 to 1.1 hours spread over 8 cores; with the surface on a 5-year grid (#150), 0.5 to 1.8 hours.
+What it provides: `AnalyticalModel.from_hardware().predict_batch(rows)` with the same hourly rows and result structure as the surrogate's `predict_batch` (v1.0.2), so `SurrogateBackend` and an `AnalyticalBackend` share D3's mapping. Results differ in what they flag: the analytical model has no fitted envelope, so its training, fit and extrapolation flags are null; it reports `solver_reason_code` (for example `below_minimum_orc_load`) and raises `SolverConvergenceError`, `WaterPropertyRangeError` or `WaterPhaseError`, which the wrapper maps to TANGO errors (D7). An ORC point below 65% of the installed evaporator duty is `inactive`, a cutoff the surrogate does not apply.
+
+As delivered, it pins `CoolProp==7.2.0`, `pandas==3.0.2`, `numpy==2.4.4` and `scipy==1.17.1`, and is a folder of modules loaded by adding it to `sys.path`, not an installable package. CoolProp 7.2.0 conflicts with TANGO's `coolprop==6.8.0` and pandas 3 with TANGO's `<3.0`. Asked of the authors: ranges instead of exact pins, and a package. Independently of that, it runs in its own environment as a separate-process module (#207's `surface-plant` contract), which keeps its pins out of TANGO's lock.
+
+Checked 2026-12-21 on macOS with Python 3.12 and its pins: all file hashes match its manifest; 23 of its 24 tests pass (one compares a water table for exact equality and differs by 5.7e-14 in 1 of 400 values from the Windows reference; a tolerance is asked of the authors); its seven-row example reproduces the published values. Timings on a laptop: about 0.7 s per ORC hour and 0.04 s per heat-pump hour.
+
+Against the surrogate v1.0.2 on the same rows (surrogate relative to analytical): heat-pump electricity −16.8%; ORC net power +97% to +837%; one ORC point active in the surrogate and inactive (below the minimum load) in the analytical model. The authors expect this until the surrogate is retrained on the corrected analytical model, planned for the following days. Until then, surrogate results are not RevORC performance figures.
+
+The authors' answers of 2026-11-18: the detailed model is Python, uses CoolProp, accepts batches of hourly inputs, and can size the hardware for given conditions within the machine limits. Indicative timings on the author's PC: about 50 s for the design procedure, 0.04 to 0.6 s per hourly heat-pump point, 1.2 to 4.5 s per hourly ORC point. Linux compatibility is not yet verified.
+
+At 288 representative hours per step, one ORC evaluation of a step takes 6 to 22 minutes at the 2026-11-18 timings, or about 3.5 minutes at the 2026-12-21 measurement. Inside the BC iteration (several evaluations per step) a 25-year run would take roughly 12 to 45 hours, too slow for an optimizer. Called once per step it takes 2.4 to 9 hours, or about 0.3 to 1.1 hours spread over 8 cores; with the surface on a 5-year grid (#150), 0.5 to 1.8 hours.
 
 So both backends have a role: the surrogate converges the BC iteration and runs inside optimizations; the detailed model re-evaluates a converged run once per step (or per surface step on a coarser grid) to verify a chosen design, and evaluates points outside the surrogate's training domain (D7). Whether the detailed model's sizing replaces the identical-module assumption (D4) for final designs is decided with the authors.
 
@@ -147,13 +157,15 @@ TANGO pins `coolprop==6.8.0`; the detailed model's CoolProp version must be agre
 - **Run time.** About 288 points per step, times the BC iterations per step, times 25 steps, times an optimizer's evaluations. Single-point calls build a pandas frame each time. Mitigation: measure in the spike; batch API upstream; cache on exact inputs if iterations repeat them.
 - **Domain coverage.** TANGO's wells can deliver brine outside 95 to 115 °C (ORC) or 55 to 75 °C (heat pump), or more than 8 kg/s per one-stage module. Under the default policy those runs fail rather than extrapolate. That is intended; the open questions ask the authors whether the domain can be widened.
 - **Dependency drift.** Resolved by the portable build: no scikit-learn or joblib, ranges that fit TANGO's. `onnxruntime` is a new dependency for RevORC users.
+- **Surrogate accuracy.** The v1.0.2 surrogate predates the analytical model's corrections and differs from it by up to several times in ORC power (D10). Retraining is planned; TANGO checks the retrained release against the analytical backend on shared rows before using surrogate results as plant performance.
+- **Confidential detailed model.** It cannot be a public dependency or run in CI until the authors publish it (D10).
 - **Provisional numbers.** The plant CAPEX is provisional, and 1.0.3 will retrain the models on a wider domain; both arrive as new tags that TANGO's pin moves to.
 
 ## Open Questions
 
 For the model's authors:
 
-1. Partly answered 2026-11-18: Python with CoolProp, batch input, timings in D10, updated version to be shared by the meeting of 2026-11-20. Still open: license, Linux support, pinned versions (CoolProp against TANGO's 6.8.0).
+1. Answered 2026-12-21: delivered privately with the surrogate's interface (D10). Still open: license or terms of use until publication, a private repository instead of zip files, version ranges instead of exact pins (CoolProp 7.2.0 against TANGO's 6.8.0), packaging, Linux support, and when the retrained surrogate follows.
 2. Answered 2026-12-14: the portable build requires `numpy>=2` and `pandas>=2.2.2`; checked with pandas 2.3.3 and numpy 2.4.6 (D2).
 3. Answered 2026-11-20: TANGO decides, informed by the dispatch model once coupled; a dummy thermal load from the authors stands in until then (D5).
 4. Answered 2026-11-18: flag, do not clip; use the detailed model as fallback where possible (D7, D10). Domain: release 1.0.3 will widen the brine temperature and pressure ranges, keeping the per-module maximum flow.
