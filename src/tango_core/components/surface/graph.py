@@ -447,7 +447,9 @@ class GraphSurfaceState(StateMethods):
     node_detail: LockedState[dict[str, dict[str, float]]] = field(default_factory=_ls_dict)
     """Per-node diagnostic snapshot, keyed by node name then quantity
     (``P``/``Q`` in W where the component has them, ``T``/``p``/``m`` in
-    SI units off that node's outgoing connection where one exists).
+    SI units off that node's outgoing connection where one exists). A node
+    reports the same quantities on every step: a ``PumpOrValve`` reports
+    its power ``P`` also on a step it resolves to a valve, as ``0.0``.
     Rebuilt fresh every ``solve()`` via whole-value ``update()`` (there's no
     write-once concern to protect since it's fully recomputed, not
     accumulated, but it's still ``LockedState``-wrapped like every other
@@ -499,42 +501,33 @@ class GraphSurfaceHistory:
     """Per-timestep net thermal power of the role=net_thermal nodes (W)."""
 
     node_history: dict[str, dict[str, list[float]]] = field(default_factory=dict)
-    """``node_history[node_name][quantity]`` -> time series. Populated
-    lazily from ``state.node_detail``; stays empty if
-    ``record_node_detail=False``. Every node/quantity pair has one entry
-    per ``record()`` call, so all lists are as long as the time axis. The
-    power ``P`` of a ``PumpOrValve`` node is reported only on the steps it
-    pumps and is recorded as ``0.0`` on valve steps (the pump is installed
-    and off, so its power is 0 W). Any other quantity that is missing on a
-    step, or first appears after the first step, raises ``ValueError`` in
-    ``record()``."""
+    """``node_history[node_name][quantity]`` -> time series, from
+    ``state.node_detail``; stays empty if ``record_node_detail=False``.
+    Every node/quantity pair has one entry per ``record()`` call, so all
+    lists are as long as the time axis. ``record()`` does not fill gaps: the
+    plant reports the same nodes and quantities on every step
+    (``GraphSurface._collect_node_detail``), and a step that does not is
+    refused."""
 
     def record(self, state: GraphSurfaceState) -> None:
         """Append a snapshot of ``state`` as one timestep entry.
 
         Raises:
-            ValueError: A node quantity other than ``P`` is missing on a
-                step or first appears after the first recorded step.
+            ValueError: ``state.node_detail`` does not hold the nodes and
+                quantities of the steps recorded before. That is a bug in
+                the plant, not in a config. Nothing is recorded.
         """
         node_detail = state.node_detail.get_fresh()
-        steps = len(self.mass_rate) + 1
-        if steps > 1:
-            for node_name, values in node_detail.items():
-                node_hist = self.node_history.get(node_name, {})
-                for quantity in values:
-                    if quantity not in node_hist and quantity != "P":
-                        raise ValueError(
-                            f"node_history[{node_name!r}][{quantity!r}] first appeared on step {steps}; "
-                            "only 'P' may be absent on earlier steps.",
-                        )
-            for node_name, node_hist in self.node_history.items():
-                reported = node_detail.get(node_name, {})
-                for quantity in node_hist:
-                    if quantity not in reported and quantity != "P":
-                        raise ValueError(
-                            f"node_history[{node_name!r}][{quantity!r}] was missing on step {steps}; "
-                            "only 'P' may be absent on a step.",
-                        )
+        if self.mass_rate:
+            recorded = {(node, quantity) for node, series in self.node_history.items() for quantity in series}
+            reported = {(node, quantity) for node, values in node_detail.items() for quantity in values}
+            if reported != recorded:
+                changed = ", ".join(f"{node}/{quantity}" for node, quantity in sorted(reported ^ recorded))
+                raise ValueError(
+                    f"The surface plant's nodes report other quantities on recorded step {len(self.mass_rate) + 1} "
+                    f"than on the steps before it ({changed}). Every node must report the same quantities on "
+                    "every step, or its series no longer line up with the time axis.",
+                )
 
         self.h_inlet.append(state.h_inlet.get_fresh())
         self.h_outlet.append(state.h_outlet.get_fresh())
@@ -553,14 +546,7 @@ class GraphSurfaceHistory:
         for node_name, values in node_detail.items():
             node_hist = self.node_history.setdefault(node_name, {})
             for quantity, value in values.items():
-                series = node_hist.setdefault(quantity, [])
-                # First reported on a later step (only 'P' passes the check above): earlier steps had 0 W.
-                series.extend([0.0] * (steps - 1 - len(series)))
-                series.append(value)
-        for node_hist in self.node_history.values():
-            for series in node_hist.values():
-                # Not reported on this step (only 'P' passes the check above): 0 W on a valve step.
-                series.extend([0.0] * (steps - len(series)))
+                node_hist.setdefault(quantity, []).append(value)
 
 
 # ---------------------------------------------------------------------------
@@ -671,7 +657,9 @@ class GraphSurface(SurfaceComponent):
           valve (a thermosiphon does not start by itself). A
           ``PumpOrValve`` is sized on the larger of its running power (its
           mean power over the steps on which it resolved to a pump, 0 if it
-          never did) and its startup power (``_startup_pump_power_W``).
+          never did) and its startup power (``_startup_pump_power_W``). The
+          0 W it reports on a valve step is left out of that mean
+          (``_sizing_quantities``).
         - ``cooling_tower:<set_number>``: the coolers and condensers
           (``SimpleHeatExchanger`` with ``Subtype: cooler`` or ``condenser``)
           that share a ``set_number``, priced as one tower on the summed
@@ -721,8 +709,8 @@ class GraphSurface(SurfaceComponent):
                     CostItem(f"turbine:{name}", CostCategory.SURFACE_PLANT, installed_cost(cost)),
                 )
             elif node_type in ("Compressor", "PumpOrValve"):
-                # A PumpOrValve is a pump in hardware even on steps it resolves to a valve; its P is
-                # reported only on pump-mode steps, so its mean is the mean power while it pumps.
+                # A PumpOrValve is a pump in hardware even on steps it resolves to a valve; its sizing
+                # takes P on pump-mode steps only, so its mean is the mean power while it pumps.
                 power_w = abs(node_detail.get(name, {}).get("P", 0.0))
                 if node_type == "PumpOrValve":
                     power_w = max(power_w, self._startup_pump_power_W(name, cfg, context))
@@ -965,16 +953,40 @@ class GraphSurface(SurfaceComponent):
         ``T``, ``p``, ``m``, and ``h``) are named
         ``node_detail/<node>/<quantity>``; none are reported with
         ``record_node_detail`` off.
+
+        The power of a ``PumpOrValve`` is left out on a step it resolves to
+        a valve. Its mean sizes the pump, which has to deliver the power of
+        the steps it runs on; the 0 W of the steps it is off would size it
+        too small. The energy the pump draws is not counted here but in
+        ``net_power_W``, over every step.
         """
         values = {
             "net_power_W": self.state.net_power_W.get_fresh(),
             "net_thermal_W": self.state.net_thermal_W.get_fresh(),
             _PIPE_FRICTION_QUANTITY: self.state.dP_pipe.get_fresh(),
         }
-        for node_name, quantities in self.state.node_detail.get_fresh().items():
+        node_detail = self.state.node_detail.get_fresh()
+        pumps_off = self._pumps_off() if node_detail else frozenset()
+        for node_name, quantities in node_detail.items():
             for quantity, value in quantities.items():
+                if quantity == "P" and node_name in pumps_off:
+                    continue
                 values[f"{_NODE_DETAIL_PREFIX}{node_name}/{quantity}"] = value
         return values
+
+    def _pumps_off(self) -> frozenset[str]:
+        """The ``PumpOrValve`` nodes that resolved to a valve on the step last solved.
+
+        Such a node is a pump in hardware that is installed and off, so it
+        draws 0 W. It is told from one that pumps by its TESPy component: a
+        ``Valve`` has no power ``P``, a ``Compressor`` has.
+        """
+        node_cfgs: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        return frozenset(
+            name
+            for name, cfg in node_cfgs.items()
+            if cfg.get("type") == "PumpOrValve" and getattr(self._nodes[name], "P", None) is None
+        )
 
     def _mean_node_detail(self, basis: SizingBasis) -> dict[str, dict[str, float]]:
         """Each node's quantities (``P``, ``Q``, ...), reduced by ``basis`` over every step that reported them."""
@@ -1451,6 +1463,12 @@ class GraphSurface(SurfaceComponent):
         guards handle components that don't have a given TESPy attribute
         (e.g. a Valve has no ``P``/``Q``; a Sink has no outgoing connection).
 
+        Every node reports the same quantities on every step, so each of
+        its series in ``history.node_history`` has one entry per recorded
+        step. The one node whose TESPy component changes during a run is a
+        ``PumpOrValve``: on a step it resolves to a valve it reports the
+        power ``P`` of a pump that is off, ``0.0`` (``_pumps_off``).
+
         A node with more than one outgoing connection (e.g. a
         ``DropletSeparator``'s liquid/vapor split, or a dual-fluid
         ``HeatExchanger``'s primary/secondary sides) gets one entry PER
@@ -1469,11 +1487,14 @@ class GraphSurface(SurfaceComponent):
         """
         detail: dict[str, dict[str, float]] = {}
         node_cfgs: dict[str, dict[str, Any]] = self.power_plant.get("nodes", {})
+        pumps_off = self._pumps_off()
         for name, node in self._nodes.items():
             values: dict[str, float] = {}
             p_attr = getattr(node, "P", None)
             if p_attr is not None and p_attr.val is not None:
                 values["P"] = p_attr.val
+            elif name in pumps_off:
+                values["P"] = 0.0
             q_attr = getattr(node, "Q", None)
             if q_attr is not None and q_attr.val is not None:
                 values["Q"] = q_attr.val
