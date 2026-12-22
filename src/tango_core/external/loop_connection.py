@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """How TANGO reaches a subsurface-loop module: in its own process, or over REST.
 
-The scenario names the module by the name its package registers (``module: raft``) and its
+The scenario names the module by the name its package registers (``module: my_loop``) and its
 template; the modules file in force (``tango_core.external.module_servers.using_modules``) says
 how it runs. Either way the module is reached through the same port (``LoopModelBackend``), so
 the rest of tango-core never knows how a module runs:

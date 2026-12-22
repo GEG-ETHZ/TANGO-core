@@ -11,5 +11,5 @@ tango-core. This package is TANGO's side and uses tango-core:
 - ``errors`` maps the errors a server reports to TANGO's;
 - ``timing`` keeps each backend's call timings.
 
-Modules and their servers are not here: RAFT's is in ``modules/raft`` (``tango-raft-serve``).
+Modules and their servers are not here: each comes from its own package and repository.
 """

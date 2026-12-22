@@ -6,7 +6,7 @@
 - `add-revorc-coupling` (#158) couples RevORC as a surface plant: a stateless model, evaluated in batches of about 288 operating points per step, behind a backend protocol.
 - `add-external-model-integration` (#159) sets the TANGO side of every coupling: how a coupling is agreed with a model's authors, the readiness of their package, and the checks at the interface.
 - MOOSE's `WebServerControl` only steps forward (#162).
-- The first version of this change (2026-12-01) proposed a base class, one backend interface and typed messages, with RAFT moved onto them in tango-core. The branch `exp/universal-connector-prototype` built that, then moved RAFT out of tango-core into a module and added a way to reach any module over REST. This version describes what the branch holds.
+- The first version of this change (2026-12-01) proposed a base class, one backend interface and typed messages, with RAFT moved onto them in tango-core. The branch `exp/universal-connector-prototype` built that, then moved RAFT out of tango-core into a module and added a way to reach any module over REST. The module, with the RAFT example, then moved to URSON's repository (RAFT renamed), so tango-core ships no module. This version describes what the branch holds.
 - The other half of that work, the contracts, the module SDK, the REST server and client and the OpenAPI files, lives in `packages/tango-module-sdk/` and `packages/tango-universal-connector/` and is described in its own change, for geg-ops#605.
 
 Where the pieces of `RaftWrapper` went:
@@ -19,7 +19,7 @@ Where the pieces of `RaftWrapper` went:
 | Enthalpy to temperature and back, with TANGO's fluid properties | body of `solve()` | `ExternalLoopWrapper` (D3) |
 | Comparing the model's settings with TANGO's | `_check_site`, `_check_alignment`, `_check_coupling_groups` | `loop_checks.py`, on the settings the module reports (D6) |
 | Mass rate at both ends; liquid outlet | `_check_flow`, `_check_liquid` | `loop_checks.py`, within limits the module reports (D6) |
-| Reading RAFT's template; writing TANGO's well size into it; starting `RaftModel` | `prepare()`, `_start()` | RAFT's module, `modules/raft/` |
+| Reading RAFT's template; writing TANGO's well size into it; starting `RaftModel` | `prepare()`, `_start()` | RAFT's module, now the URSON module in URSON's repository |
 | RAFT's own checks: condition modes, steps at `timestep_min`, supported fluids | `_check_flow`, `_check_dt_min_proceeds` | RAFT's module |
 | RAFT's `TimestepError` as `ConvergenceError` | body of `solve()` | RAFT's module raises the contract's convergence error (D6) |
 | Step statistics and the profile along the well | `solve_stats`, `well_profiles()` | Reported by the module as diagnostics, recorded by `ExternalLoopWrapper` (D5) |
@@ -47,7 +47,7 @@ Built on the branch and still to be reviewed with the TANGO Lead. Where a decisi
 - **Wrapper** (`ExternalLoopWrapper`, a subclass of `ExternalModelWrapper`): TANGO's side of one kind of model. It converts between TANGO's terms and the kind's messages, checks those values, and records them as `LockedState`. The base class gives it the lifecycle.
 - **Port** (`ModelBackend`, and `LoopModelBackend`, which adds `diagnostics`): what the wrapper calls. Four operations: `describe` (the model's settings, when the workflow is built), `start` (on the first trial), `trial`, and `commit`.
 - **Adapter**: one way of reaching a module that implements the port. `InProcessLoopBackend` calls a module in tango-core's process; the REST client of `tango-universal-connector` (`HttpBackend`) calls a module's server.
-- **Module**: the model behind its kind's contract, in its own package (`modules/raft/` for RAFT). tango-core never imports it by name.
+- **Module**: the model behind its kind's contract, in its own package and repository (the URSON module, in URSON's repository, for RAFT). tango-core never imports it by name and ships none.
 
 Why: the core depends on one port and on nothing model- or transport-specific. A new module of a kind adds a package and no code in tango-core. A new transport adds one adapter. Neither changes the wrapper or the orchestrators.
 
@@ -146,8 +146,8 @@ The scenario names only the module and its template:
 grouped_subsurface:
   type: grouped_subsurface
   variant: external
-  module: raft
-  template: config_example_AGS_coupled_single.yaml
+  module: my_loop
+  template: my_loop.yaml
 ```
 
 How the module runs is chosen per run, in the modules file passed as `--modules`. Per module name, `run` is one of:
@@ -162,7 +162,7 @@ Why: whether a module runs in process or on a server is a property of the machin
 
 ### D10: Module log levels
 
-`tango_core run --module-log-level raft=DEBUG` sets how much a module logs, apart from `--log-level`. In process, the adapter sets the module's package logger for each call and restores it after; a module tango-core was not asked about logs at `WARNING`. Over REST the level goes with the session the client opens, and the module's server applies it to that session's calls.
+`tango_core run --module-log-level my_loop=DEBUG` sets how much a module logs, apart from `--log-level`. In process, the adapter sets the module's package logger for each call and restores it after; a module tango-core was not asked about logs at `WARNING`. Over REST the level goes with the session the client opens, and the module's server applies it to that session's calls.
 
 ### D11: What a component does with its wrapper
 
@@ -174,15 +174,15 @@ Why: whether a module runs in process or on a server is a property of the machin
 4. includes the wrapper's `state` in `snapshot_convergence_state()` and `restore_convergence_state()`;
 5. adds the wrapper's `(state, history)` pair in `_state_history_pairs()`, and sets `keeps_external_state`.
 
-The results export and the phase diagrams find every `ExternalLoopSubsurface`. Output folders and columns are named after the module (`output_name`), so RAFT's stay `<stem>.raft/` and `<component>.raft_<value>`, and the model's records sit under `loop_model:` in `results.yml`.
+The results export and the phase diagrams find every `ExternalLoopSubsurface`. Output folders and columns are named after the module (`output_name`): `<stem>.<output_name>/` and `<component>.<module>_<value>`, and the model's records sit under `loop_model:` in `results.yml`.
 
 ### D12: Tests
 
-- **Backend conformance** (`tests/unit/test_model_backend_conformance.py`), run against a stand-in loop model whose rock keeps its state across steps (`tests/stand_in_loop.py`) and against RAFT's module on `FakeRaftModel`, reached in process: `describe` starts nothing; the model holds the conditions it is given; the same inputs give the same result whatever trials came before; a commit keeps the last trial; a failed trial leaves the committed state unchanged.
-- **Wrapper lifecycle** (`tests/unit/test_model_wrapper_lifecycle.py`), against `ExternalLoopWrapper` on RAFT's module and against a stand-in wrapper (`tests/stand_in_wrapper.py`): the model starts on the first trial; repeated trials do not advance time; `accept()` without a trial raises; `accept()` advances time by the last trial's length and resets the counters; a failed trial leaves nothing to accept; the output directory cannot change after the first trial.
-- **Loop wrapper** (`tests/unit/test_external_loop_wrapper.py`, `test_model_statistics_history.py`, `test_loop_checks.py`): the checks of D6 and the records of D5.
-- **Modules** (`test_in_process_modules.py`, `test_loop_connection.py`, `test_module_servers.py`, `test_module_log_levels.py`, `test_init.py`): D8 to D10.
-- **RAFT** (`tests/unit/test_raft_wrapper.py`, `tests/regtest/test_raft_integration.py`): the RAFT example through the external variant, on `FakeRaftModel` and on the real package.
+- **Backend conformance** (`tests/unit/test_model_backend_conformance.py`), run against a stand-in loop model whose rock keeps its state across steps (`tests/stand_in_loop.py`) and against a stand-in loop module that reports a well profile and statistics (`tests/profiled_loop.py`), reached in process: `describe` starts nothing; the model holds the conditions it is given; the same inputs give the same result whatever trials came before; a commit keeps the last trial; a failed trial leaves the committed state unchanged.
+- **Wrapper lifecycle** (`tests/unit/test_model_wrapper_lifecycle.py`), against `ExternalLoopWrapper` on that stand-in loop module and against a stand-in wrapper (`tests/stand_in_wrapper.py`): the model starts on the first trial; repeated trials do not advance time; `accept()` without a trial raises; `accept()` advances time by the last trial's length and resets the counters; a failed trial leaves nothing to accept; the output directory cannot change after the first trial.
+- **Loop wrapper** (`tests/unit/test_external_loop_wrapper.py`, `test_external_loop.py`, `test_loop_diagnostics.py`, `test_model_statistics_history.py`, `test_loop_checks.py`): the checks of D6 and the records of D5, on the stand-in modules.
+- **Modules** (`test_in_process_modules.py`, `test_loop_connection.py`, `test_module_servers.py`, `test_module_log_levels.py`): D8 to D10. The stand-in modules are registered by a test fixture (`tests/conftest.py`), so no module package is installed.
+- **The URSON module**: its own tests, the RAFT example and the run on the real URSON are in URSON's repository.
 
 The REST side of the same port is tested with the connector, in the change for geg-ops#605.
 
@@ -201,10 +201,10 @@ A new kind of model needs a contract in the SDK, a wrapper subclass of `External
 
 - **One module per kind.** The loop wrapper and its contract were drawn from RAFT and checked against a stand-in. GOLEM or MOOSE may show what they miss. The surface-plant kind has RevORC, and no component yet.
 - **tango-core depends on an unpublished package.** `tango-module-sdk` is a workspace member and is not on PyPI, so tango-core cannot be released to PyPI until it is published.
-- **The config changes.** `variant: raft` and the `raft:` block go, and the RAFT example needs `--modules`. Every config and guide that uses RAFT changes with this change.
+- **The config changes.** `variant: raft` and the `raft:` block go, and with them the RAFT example; a config with an external module needs `--modules`. Every config and guide that uses RAFT changes with this change.
 - **Results change shape.** The model's records move under `loop_model:`, and RAFT's values per element and internal timestep sizes are dropped. Before main's costs (#157) were merged in, three years of the RAFT example on RAFT v0.2.1 gave 2,589 equal values on `main` and on the branch, and the same over REST. After the merge every value matches but the loop's friction, which the loop now works out at its one mass rate rather than RAFT's per-element rates (at most 1.2e-5 relative), and the plant CAPEX that follows from it (3e-8 relative); see `tasks.md` 5.5.
 - **The loop's friction needs the model's well profile.** Each component's costs (#157) size the startup pump from the loop's friction, which tango works out from the profile the model reports. A model that reports none leaves it unknown, and sizing the startup pump on it is a `ConfigError`.
-- **RAFT is being renamed.** Issue #162 names RAFT as URSON; if that rename lands first, the RAFT names here follow it.
+- **RAFT is renamed URSON.** Issue #162 names RAFT as URSON, and the module now lives in URSON's repository under that name; the RAFT names here describe `main` and the history of this change.
 - **A module in tango-core's process can stop it.** A crash or a hang in the module stops tango-core. Running the module on a server avoids it.
 
 ## Open Questions

@@ -26,8 +26,8 @@ by different models behind the same config shape:
       grouped_subsurface:
         type: grouped_subsurface
         variant: external
-        module: raft
-        template: config_example_AGS_coupled_single.yaml
+        module: my_loop
+        template: my_loop.yaml
 
 The loop's geometry is given as three segment blocks, each a well config::
 
@@ -625,17 +625,17 @@ class ExternalLoopSubsurface(GroupedSubsurfaceComponent):
     """The production segment's geometry."""
     module: str = Field(min_length=1, frozen=True)
     """The module, by the name its package registers under the ``tango.modules`` entry-point group
-    (``raft`` for the RAFT module). It also names the model's records: ``<component>.<module>_<value>``."""
+    (for example ``my_loop``). It also names the model's records: ``<component>.<module>_<value>``."""
     template: TemplateName = Field(frozen=True)
     """The module's template: a file in the module's template folder, named relative to it
-    (``config_example_AGS_coupled_single.yaml`` for the RAFT example). The modules file gives
+    (for example ``my_loop.yaml``). The modules file gives
     the folder, or the module's server was started on it."""
     loop_model: ExternalLoopWrapper = Field(default_factory=ExternalLoopWrapper)
     """The wrapper that reaches the module, with the model's own per-timestep ``state`` and ``history``."""
     friction_model: FrictionModel = Field(default=FrictionModel.HAALAND, frozen=True)
     """Friction factor correlation tango uses to work out the loop's wall friction from the well profile
-    the module reports (see ``accept_timestep``). The contract carries no friction of its own; for the
-    RAFT module, tango's default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses."""
+    the module reports (see ``accept_timestep``). The contract carries no friction of its own; against
+    RAFT, tango's default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses."""
 
     def segments(self) -> tuple[WellSegment, WellSegment, WellSegment]:
         """Return the three segments in flow order."""

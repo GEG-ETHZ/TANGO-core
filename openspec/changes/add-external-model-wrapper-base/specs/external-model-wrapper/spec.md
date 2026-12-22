@@ -12,7 +12,7 @@ Every wrapper of an external model SHALL derive from `ExternalModelWrapper`, whi
 
 #### Scenario: Two wrappers, one set of lifecycle tests
 
-- **WHEN** the tests in `tests/unit/test_model_wrapper_lifecycle.py` run against `ExternalLoopWrapper` on RAFT's module and against the stand-in wrapper in `tests/stand_in_wrapper.py`
+- **WHEN** the tests in `tests/unit/test_model_wrapper_lifecycle.py` run against `ExternalLoopWrapper` on a stand-in loop module (`tests/profiled_loop.py`) and against the stand-in wrapper in `tests/stand_in_wrapper.py`
 - **THEN** both pass the same tests
 
 ### Requirement: Every model is reached through one port
@@ -21,7 +21,7 @@ A wrapper SHALL reach its model only through a backend implementing `ModelBacken
 
 #### Scenario: Two backends, one set of conformance tests
 
-- **WHEN** the tests in `tests/unit/test_model_backend_conformance.py` run against the stand-in loop backend and against RAFT's module on `FakeRaftModel`, reached in process
+- **WHEN** the tests in `tests/unit/test_model_backend_conformance.py` run against the stand-in loop backend and against a stand-in loop module (`tests/profiled_loop.py`), reached in process
 - **THEN** both pass the same tests
 
 #### Scenario: No module named in tango-core
@@ -113,8 +113,8 @@ Each wrapper class SHALL declare its trial mode from the contract's `TrialMode`.
 
 #### Scenario: No output directory
 
-- **WHEN** RAFT's module runs in process with no output directory set
-- **THEN** none of RAFT's files are kept
+- **WHEN** a loop module runs in process with no output directory set
+- **THEN** none of the model's files are kept
 
 ### Requirement: Mass is conserved around the loop
 
@@ -163,6 +163,6 @@ Moving RAFT into its module SHALL NOT change any value of the RAFT example's res
 
 #### Scenario: The RAFT example before and after
 
-- **WHEN** `templates/AGS_ORC_electric_raft.yml` is run on `main` and on this change, with the same RAFT release
+- **WHEN** `templates/AGS_ORC_electric_raft.yml` is run on `main`, and on this change with RAFT's module, with the same RAFT release
 - **THEN** every value both runs record is equal, except `solve_seconds`, the loop's friction and the surface plant's CAPEX that follows from it
 - **AND** the loop's friction differs by no more than RAFT's solver tolerance on the mass rate allows (at most 1.2e-5 relative with RAFT v0.2.1)

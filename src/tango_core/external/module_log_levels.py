@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """How much each module logs, as TANGO was asked, independently of TANGO's own log level.
 
-``tango_core run --module-log-level raft=DEBUG`` asks for it (``request_module_log_levels``); the
+``tango_core run --module-log-level my_loop=DEBUG`` asks for it (``request_module_log_levels``); the
 wrapper that reaches a module reads it (``requested_module_log_level``) and passes it on: to the
 in-process adapter, which holds it around each call, or to the REST client, which sends it with
 the session it opens. Like Python's own logging configuration, the request holds for the whole

@@ -38,10 +38,10 @@ tango-core SHALL find a module through the `tango.modules` entry-point group, by
 
 The modules file SHALL give, for each module name, one way to run: `in_process` with its template folder, `start_server` with its template folder, command and port, or `running_server` with its URL. A file that cannot be read, or that does not say this for every entry, SHALL raise `ConfigError`.
 
-#### Scenario: The checkout's modules file
+#### Scenario: One way to run each module
 
-- **WHEN** `modules/modules.yml` is read
-- **THEN** it runs RAFT in process on `modules/raft/templates`
+- **WHEN** a modules file gives one module `in_process`, one `start_server` and one `running_server`, each with what it needs
+- **THEN** it is read with each module's way to run and settings
 
 ### Requirement: An external module needs a modules file
 
@@ -98,16 +98,21 @@ For a `start_server` module, tango-core SHALL start the module's command on this
 
 When a loop module runs on a server, the results export SHALL save none of the model's own output files and SHALL log that they stay on the server.
 
-#### Scenario: RAFT on a server
+#### Scenario: A loop module on a server
 
-- **WHEN** a run with RAFT on a server saves its results
-- **THEN** no `<stem>.raft/` folder is written, and a warning names the server
+- **WHEN** a run with a loop module on a server saves its results
+- **THEN** no `<stem>.<output_name>/` folder is written, and a warning names the server
 
-### Requirement: A fresh directory runs the RAFT example
+### Requirement: tango-core ships no module
 
-`tango_core init` SHALL copy the modules file and RAFT's template and mesh into `modules/`, next to `templates/`, and SHALL leave existing module files as they are.
+tango-core SHALL contain no module, no module's template and no scenario that needs a module. Each module SHALL live in its own package and repository; the URSON module, formerly RAFT's, is in URSON's repository. tango-core's own tests SHALL run on stand-in modules registered by the tests.
 
-#### Scenario: RAFT case after init
+#### Scenario: A fresh directory after init
 
 - **WHEN** `tango_core init` runs in an empty directory
-- **THEN** the RAFT example can be run from it with `--modules modules/modules.yml`, once RAFT and its module are installed
+- **THEN** it copies `templates/` and `applications/`, and no `modules/` folder
+
+#### Scenario: Tests without a module installed
+
+- **WHEN** tango-core's tests run in an environment with no module package installed
+- **THEN** every test of the external variant runs on the stand-in modules of `tests/stand_in_modules.py`

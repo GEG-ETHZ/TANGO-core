@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The modules file: how each external module runs, kept out of the scenario.
 
-A scenario names a module (``module: raft``) and the module's template (``template:``). How the
+A scenario names a module (``module: my_loop``) and the module's template (``template:``). How the
 module runs is the user's choice per run, given in the modules file
 (``tango_core run --modules modules.yml``). Per module name, ``run`` picks one of three ways:
 
@@ -17,10 +17,10 @@ module runs is the user's choice per run, given in the modules file
 
 For example::
 
-    raft:
+    my_loop:
       run: start_server
-      template_dir: modules/raft/templates
-      command: [uv, run, tango-raft-serve, --template-dir, "{template_dir}", --port, "{port}"]
+      template_dir: my_loop/templates
+      command: [uv, run, my-loop-serve, --template-dir, "{template_dir}", --port, "{port}"]
       port: 8765
 
 Paths are relative to the working directory, where the command runs too.

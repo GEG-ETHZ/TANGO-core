@@ -51,7 +51,8 @@ is built on its template folder, and each session names one file in it (`PlantSe
 folder. A type checker checks that the class matches the contract (`modules.SurfacePlantModel`).
 A repeatable model, such as a reservoir loop, answers `describe`, `start`, `trial` and `commit`
 instead (`modules.SubsurfaceLoopModel`), and `create_subsurface_loop_app` serves it.
-The RAFT module (`modules/raft`) is a complete example of a repeatable model.
+The URSON module, in URSON's own repository (GEG-ETHZ/URSON), is a complete example of a
+repeatable model.
 
 ## Registering a module, so TANGO finds it by name
 
@@ -75,8 +76,7 @@ my_plant = "my_plant.module:MY_PLANT"
 Once the package is installed, TANGO finds the entry by the name a config gives (`my_plant`),
 checks it is of the kind the config plugs it into, and reaches the model through that kind's
 in-process adapter. The kind is the entry's type (`SurfacePlantModule`, `SubsurfaceLoopModule`),
-never a string. A server can build its sessions from the same entry, as RAFT's does
-(`modules/raft/src/tango_raft_module/serve.py`).
+never a string. A server can build its sessions from the same entry, as the URSON module's does.
 
 ## The contracts as OpenAPI files
 
@@ -147,8 +147,8 @@ rule, so pytest reports it as a failed test.
 | `check_surface_plant_module(module, template_dir, PlantCase(...))` | `off` among the modes, and inputs and ranges for the named modes only; one result per point, in order; no brine taken by a unit that is off; the same results after another evaluation; the REST API gives the same settings and results |
 
 The checks need the `server` extra and the HTTP client of Starlette's `TestClient` (`httpx`,
-or `httpx2` in newer Starlette), which the module's test dependencies bring. The RAFT module's
-tests call the first (`modules/raft/tests/test_conformance.py`).
+or `httpx2` in newer Starlette), which the module's test dependencies bring. The URSON module's
+tests call the first.
 
 ## Layout
 

@@ -3,7 +3,7 @@
 """A module's log level, set for one call into its model, in TANGO's process or on its server.
 
 A module logs through the logger of its package: the top-level package that defines its model's
-class (``tango_raft_module`` for RAFT), as Python's logging convention has it. TANGO sets that
+class (``my_loop_module`` for a model defined there), as Python's logging convention has it. TANGO sets that
 logger's level around each call into the model and restores it afterwards, so the level TANGO asks
 for holds for the module alone, whatever TANGO's own level, and the SDK's server can serve sessions
 with different levels one call at a time. Nothing here imports FastAPI or tango-core.

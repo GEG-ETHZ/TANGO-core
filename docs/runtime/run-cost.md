@@ -24,7 +24,7 @@ Measured on TANGO 1.2.0 at commit `b8280fc0`, on macOS 26.6 (Apple M5 Max), Pyth
 
 ## What follows from it
 
-1. **Skip the files you do not read.** `--no-save` leaves out the write stage. In Python, `Workflow(config).run()` writes no result files (a RAFT subsurface writes its own into a temporary directory, deleted when the process exits); an optimization reads its objectives from the solved object.
+1. **Skip the files you do not read.** `--no-save` leaves out the write stage. In Python, `Workflow(config).run()` writes no result files (an external loop model runs in a temporary directory, deleted when the process exits); an optimization reads its objectives from the solved object.
 2. **Keep the process for many runs.** A process that runs many configs one after the other pays the start once. Whether that is safe is covered in [Reproducibility](reproducibility.md).
 3. **More numeric threads do not help.** The solve took the same time with the numeric libraries limited to one thread and to four (`OMP_NUM_THREADS` and its siblings), on the three templates checked. To use several cores, run several processes, as `PymooConfig.n_processes` does.
 4. **Look inside the solve with the loop levels.** Which loop repeats how often is described in [How a run iterates](index.md).

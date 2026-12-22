@@ -136,7 +136,7 @@ class ExternalModelWrapper(BaseModel, StateMethods, ABC, Generic[SetupT, Setting
     @property
     @abstractmethod
     def model_name(self) -> str:
-        """The model's name in error messages, for example ``"raft"``."""
+        """The model's name in error messages, for example ``"my_loop"``."""
         raise NotImplementedError
 
     # ------------------------------------------------------------------

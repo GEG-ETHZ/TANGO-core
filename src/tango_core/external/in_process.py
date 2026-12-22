@@ -13,7 +13,7 @@ Errors follow what a module's server reports over REST, raised as the client rai
 
 - A module's own ``ModelError`` becomes the TANGO error of its kind (``MODEL_ERROR_TYPES``),
   with the module's message as it is, as the REST client raises it. A TANGO error raised by a
-  module that uses TANGO (RAFT's backend) passes through unchanged.
+  module built on TANGO's own classes passes through unchanged.
 - A module answering with the wrong message, or the wrong number of results, raises
   ``ModuleContractError``. Like the REST client's ``ExternalProtocolError`` it is not a
   ``TangoError``, so no optimizer mistakes a broken module for an infeasible design.

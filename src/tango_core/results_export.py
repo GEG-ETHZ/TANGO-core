@@ -27,7 +27,7 @@ Every CSV column header ends in its unit, e.g. ``production_well_T_outlet
 [K]`` (``[-]`` for a dimensionless quantity), from ``FIELD_UNITS``.
 
 An external loop model's own output files go next to these, in
-``<stem>.<output_name>/`` (``<stem>.raft/`` for RAFT);
+``<stem>.<output_name>/``;
 ``keep_external_outputs`` sets that up before the run.
 """
 
@@ -126,7 +126,7 @@ def _with_unit(column: str, field_name: str) -> str:
 
 
 def keep_external_outputs(wf: Workflow, save_dir: Path, stem: str) -> list[Path]:
-    """Have each external loop model keep its own output files (RAFT: VTKs, flow logs) in ``save_dir``.
+    """Have each external loop model keep its own output files (VTKs, logs) in ``save_dir``.
 
     Call before ``wf.run()``. With one external loop the directory is
     ``<stem>.<output_name>/``; with several, ``<stem>.<component>.<output_name>/``.

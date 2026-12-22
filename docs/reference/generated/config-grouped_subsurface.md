@@ -8,9 +8,9 @@
 | `save_interval` | `int \| None` | `1` | Timestep interval at which `record()` appends state to history. `None` disables history recording entirely. Default `1` records every timestep (matches the original `record_history=True` behavior). |
 | `prev` | `int` | required | Circuit index of the upstream component (the surface). |
 | `next` | `int` | required | Circuit index of the downstream component (the surface). |
-| `module` | `str` | required | The module, by the name its package registers under the `tango.modules` entry-point group (`raft` for the RAFT module). It also names the model's records: `<component>.<module>_<value>`. |
-| `template` | `str` | required | The module's template: a file in the module's template folder, named relative to it (`config_example_AGS_coupled_single.yaml` for the RAFT example). The modules file gives the folder, or the module's server was started on it. |
-| `friction_model` | `FrictionModel` | `<FrictionModel.HAALAND: 'haaland'>` | Friction factor correlation tango uses to work out the loop's wall friction from the well profile the module reports (see `accept_timestep`). The contract carries no friction of its own; for the RAFT module, tango's default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses. |
+| `module` | `str` | required | The module, by the name its package registers under the `tango.modules` entry-point group (for example `my_loop`). It also names the model's records: `<component>.<module>_<value>`. |
+| `template` | `str` | required | The module's template: a file in the module's template folder, named relative to it (for example `my_loop.yaml`). The modules file gives the folder, or the module's server was started on it. |
+| `friction_model` | `FrictionModel` | `<FrictionModel.HAALAND: 'haaland'>` | Friction factor correlation tango uses to work out the loop's wall friction from the well profile the module reports (see `accept_timestep`). The contract carries no friction of its own; against RAFT, tango's default, Haaland, comes out 0 to 2% below the Churchill (1977) factor RAFT uses. |
 
 Filled in automatically, not set in this block: `common` from the `common:` block, `target_extraction_pressure` from `sim_config.target_extraction_pressure`.
 

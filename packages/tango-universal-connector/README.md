@@ -26,12 +26,12 @@ out of this repository, not this client: here TANGO calls a module's server.
 
 ## What the prototype shows
 
-1. **RAFT behind a server gives the same results as RAFT in TANGO's process.** TANGO's RAFT
-   example, run with the real RAFT both ways, agrees in every value (table below).
+1. **RAFT behind a server gave the same results as RAFT in TANGO's process.** The RAFT
+   example, run with the real RAFT both ways, agreed in every value (table below).
 2. **A wrapper needs no change when its model moves to another process.** TANGO's own
    wrapper lifecycle tests (`tests/unit/test_model_wrapper_lifecycle.py` in TANGO-core) pass,
-   unchanged, with RAFT's wrapper reaching RAFT (as `FakeRaftModel`) on a server over a real
-   socket, and with the stand-in wrapper's backend swapped for `HttpBackend`.
+   unchanged, with the loop wrapper reaching a loop module (the tests' `ProfiledLoop`) on a
+   server over a real socket, and with the stand-in wrapper's backend swapped for `HttpBackend`.
 3. **The HTTP path keeps the same contract as the in-process one.** TANGO's backend
    conformance tests (`tests/unit/test_model_backend_conformance.py`) pass, unchanged,
    against the stand-in loop behind the server.
@@ -50,12 +50,13 @@ tests and four of the HTTP tests here, so those tests do exercise the wire.
 
 ## RAFT in process and over HTTP
 
-TANGO's RAFT example (`templates/AGS_ORC_electric_raft.yml`), 3 simulated years with RAFT
+The RAFT example (then `templates/AGS_ORC_electric_raft.yml`), 3 simulated years with RAFT
 v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on the same
-machine: once with RAFT in TANGO's process, once with RAFT behind
-its server (then `tango-universal-connector-serve-raft`, now the RAFT module's `tango-raft-serve`). The two configs differed in one line, `raft.server_url` (now the configs are the same, and only the modules files differ).
-Measured on 2026-12-01, when the connector was still a separate project (with `make demo`, now
-`just demo-connector`):
+machine: once with RAFT in TANGO's process, once with RAFT behind its server (then
+`tango-universal-connector-serve-raft`). The two configs differed in one line,
+`raft.server_url`. Measured on 2026-12-01, when the connector was still a separate project
+(with `make demo`). The RAFT module, its example and the demo that ran this comparison have
+since moved to URSON's repository (GEG-ETHZ/URSON, RAFT renamed); TANGO-core ships no module.
 
 | Run | Production temperature per year (K) | RAFT trials per year | LCOE (USD/kWh) | Wall time (s) |
 |---|---|---|---|---|
@@ -67,7 +68,7 @@ Measured on 2026-12-01, when the connector was still a separate project (with `m
   `server_url` setting itself, which `results.yml` echoes.
 - The in-process run also matches the same run before step 5, which matched TANGO-core
   `main`: only the new `server_url` key differs.
-- Rerun on 2026-12-03 with `just demo-connector`, after the move into TANGO-core: the same
+- Rerun on 2026-12-03 with the same demo, after the move into TANGO-core: the same
   values, and 0 differences between the two runs. Its wall times (294 s in process, 288 s over
   HTTP) are not comparable with the table, because other checks ran on the machine meanwhile.
 
@@ -110,69 +111,65 @@ copy of the RevORC module in `modules/revorc/`, which is not in this repository.
   `predict_batch` runs scikit-learn once per point and output (18 outputs, 5,184 calls for the
   batch). That is RevORC's code, and the same with or without the connector.
 
-## Running RAFT over HTTP
+## Running a loop module over HTTP
 
-A TANGO config names the module and its template, and nothing about where it runs:
+A TANGO config names the module and its template, and nothing about where it runs. Here the
+module registers itself as `my_loop`:
 
 ```yaml
 components:
   grouped_subsurface:
     type: grouped_subsurface
     variant: external
-    module: raft
-    template: config_example_AGS_coupled_single.yaml
+    module: my_loop
+    template: my_loop.yaml
 ```
 
 The modules file says where it runs (`tango_core.external.modules_file`). On a server already
 running:
 
 ```yaml
-raft:
+my_loop:
   run: running_server
   url: http://127.0.0.1:8765
 ```
 
-From the repository root:
+Start the module's server as its own package describes, on the folder that holds its
+templates, then run TANGO with the connector installed, so it can reach the server. From the
+repository root:
 
 ```sh
-# Serve RAFT (modules/raft); the server reads the templates in its template folder, with their meshes.
-just setup-raft
-uv run tango-raft-serve --template-dir modules/raft/templates
-
-# Run TANGO with the connector installed, so it can reach the server.
 uv run --package tango-universal-connector tango_core run my_config.yml --save-dir results/ --modules my_modules.yml
 ```
 
 With `run: start_server`, a `command`, a `port` and the `template_dir`, TANGO starts the server
-itself for the run and stops it when the run ends; `modules/modules.yml` shows the entry for
-RAFT.
+itself for the run and stops it when the run ends; the docstring of
+`tango_core.external.modules_file` shows such an entry.
 
-`just demo-connector` does both runs of the comparison above and writes `demo/out/summary.md`
-and `demo/out/timings.json` in this folder.
-RAFT's own output files (VTKs, flow logs) stay on the server; `--save-dir` says so in a
-warning and saves the rest as usual.
+A module's own output files stay on the server; `--save-dir` says so in a warning and saves
+the rest as usual.
 
 ## What the connector needs from TANGO-core
 
 On the same branch, in `src/tango_core/`:
 
-- **The RAFT module** (`modules/raft`, not in `src/tango_core/`): `RaftBackend.diagnostics()`
-  reports RAFT's well profile and step statistics of a trial as the subsurface-loop contract's
-  `LoopTrialDiagnostics`. In process, TANGO reaches it through the loop adapter; over HTTP the
-  message arrives as JSON and validates into the same message, so both record the same values.
+- **A loop module's diagnostics:** a module's `diagnostics()` reports its well profile and
+  step statistics of a trial as the subsurface-loop contract's `LoopTrialDiagnostics`. In
+  process, TANGO reaches it through the loop adapter; over HTTP the message arrives as JSON and
+  validates into the same message, so both record the same values.
 - **A module on a server** (`tango_core.external.loop_connection`): when the modules file says
   `start_server` or `running_server`, the loop wrapper's backend is this package's
   `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
   without this package installed, the setting is a `ConfigError` when the workflow is built.
-- **`results_export.keep_external_outputs`:** skips a RAFT that runs on a server, with a warning.
+- **`results_export.keep_external_outputs`:** skips a loop model that runs on a server, with a warning.
 - **`tango_core.external.in_process`:** each kind's in-process adapter
   (`InProcessLoopBackend`, `InProcessSurfacePlantBackend`), with the same operations as this
   package's clients, and `MODEL_ERROR_TYPES`, which both use, so a module's failure raises the
-  same TANGO error in process and over HTTP. RAFT in process runs through the loop adapter.
+  same TANGO error in process and over HTTP. A loop module in process runs through the loop adapter.
 - **`tango_core.external.modules.load_module`:** finds an installed module by its registered
   name (the `tango.modules` entry-point group) and checks its kind.
-- **`ExternalModelWrapper._record_trial`**, a fifth hook: the wrapper records a trial, RAFT's
-  diagnostics included, before the trial counts as pending, so a failed read leaves nothing to
+- **`ExternalModelWrapper._record_trial`**, a fifth hook: the wrapper records a trial, the
+  model's diagnostics included, before the trial counts as pending, so a failed read leaves nothing to
   accept (design rule D2.5).
 
 ## Layout
@@ -184,19 +181,17 @@ On the same branch, in `src/tango_core/`:
 | `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url, log_level)` |
 | `src/tango_universal_connector/errors.py` | Errors across the boundary, in both directions |
 | `src/tango_universal_connector/timing.py` | Each backend's call timings by route, with the server's part from the `Server-Timing` header |
-| `demo/run_raft_demo.py` | Runs TANGO's RAFT example in process and over HTTP, and compares |
 | `demo/compare_results.py` | Compares two result sets value by value, wall time skipped |
-| `demo/time_breakdown.py` | Splits each run's time into TANGO, between the processes, and RAFT |
 | `demo/run_revorc_demo.py` | Evaluates a representative year with RevORC in its process and over HTTP, and compares |
 | `demo/processes.py` | The processes the demos start: a model server, and commands run to their end |
-| `tests/test_http_raft.py` | RAFT's wrapper over real HTTP: TANGO's lifecycle tests and a whole workflow |
+| `tests/test_http_loop_module.py` | A loop module's wrapper over real HTTP: TANGO's lifecycle tests and a whole workflow |
 | `tests/test_http_conformance.py` | TANGO's conformance tests, run over HTTP |
 | `tests/test_http_lifecycle.py` | TANGO's lifecycle tests with the stand-in, run over HTTP |
 | `tests/test_http_protocol.py` | What only a process boundary needs: sessions, trial ids, errors, lost answers |
 | `tests/test_http_log_level.py` | The module's log level TANGO sends with a session holds for that session alone |
 | `tests/test_timing.py` | The `Server-Timing` header on every answer, and the backend's call timings |
 | `tests/test_surface_plant.py` | The surface-plant contract over real HTTP, with a stand-in plant |
-| `tests/test_run_raft_demo.py`, `test_time_breakdown.py`, `test_compare_results.py` | The RAFT demo: its processes, its time breakdown, its comparison |
+| `tests/test_compare_results.py` | The comparison of two result sets |
 | `tests/test_run_revorc_demo.py` | The RevORC demo: its year, its comparison, its timings |
 
 ## The REST API
@@ -234,16 +229,15 @@ Every answer carries a `Server-Timing` header with the server's time for the req
 From the repository root:
 
 ```sh
-uv sync --all-packages --group raft   # TANGO-core, the module SDK, this package, the RAFT module and RAFT (from GEG-ETHZ/RAFT on GitHub)
-just typecheck-sdk                    # the module SDK: mypy strict on sources and tests; ty on sources
-just test-sdk                         # the module SDK's own tests
-just typecheck-connector              # mypy strict on sources, tests and demo; ty on sources
-just test-connector                   # the tests; RAFT runs as FakeRaftModel
-just demo-connector                   # real RAFT, about 9 minutes: the two runs go one after the other
+uv sync --all-packages     # TANGO-core, the module SDK and this package
+just typecheck-sdk         # the module SDK: mypy strict on sources and tests; ty on sources
+just test-sdk              # the module SDK's own tests
+just typecheck-connector   # mypy strict on sources, tests and demo; ty on sources
+just test-connector        # the tests, on TANGO's stand-in modules
 ```
 
-`just check` runs TANGO-core's checks, the first four and the RAFT module's checks; CI has a job for the SDK, this
-package and the RAFT module, and ruff covers them with the rest of the repository.
+`just check` runs TANGO-core's checks and these four; CI has a job for the SDK and this
+package, and ruff covers them with the rest of the repository.
 
 ## Questions for review
 
@@ -253,7 +247,7 @@ Points where the prototype had to choose something PR #165 leaves open:
    `ExternalProtocolError` derive from `RuntimeError`, so an optimizer never counts an
    unreachable server as an infeasible design. Is that the behaviour we want?
 2. **Output files stay on the server.** `start` refuses a local `output_dir`, and
-   `--save-dir` leaves RAFT's VTKs and flow logs on the server with a warning. Should the
+   `--save-dir` leaves a module's own output files on the server with a warning. Should the
    server offer them for download instead?
 3. **Error kinds.** Is `configuration` / `convergence` / `physics` enough, or should
    `SaturationError` and `WellPressureCollapseError` keep their own kinds?

@@ -577,8 +577,8 @@ def _loop_segment_profiles(
     """The loop model's recorded ``(h [kJ/kg], P [bar])`` profile in year ``t``, split into the three segments.
 
     The model's well runs from the injection wellhead to the production
-    wellhead; it is split at the nodes nearest the segment boundaries (for
-    RAFT, the alignment corners, which its mesh has nodes at), and each
+    wellhead; it is split at the nodes nearest the segment boundaries (the
+    alignment corners, for a model whose mesh has nodes there), and each
     boundary node ends one segment and starts the next, so the three lines
     join.
     """
