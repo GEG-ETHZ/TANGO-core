@@ -55,8 +55,8 @@ v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on t
 machine: once with RAFT in TANGO's process, once with RAFT behind its server (then
 `tango-universal-connector-serve-raft`). The two configs differed in one line,
 `raft.server_url`. Measured on 2026-12-01, when the connector was still a separate project
-(with `make demo`). The RAFT module, its example and the demo that ran this comparison have
-since moved to URSON's repository (GEG-ETHZ/URSON, RAFT renamed); TANGO-core ships no module.
+(with `make demo`). The RAFT module (now the URSON module, after RAFT was renamed URSON), its
+example and the demo that ran this comparison have since left TANGO-core, which ships no module.
 
 | Run | Production temperature per year (K) | RAFT trials per year | LCOE (USD/kWh) | Wall time (s) |
 |---|---|---|---|---|
@@ -90,12 +90,11 @@ Where the time went, from the same two runs:
 
 ## RevORC in its process and over HTTP
 
-`demo/run_revorc_demo.py` evaluates a representative year of 288 ORC hours (12 months of 24 hours,
-105 °C brine at 18 bar and 6 kg/s, ambient temperature following the seasons and the day around
-9.7 °C) with RevORCHP-SM 1.0.2 in its own environment, five times each way: in RevORC's process,
-and from TANGO's process through `HttpSurfacePlantBackend` to `tango-revorc-serve`. It needs a local
-copy of the RevORC module in `modules/revorc/`, which is not in this repository. Measured on
-2026-12-08:
+A demo evaluated a representative year of 288 ORC hours (12 months of 24 hours, 105 °C brine at
+18 bar and 6 kg/s, ambient temperature following the seasons and the day around 9.7 °C) with
+RevORCHP-SM 1.0.2 in its own environment, five times each way: in RevORC's process, and from
+TANGO's process through `HttpSurfacePlantBackend` to `tango-revorc-serve`. The demo has since
+left TANGO-core with the RevORC module, which is not in this repository. Measured on 2026-12-08:
 
 | Measure | In RevORC's process | Over HTTP from TANGO's process |
 |---|---:|---:|
@@ -181,9 +180,6 @@ On the same branch, in `src/tango_core/`:
 | `src/tango_universal_connector/plant_client.py` | `HttpSurfacePlantBackend`: a surface-plant module over HTTP; `connect_surface_plant(url, log_level)` |
 | `src/tango_universal_connector/errors.py` | Errors across the boundary, in both directions |
 | `src/tango_universal_connector/timing.py` | Each backend's call timings by route, with the server's part from the `Server-Timing` header |
-| `demo/compare_results.py` | Compares two result sets value by value, wall time skipped |
-| `demo/run_revorc_demo.py` | Evaluates a representative year with RevORC in its process and over HTTP, and compares |
-| `demo/processes.py` | The processes the demos start: a model server, and commands run to their end |
 | `tests/test_http_loop_module.py` | A loop module's wrapper over real HTTP: TANGO's lifecycle tests and a whole workflow |
 | `tests/test_http_conformance.py` | TANGO's conformance tests, run over HTTP |
 | `tests/test_http_lifecycle.py` | TANGO's lifecycle tests with the stand-in, run over HTTP |
@@ -191,8 +187,6 @@ On the same branch, in `src/tango_core/`:
 | `tests/test_http_log_level.py` | The module's log level TANGO sends with a session holds for that session alone |
 | `tests/test_timing.py` | The `Server-Timing` header on every answer, and the backend's call timings |
 | `tests/test_surface_plant.py` | The surface-plant contract over real HTTP, with a stand-in plant |
-| `tests/test_compare_results.py` | The comparison of two result sets |
-| `tests/test_run_revorc_demo.py` | The RevORC demo: its year, its comparison, its timings |
 
 ## The REST API
 

@@ -142,10 +142,10 @@ def test_a_modules_file_gives_each_module_one_way_to_run(tmp_path: Path) -> None
         yaml.safe_dump(
             {
                 "my_loop": {"run": "in_process", "template_dir": "my_loop/templates"},
-                "revorc": {
+                "my_plant": {
                     "run": "start_server",
                     "template_dir": "templates",
-                    "command": ["tango-revorc-serve"],
+                    "command": ["my-plant-serve"],
                     "port": 8766,
                 },
                 "remote": {"run": "running_server", "url": "http://127.0.0.1:9000"},
@@ -156,10 +156,10 @@ def test_a_modules_file_gives_each_module_one_way_to_run(tmp_path: Path) -> None
 
     assert ModulesFile.from_file(path).root == {
         "my_loop": InProcessModule(run=RunMode.IN_PROCESS, template_dir=Path("my_loop/templates")),
-        "revorc": ServerToStart(
+        "my_plant": ServerToStart(
             run=RunMode.START_SERVER,
             template_dir=Path("templates"),
-            command=("tango-revorc-serve",),
+            command=("my-plant-serve",),
             port=8766,
         ),
         "remote": RunningServer(run=RunMode.RUNNING_SERVER, url="http://127.0.0.1:9000"),

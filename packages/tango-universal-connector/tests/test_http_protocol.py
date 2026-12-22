@@ -97,7 +97,7 @@ def test_a_server_for_another_contract_is_refused_with_a_config_error() -> None:
             other = {
                 "contract": "surface-plant",
                 "contract_version": "1.0",
-                "model": "RevORC",
+                "model": "my plant",
                 "trial_mode": "repeatable",
             }
             return httpx.Response(200, json=other)

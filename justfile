@@ -142,7 +142,7 @@ test-sdk:
 # The universal connector, packages/tango-universal-connector/ (experimental): TANGO's side, built on the
 # module SDK. A workspace package with its own dependencies, which `uv run` there installs. fmt and lint above cover it.
 
-# Type-check the universal connector: mypy strict on its sources, tests and demo, ty on its sources
+# Type-check the universal connector: mypy strict on its sources and tests, ty on its sources
 typecheck-connector:
     cd packages/tango-universal-connector && uv run mypy
     uv run --package tango-universal-connector ty check packages/tango-universal-connector/src/

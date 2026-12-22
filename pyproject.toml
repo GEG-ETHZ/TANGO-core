@@ -295,9 +295,9 @@ tango-module-sdk = { workspace = true }
 # installs tango-core with the one member it depends on, tango-module-sdk (pydantic only);
 # `uv sync --all-packages` installs the others too.
 members = ["packages/*"]
-# A local copy of the RevORC module (not in this repository; git ignores the folder) keeps its own
-# environment and lock, so its pins never reach TANGO's lock, which every workspace member shares.
-exclude = ["modules/revorc"]
+# A local copy of a module in modules/ (never in this repository; git ignores the folder) keeps its
+# own environment and lock, so its pins never reach TANGO's lock, which every workspace member shares.
+exclude = ["modules/*"]
 
 [tool.uv]
 # Common uv commands:

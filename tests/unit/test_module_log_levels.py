@@ -73,7 +73,7 @@ def evaluate_once(backend: InProcessSurfacePlantBackend, plant: LevelRecordingPl
 
 @pytest.mark.parametrize(
     ("text", "expected"),
-    [("my_loop=DEBUG", ("my_loop", LogLevel.DEBUG)), ("revorc=info", ("revorc", LogLevel.INFO))],
+    [("my_loop=DEBUG", ("my_loop", LogLevel.DEBUG)), ("my_plant=info", ("my_plant", LogLevel.INFO))],
 )
 def test_a_module_log_level_is_a_name_and_a_level(text: str, expected: tuple[str, LogLevel]) -> None:
     """``MODULE=LEVEL`` parses to the name and the level, whatever the level's case."""
@@ -93,7 +93,7 @@ def test_a_requested_level_is_kept_for_its_module() -> None:
     request_module_log_levels({"my_loop": LogLevel.DEBUG})
 
     assert requested_module_log_level("my_loop") is LogLevel.DEBUG
-    assert requested_module_log_level("revorc") is None
+    assert requested_module_log_level("my_plant") is None
 
 
 @pytest.mark.usefixtures("installed_my_loop")
