@@ -55,8 +55,8 @@ v0.2.1, run twice with `tango_core run --save-dir`, one run after the other on t
 machine: once with RAFT in TANGO's process, once with RAFT behind its server (then
 `tango-universal-connector-serve-raft`). The two configs differed in one line,
 `raft.server_url`. Measured on 2026-12-01, when the connector was still a separate project
-(with `make demo`). The RAFT module (now the URSON module, after RAFT was renamed URSON), its
-example and the demo that ran this comparison have since left TANGO-core, which ships no module.
+(with `make demo`). The RAFT module, now the URSON module after RAFT was renamed URSON, and its
+example have since moved to URSON's repository (`tango-module/`); TANGO-core ships no module.
 
 | Run | Production temperature per year (K) | RAFT trials per year | LCOE (USD/kWh) | Wall time (s) |
 |---|---|---|---|---|
