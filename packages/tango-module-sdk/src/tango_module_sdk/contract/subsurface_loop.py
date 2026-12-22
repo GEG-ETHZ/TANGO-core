@@ -243,7 +243,7 @@ class LoopTrialDiagnostics(BaseModel):
 
 SUBSURFACE_LOOP = ContractSpec(
     name="subsurface-loop",
-    version=ContractVersion(major=2, minor=0),
+    version=ContractVersion(major=1, minor=0),
     trial_mode=TrialMode.REPEATABLE,
     setup=LoopSetup,
     settings=LoopSettings,

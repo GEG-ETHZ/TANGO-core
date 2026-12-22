@@ -191,7 +191,7 @@ class PlantResults(BaseModel):
 
 SURFACE_PLANT = ContractSpec(
     name="surface-plant",
-    version=ContractVersion(major=3, minor=0),
+    version=ContractVersion(major=1, minor=0),
     trial_mode=TrialMode.STATELESS,
     setup=PlantSetup,
     settings=PlantSettings,

@@ -46,4 +46,4 @@ def test_settings_that_require_an_input_the_contract_does_not_know_are_refused()
 
 def test_typed_input_names_are_a_new_major_version() -> None:
     """Refusing input names the contract accepted before is not an optional answer field: a new major."""
-    assert SURFACE_PLANT.version == ContractVersion(major=3, minor=0)
+    assert SURFACE_PLANT.version == ContractVersion(major=1, minor=0)

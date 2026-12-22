@@ -192,7 +192,7 @@ On the same branch, in `src/tango_core/`:
 
 | `ModelBackend` | HTTP |
 |---|---|
-| `describe(setup)` | `GET /v1/info` (contract `subsurface-loop`, version `2.0`), then `POST /v1/sessions` with `LoopSetup` (the template's name and the loop's geometry); answers `LoopSettings` |
+| `describe(setup)` | `GET /v1/info` (contract `subsurface-loop`, version `1.0`), then `POST /v1/sessions` with `LoopSetup` (the template's name and the loop's geometry); answers `LoopSettings` |
 | `start(run_dir, output_dir)` | nothing on the wire: the server starts the model on the session's first trial |
 | `trial(t_start, t_end, inputs)` | `POST /v1/sessions/{session_id}/trial` with a new trial id and `LoopTrialInputs`; answers `LoopTrialResult` |
 | `commit()` | `POST /v1/sessions/{session_id}/commit` naming that trial id |
@@ -250,7 +250,7 @@ Points where the prototype had to choose something PR #165 leaves open:
 5. **Sessions live in memory.** A server restart loses them. A backend releases its session
    when it goes away or its process exits, but nothing expires a session whose client was
    killed outright, or one whose `POST /v1/sessions` answer was lost on the way back.
-6. **The contract's name.** `subsurface-loop`, version `2.0`, names the physics rather than
+6. **The contract's name.** `subsurface-loop`, version `1.0`, names the physics rather than
    the model, which fits either answer to open question 3 of the design (one wrapper per
    contract or per model).
 7. **Model diagnostics.** Settled: they are part of the subsurface-loop contract
