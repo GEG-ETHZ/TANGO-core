@@ -50,14 +50,14 @@ TANGO is released under the Apache License 2.0 (see [`LICENSE.txt`](https://gith
 
    This copies the `templates/`, the RAFT example's module files (`modules/`: the modules file and RAFT's template and mesh) and every `applications/` pipeline (optimizations and demos) that ship with the installed version. Files that already exist are left as they are, so local edits are never overwritten. To copy only some pipelines, add `--app <name>` (repeatable; `--list-apps` prints the available names); to skip them, add `--no-apps`.
 
-5. Optional: add [RAFT](https://github.com/GEG-ETHZ/RAFT), the finite-element simulator the `grouped_subsurface` component's `external` variant runs with `module: raft`, and run the RAFT example that `tango_core init` copied (`templates/AGS_ORC_electric_raft.yml`, with RAFT's template and mesh in `modules/raft/templates/` and the modules file `modules/modules.yml`). tango reaches RAFT through the RAFT module (`tango-raft-module`), which, like RAFT, is not on PyPI yet. Install RAFT from its GitHub release:
+5. Optional: add [RAFT](https://github.com/GEG-ETHZ/RAFT), the finite-element simulator the `grouped_subsurface` component's `external` variant runs with `module: raft`, and run the RAFT example (`templates/AGS_ORC_electric_raft.yml`, with RAFT's template and mesh in `modules/raft/templates/` and the modules file `modules/modules.yml`). tango reaches RAFT through the RAFT module (`tango-raft-module`), which, like RAFT, is not on PyPI yet, so for now the RAFT example runs from a source checkout of TANGO-core. In the checkout's root:
 
    ```bash
-   uv add "geg-raft @ git+https://github.com/GEG-ETHZ/RAFT@v0.2.1"
+   just setup-raft
    uv run tango_core run templates/AGS_ORC_electric_raft.yml --no-save --modules modules/modules.yml
    ```
 
-   Run it from the folder `tango_core init` copied into (or a source checkout's root): the modules file runs RAFT in tango's process and gives RAFT's template folder, `modules/raft/templates/`, relative to the working directory. A full run takes about 10 minutes.
+   `just setup-raft` installs the RAFT module together with RAFT v0.2.1 from its GitHub release. Run the example from the checkout's root: the modules file runs RAFT in tango's process and gives RAFT's template folder, `modules/raft/templates/`, relative to the working directory. A full run takes about 10 minutes.
 
 To upgrade to the latest release, run `uv lock --upgrade-package tango-core && uv sync`, or `uv add "tango-core==<version>"` for a specific one.
 

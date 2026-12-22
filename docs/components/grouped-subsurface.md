@@ -58,8 +58,8 @@ Example: `templates/AGS_ORC_electric_grouped_subsurface.yml` (`numerical`) and
 ## Outputs per timestep
 
 Columns in `<name>.smry.csv`, where `<name>` is the component's key in the config.
-RAFT's step sizes and its profile along the well are lists per timestep, so
-they are in `<stem>.results.yml`, not the CSV.
+The model's profile along the well is a list per timestep, so it is in
+`<stem>.results.yml`, not the CSV.
 
 With `--save-dir`, RAFT also keeps its own output in `<stem>.raft/`: the
 matrix and well VTKs (at the template's `output_vtk` and `output_frequency`,
