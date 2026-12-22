@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 from external_model_examples import ONE_YEAR, example_setup, example_trial_inputs
-from fake_raft_model import FakeRaftModel
 from fastapi.testclient import TestClient
 from live_server import serving
+from profiled_loop import ProfiledLoop
 
 from tango_module_sdk.contract.envelope import ErrorKind, LogLevel
 from tango_module_sdk.contract.routes import CREATE_SESSION, LOG_LEVEL_PARAMETER
@@ -93,16 +93,16 @@ def test_without_a_level_the_server_keeps_its_own(plant_server: str) -> None:
     assert LevelRecordingPlant.levels == [logging.WARNING]
 
 
-def test_tango_sets_rafts_verbosity_on_its_server(raft_server: str, fake_raft: type[FakeRaftModel]) -> None:
-    """The RAFT module turns the level TANGO asked for into RAFT's verbosity when RAFT starts."""
-    backend = connect(raft_server, LogLevel.DEBUG)
+def test_a_loop_session_runs_at_the_level_tango_asks_for(loop_server: str) -> None:
+    """A loop module on its server logs its trials at the level TANGO asked for it."""
+    backend = connect(loop_server, LogLevel.DEBUG)
 
     backend.describe(example_setup())
-    backend.start(Path("unused: the server starts RAFT in its own run directory"), None)
+    backend.start(Path("unused: the server starts the module in its own run directory"), None)
     backend.trial(0.0, ONE_YEAR, example_trial_inputs())
     backend.close()
 
-    assert [model.verbosity for model in fake_raft.instances] == ["full"]
+    assert ProfiledLoop.log_levels == [logging.DEBUG]
 
 
 def test_a_level_the_contract_does_not_name_is_refused() -> None:

@@ -2,9 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Every external-model wrapper runs the same lifecycle: these tests run against each wrapper with pytest parameters.
 
-The loop wrapper around the RAFT module runs on ``FakeRaftModel`` through the
-signatures ``ExternalLoopSubsurface`` calls; the stand-in wrapper runs on the
-stand-in loop. Each driver below adapts one wrapper to the steps the tests take, and
+The loop wrapper reaches a loop module, the profiled stand-in loop, in process through the
+signatures ``ExternalLoopSubsurface`` calls; the stand-in wrapper runs on the stand-in loop. Each driver below adapts one wrapper to the steps the tests take, and
 calls ``mark_all_stale()`` before each trial, as the orchestrator does.
 """
 
@@ -26,7 +25,7 @@ from external_model_examples import (
     example_trial_inputs,
     initial_rock_temperature,
 )
-from fake_raft_model import RAFT_MODULE_NAME, FakeRaftModel
+from profiled_loop import PROFILED_LOOP_NAME, ProfiledLoop
 
 from tango_core.core.errors import ConfigError, TangoError
 from tango_core.core.fluid_state import FluidState
@@ -64,24 +63,24 @@ class WrapperDriver(Protocol):
         """Make every following trial fail (``True``), or succeed again (``False``)."""
 
 
-class RaftWrapperDriver:
-    """Drives the loop wrapper around the RAFT module, in process on ``FakeRaftModel``, through its own signatures."""
+class LoopWrapperDriver:
+    """Drives the loop wrapper around a loop module, the profiled stand-in loop, through its own signatures."""
 
-    def __init__(self, template: Path) -> None:
-        """Build a wrapper reaching the RAFT module in process, on ``template``'s folder."""
+    def __init__(self, template_dir: Path) -> None:
+        """Build a wrapper reaching the profiled loop in process, on ``template_dir``."""
         self.wrapper = ExternalLoopWrapper()
-        self.wrapper.connect(RAFT_MODULE_NAME, in_process_loop_backend(RAFT_MODULE_NAME, template.parent))
+        self.wrapper.connect(PROFILED_LOOP_NAME, in_process_loop_backend(PROFILED_LOOP_NAME, template_dir))
         self.common: Common | None = None
 
     def prepare(self, common: Common) -> None:
-        """Prepare RAFT for the example loop."""
+        """Prepare the module for the example loop."""
         self.common = common
         self.wrapper.prepare(common, example_setup())
 
     def trial(self) -> None:
         """Solve one year from an inlet stream at the example's injection temperature."""
         if self.common is None:
-            raise RuntimeError("RaftWrapperDriver.trial() called before prepare().")
+            raise RuntimeError("LoopWrapperDriver.trial() called before prepare().")
         inlet_enthalpy = FluidState.with_PT(
             self.common.fluid_name,
             INJECTION_PRESSURE_GUESS,
@@ -93,30 +92,30 @@ class RaftWrapperDriver:
         self.wrapper.solve(inlet, ONE_YEAR, PRODUCTION_PRESSURE)
 
     def accept(self) -> None:
-        """Accept RAFT's last trial."""
+        """Accept the module's last trial."""
         self.wrapper.accept()
 
     def set_output_dir(self, directory: Path) -> None:
-        """Ask RAFT to keep its files in ``directory``."""
+        """Ask the module to keep its files in ``directory``."""
         self.wrapper.set_output_dir(directory)
 
     def trial_solves(self) -> float:
-        """Return the trial count in RAFT's state."""
+        """Return the trial count in the wrapper's state."""
         return self.wrapper.state.trial_solves.get_fresh()
 
     def trial_starts(self) -> list[float]:
-        """Return the start of every trial ``FakeRaftModel`` ran."""
-        if not FakeRaftModel.instances:
+        """Return the start of every trial the profiled loop ran."""
+        if not ProfiledLoop.instances:
             return []
-        return [start for start, _ in FakeRaftModel.instances[0].solves]
+        return list(ProfiledLoop.instances[0].trial_starts)
 
     def started(self) -> bool:
-        """Return whether ``FakeRaftModel`` has started."""
-        return bool(FakeRaftModel.instances)
+        """Return whether the profiled loop has started."""
+        return bool(ProfiledLoop.instances) and ProfiledLoop.instances[0].started
 
     def set_failing(self, failing: bool) -> None:
-        """Make ``FakeRaftModel`` fail every trial, or stop failing."""
-        FakeRaftModel.fail = failing
+        """Make the profiled loop fail every trial, or stop failing."""
+        ProfiledLoop.failing = failing
 
 
 class StandInWrapperDriver:
@@ -164,15 +163,16 @@ class StandInWrapperDriver:
         self.backend.fail = failing
 
 
-@pytest.fixture(params=["raft", "stand_in"])
+@pytest.fixture(params=["loop_module", "stand_in"])
 def driver(
     request: pytest.FixtureRequest,
-    fake_raft: type[FakeRaftModel],
-    raft_template: Path,
+    profiled_loop: type[ProfiledLoop],
+    profiled_loop_template: Path,
 ) -> WrapperDriver:
     """Return a driver for one wrapper; every test runs once per wrapper."""
-    if request.param == "raft":
-        return RaftWrapperDriver(raft_template)
+    del profiled_loop
+    if request.param == "loop_module":
+        return LoopWrapperDriver(profiled_loop_template)
     return StandInWrapperDriver()
 
 

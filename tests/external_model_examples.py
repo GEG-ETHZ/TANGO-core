@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""Example site, geometry and inputs shared by the external-model tests, taken from the RAFT example.
+"""Example site, geometry and inputs shared by the external-model tests, taken from their example config.
 
-Both the stand-in loop and RAFT describe the same site here, so one set of
-tests can run against either.
+Every stand-in loop describes the same site here, so one set of tests can run
+against any of them.
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from tango_module_sdk.contract.subsurface_loop import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE_CONFIG = ROOT / "templates" / "AGS_ORC_electric_raft.yml"
-"""The RAFT example, whose site and loop geometry every external-model test uses."""
+EXAMPLE_CONFIG = ROOT / "tests" / "external_loop_example.yml"
+"""The tests' external-loop example, whose site and loop geometry every external-model test uses."""
 
 ONE_YEAR = YEAR_TO_SECOND
 """Length of one trial (s)."""
@@ -45,7 +45,7 @@ MASS_RATE_REL_TOL = 1e-9
 
 
 def example_config() -> dict[str, Any]:
-    """Return the RAFT example config, as parsed from its YAML file."""
+    """Return the external-loop example config, as parsed from its YAML file."""
     config: dict[str, Any] = yaml.safe_load(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
     return config
 

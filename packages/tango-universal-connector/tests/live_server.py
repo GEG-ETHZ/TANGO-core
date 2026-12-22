@@ -3,7 +3,7 @@
 """Serve an app on a real socket, in a thread of the test process, for tests that need real HTTP.
 
 A model behind it runs in the same process, so a test can still steer it, as with
-``FakeRaftModel``, while every request crosses a real connection.
+the profiled stand-in loop's switches, while every request crosses a real connection.
 """
 
 from __future__ import annotations

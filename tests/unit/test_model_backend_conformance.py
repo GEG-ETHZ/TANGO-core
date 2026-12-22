@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Every ``ModelBackend`` keeps the same contract: these tests run against each backend with pytest parameters.
 
-The stand-in loop keeps state across steps; RAFT runs on ``FakeRaftModel``
-(see ``tests/conftest.py``). A later HTTP backend joins the parameters and
-must pass the same tests.
+The stand-in loop keeps state across steps; a loop module, the profiled stand-in loop, runs
+behind TANGO's in-process adapter as TANGO reaches any installed module. The HTTP backend runs the
+same tests in the connector's tests.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from external_model_examples import (
     example_trial_inputs,
     initial_rock_temperature,
 )
-from fake_raft_model import FakeRaftModel
+from profiled_loop import ProfiledLoop
 
 from tango_core.core.errors import TangoError
 
@@ -65,36 +65,32 @@ def stand_in_case() -> BackendCase:
     return BackendCase(backend=backend, started=lambda: backend.started, set_failing=set_failing)
 
 
-def raft_case(raft_template: Path) -> BackendCase:
-    """Return the RAFT module on ``FakeRaftModel``, reading the example template, as TANGO reaches it in process."""
-    from tango_core.external.in_process import InProcessLoopBackend
-    from tango_raft_module.module import (
-        RAFT,  # the fake_raft fixture checked it is installed
-    )
+def loop_module_case(template_dir: Path) -> BackendCase:
+    """Return the profiled loop module on ``template_dir``, as TANGO reaches an installed module in process."""
+    from stand_in_modules import PROFILED_LOOP
 
-    models_before = len(FakeRaftModel.instances)
-    backend = InProcessLoopBackend.from_module(RAFT, raft_template.parent)
+    from tango_core.external.in_process import InProcessLoopBackend
+
+    backend = InProcessLoopBackend.from_module(PROFILED_LOOP, template_dir)
+    model = ProfiledLoop.instances[-1]
 
     def set_failing(failing: bool) -> None:
-        FakeRaftModel.fail = failing
+        ProfiledLoop.failing = failing
 
-    return BackendCase(
-        backend=backend,
-        started=lambda: len(FakeRaftModel.instances) > models_before,
-        set_failing=set_failing,
-    )
+    return BackendCase(backend=backend, started=lambda: model.started, set_failing=set_failing)
 
 
-@pytest.fixture(params=["stand_in", "raft"])
+@pytest.fixture(params=["stand_in", "loop_module"])
 def make_case(
     request: pytest.FixtureRequest,
-    fake_raft: type[FakeRaftModel],
-    raft_template: Path,
+    profiled_loop: type[ProfiledLoop],
+    profiled_loop_template: Path,
 ) -> Callable[[], BackendCase]:
     """Return a factory of fresh cases of one backend; every test runs once per backend."""
+    del profiled_loop
     if request.param == "stand_in":
         return stand_in_case
-    return lambda: raft_case(raft_template)
+    return lambda: loop_module_case(profiled_loop_template)
 
 
 def started(case: BackendCase, run_dir: Path) -> LoopBackend:

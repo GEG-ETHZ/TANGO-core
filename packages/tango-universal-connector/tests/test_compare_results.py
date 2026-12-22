@@ -19,7 +19,7 @@ def write_results(directory: Path, temperature: float, solve_seconds: float) -> 
     results = {"grouped_subsurface": {"T_outlet": [temperature], "solve_seconds": [solve_seconds]}}
     (directory / f"{STEM}.results.yml").write_text(yaml.safe_dump(results), encoding="utf-8")
     (directory / f"{STEM}.smry.csv").write_text(
-        f"T_outlet [K],raft_solve_seconds [s]\n{temperature!r},{solve_seconds!r}\n",
+        f"T_outlet [K],loop_solve_seconds [s]\n{temperature!r},{solve_seconds!r}\n",
         encoding="utf-8",
     )
     (directory / f"{STEM}.econ.csv").write_text("LCOE [USD/kWh]\n0.1\n", encoding="utf-8")
@@ -54,9 +54,9 @@ def test_nan_matches_nan_and_missing_keys_are_reported() -> None:
 
 def test_skipped_keys_are_left_out_wherever_they_appear() -> None:
     """A key named to be skipped, such as a connection setting two runs differ in, is no difference."""
-    first = {"components": {"loop": {"module_config": "t.yaml", "url": None, "module": "raft"}}}
+    first = {"components": {"loop": {"module_config": "t.yaml", "url": None, "module": "loop"}}}
     second = {
-        "components": {"loop": {"module_config": None, "url": "http://127.0.0.1:8765", "module": "raft"}},
+        "components": {"loop": {"module_config": None, "url": "http://127.0.0.1:8765", "module": "loop"}},
     }
 
     assert differences(first, second, "r", skipped_keys=frozenset({"module_config", "url"})) == []

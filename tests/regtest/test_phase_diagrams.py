@@ -18,14 +18,14 @@ import numpy as np
 import pytest
 import yaml
 from CoolProp import CoolProp as CP
-from fake_raft_model import FakeRaftModel
+from external_model_examples import example_config
+from profiled_loop import ProfiledLoop
 
 from tango_core import phase_diagrams
 from tango_core.components.surface.graph import GraphSurface
 from tango_core.components.well.grouped_subsurface import SEGMENT_NAMES, NumericalGroupedSubsurface
 from tango_core.core.errors import ConfigError
 from tango_core.workflows.workflow import Workflow
-from tango_module_sdk.contract.subsurface_loop import LoopTrialDiagnostics
 
 # Frozen scenario copies of templates; see test_lcoe_regression.py.
 _TEMPLATES_DIR = Path(__file__).parent / "fixtures" / "scenarios"
@@ -357,20 +357,16 @@ def test_wells_are_drawn_as_their_marched_profiles() -> None:
         assert list(trace.y) == pytest.approx([p * phase_diagrams.PA_TO_BAR for p in well.history.P_cells[t]])
 
 
-@pytest.mark.usefixtures("raft_in_process")
-def test_raft_loop_is_drawn_as_its_three_segments(
-    fake_raft: type[FakeRaftModel],
-) -> None:
-    """The RAFT module's recorded profile is split at the segment boundaries into three joined lines."""
-    cfg: dict[str, Any] = yaml.safe_load(
-        Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
-    )
+def test_a_loop_modules_profile_is_drawn_as_its_three_segments(profiled_loop: type[ProfiledLoop]) -> None:
+    """A loop module's recorded profile is split at the segment boundaries into three joined lines."""
+    del profiled_loop
+    cfg = example_config()
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    raft = wf._orchestrator.components["grouped_subsurface"].loop_model.history  # type: ignore[attr-defined]
+    profile = wf._orchestrator.components["grouped_subsurface"].loop_model.history  # type: ignore[attr-defined]
     fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
     fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
     edges = [
@@ -379,34 +375,19 @@ def test_raft_loop_is_drawn_as_its_three_segments(
         ("horizontal_well", "production_well"),
     ]
     for t, frame in enumerate(fig.frames):
-        # FakeRaftModel puts one node at each segment boundary: segment k runs from node k to node k + 1.
+        # The profiled loop puts one node at each segment boundary: segment k runs from node k to node k + 1.
         for k, (source, target) in enumerate(edges):
             trace = next(tr for tr in frame.data if tr.name == f"{source} -> {target}")
-            assert list(trace.x) == pytest.approx([h / 1000 for h in raft.h_nodes[t][k : k + 2]])
+            assert list(trace.x) == pytest.approx([h / 1000 for h in profile.h_nodes[t][k : k + 2]])
             assert list(trace.y) == pytest.approx(
-                [p * phase_diagrams.PA_TO_BAR for p in raft.P_nodes[t][k : k + 2]],
+                [p * phase_diagrams.PA_TO_BAR for p in profile.P_nodes[t][k : k + 2]],
             )
 
 
-@pytest.mark.usefixtures("raft_in_process")
-def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(
-    fake_raft: type[FakeRaftModel],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(profiled_loop: type[ProfiledLoop]) -> None:
     """A loop model that reports no profile is drawn from the surface plant's outlet straight to the loop's outlet."""
-    del fake_raft
-    from tango_raft_module.backend import (
-        RaftBackend,  # the fake_raft fixture checked it is installed
-    )
-
-    def no_profile(self: RaftBackend) -> LoopTrialDiagnostics:
-        del self
-        return LoopTrialDiagnostics()
-
-    monkeypatch.setattr(RaftBackend, "diagnostics", no_profile)
-    cfg: dict[str, Any] = yaml.safe_load(
-        Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
-    )
+    profiled_loop.reports_profile = False
+    cfg = example_config()
     cfg["sim_config"]["num_tsteps"] = 2
     cfg["economic"]["startup_pump_sizing"] = "none"  # without a profile the loop's friction is unknown
     wf = Workflow(cfg)

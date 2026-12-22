@@ -3,8 +3,10 @@
 """Stand-in modules of both kinds, registered by the tests as a module package would register them.
 
 ``STAND_IN_LOOP`` builds the stand-in loop (``stand_in_loop.StandInBackend``) and reports no
-diagnostics; ``FIXED_PLANT`` builds a plant that answers every point with the same result.
-``FAILING_LOOP`` and ``MISCOUNTING_PLANT`` each break their contract in one way.
+diagnostics; ``PROFILED_LOOP`` builds the stand-in loop that reports its well profile and a
+statistic (``profiled_loop.ProfiledLoop``); ``FIXED_PLANT`` builds a plant that answers every point
+with the same result. ``FAILING_LOOP`` and ``MISCOUNTING_PLANT`` each break their contract in one
+way. ``STAND_IN_ENTRY_POINTS`` registers them under the names the tests use.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from external_model_examples import example_settings, initial_rock_temperature
+from profiled_loop import PROFILED_LOOP_NAME, ProfiledLoop
 from stand_in_loop import StandInBackend
 
 from tango_module_sdk.contract.envelope import ModelConfigurationError, ModelConvergenceError
@@ -125,6 +128,8 @@ class FailingLoop:
 
 STAND_IN_LOOP = SubsurfaceLoopModule(name="stand-in loop", create=stand_in_loop)
 """The stand-in loop's entry."""
+PROFILED_LOOP = SubsurfaceLoopModule(name="profiled loop", create=ProfiledLoop)
+"""The profiled loop's entry."""
 FIXED_PLANT = SurfacePlantModule(name="fixed plant", create=FixedPlant)
 """The fixed plant's entry."""
 FAILING_LOOP = SubsurfaceLoopModule(name="failing loop", create=FailingLoop)
@@ -133,3 +138,11 @@ MISCOUNTING_PLANT = SurfacePlantModule(name="miscounting plant", create=Miscount
 """The miscounting plant's entry."""
 NOT_A_MODULE = "a string, not a module entry"
 """What a broken entry point might name instead of a module entry."""
+
+STAND_IN_ENTRY_POINTS = {
+    "stand_in": "stand_in_modules:STAND_IN_LOOP",
+    PROFILED_LOOP_NAME: "stand_in_modules:PROFILED_LOOP",
+    "failing_loop": "stand_in_modules:FAILING_LOOP",
+    "fixed_plant": "stand_in_modules:FIXED_PLANT",
+}
+"""The stand-in modules the tests install: name -> what it names, as in a module's ``pyproject.toml``."""

@@ -18,7 +18,8 @@ from typing import Any
 
 import pytest
 import yaml
-from fake_raft_model import RAFT_MODULE_NAME
+from external_model_examples import example_config
+from profiled_loop import PROFILED_LOOP_NAME, TRIAL_STEPS_STATISTIC, ProfiledLoop
 
 from tango_core import results_export
 from tango_core.workflows.workflow import Workflow
@@ -27,23 +28,34 @@ _TEMPLATES_DIR = Path(__file__).parents[2] / "templates"
 _N_TSTEPS_FAST = 3
 
 
-def _run_fast(filename: str, request: pytest.FixtureRequest | None = None) -> Workflow:
-    """Run ``filename`` for ``_N_TSTEPS_FAST`` timesteps; a RAFT subsurface runs against the fake RAFT.
-
-    The fake is installed before the workflow is built, which loads the RAFT module, so a run
-    with RAFT is skipped, not failed, where the module is not installed.
-    """
-    raw: dict[str, Any] = yaml.safe_load((_TEMPLATES_DIR / filename).read_text(encoding="utf-8"))
-    uses_raft = any(component.get("module") == RAFT_MODULE_NAME for component in raw["components"].values())
-    if uses_raft:
-        assert request is not None, f"{filename} needs the fake_raft fixture"
-        request.getfixturevalue("fake_raft")
-        request.getfixturevalue("raft_in_process")
+def _run_fast(filename: str) -> Workflow:
+    """Run the template ``filename`` for ``_N_TSTEPS_FAST`` timesteps."""
     cfg = Workflow.from_file(_TEMPLATES_DIR / filename).to_dict()
+    return _run_config_fast(cfg)
+
+
+def _names_a_module(filename: str) -> bool:
+    """Return whether the template ``filename`` has a component run by a module."""
+    cfg: dict[str, Any] = yaml.safe_load((_TEMPLATES_DIR / filename).read_text(encoding="utf-8"))
+    return any("module" in component for component in cfg["components"].values())
+
+
+def _run_config_fast(cfg: dict[str, Any]) -> Workflow:
+    """Run ``cfg`` for ``_N_TSTEPS_FAST`` timesteps."""
     cfg["sim_config"]["num_tsteps"] = _N_TSTEPS_FAST
     wf = Workflow(cfg)
     wf.run()
     return wf
+
+
+def _csv_headers(paths: list[Path]) -> dict[str, list[str]]:
+    """Return the header of each CSV file among ``paths``, by file name."""
+    headers = {}
+    for path in paths:
+        if path.suffix == ".csv":
+            with path.open(encoding="utf-8") as f:
+                headers[path.name] = next(csv.reader(f))
+    return headers
 
 
 def test_write_results_writes_three_files(tmp_path: Path) -> None:
@@ -128,32 +140,44 @@ def test_econ_csv_omitted_without_economic_block(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("filename", sorted(p.name for p in _TEMPLATES_DIR.glob("*.yml")))
-def test_every_csv_column_has_a_unit(filename: str, tmp_path: Path, request: pytest.FixtureRequest) -> None:
-    """Every template's CSV headers all end in ``[unit]``; a field missing from FIELD_UNITS raises."""
-    wf = _run_fast(filename, request)
-    for path in results_export.write_results(wf, tmp_path, "out"):
-        if path.suffix != ".csv":
-            continue
-        with path.open(encoding="utf-8") as f:
-            header = next(csv.reader(f))
-        assert all(re.fullmatch(r".+ \[[^\]]+\]", column) for column in header), path.name
+def test_every_csv_column_has_a_unit(filename: str, tmp_path: Path) -> None:
+    """Every template's CSV headers all end in ``[unit]``; a field missing from FIELD_UNITS raises.
+
+    A template whose loop is a module needs that module installed; the loop module's columns are
+    checked on the tests' own example (``test_every_csv_column_of_a_loop_module_has_a_unit``).
+    """
+    if _names_a_module(filename):
+        pytest.skip(f"{filename} runs a loop module, which these tests do not install")
+    wf = _run_fast(filename)
+    for name, header in _csv_headers(results_export.write_results(wf, tmp_path, "out")).items():
+        assert all(re.fullmatch(r".+ \[[^\]]+\]", column) for column in header), name
+
+
+def test_every_csv_column_of_a_loop_module_has_a_unit(
+    tmp_path: Path,
+    profiled_loop: type[ProfiledLoop],
+) -> None:
+    """A run with a loop module, its statistics included, writes a unit in every CSV header too."""
+    del profiled_loop
+    wf = _run_config_fast(example_config())
+    for name, header in _csv_headers(results_export.write_results(wf, tmp_path, "out")).items():
+        assert all(re.fullmatch(r".+ \[[^\]]+\]", column) for column in header), name
 
 
 def test_smry_csv_has_a_column_per_loop_model_statistic(
     tmp_path: Path,
-    request: pytest.FixtureRequest,
+    profiled_loop: type[ProfiledLoop],
 ) -> None:
     """A loop model's own statistics get one column each, named and unitized as the model reported them."""
-    wf = _run_fast("AGS_ORC_electric_raft.yml", request)
-    results_export.write_results(wf, tmp_path, "raft")
+    del profiled_loop
+    wf = _run_config_fast(example_config())
+    results_export.write_results(wf, tmp_path, "loop")
 
-    with (tmp_path / "raft.smry.csv").open(encoding="utf-8") as f:
+    with (tmp_path / "loop.smry.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
 
-    assert [float(row["grouped_subsurface.raft_accepted_steps [-]"]) for row in rows] == pytest.approx(
-        [1.0] * _N_TSTEPS_FAST,
-    )
-    assert "grouped_subsurface.raft_dt_min_proceeds [-]" in rows[0]
+    column = f"grouped_subsurface.{PROFILED_LOOP_NAME}_{TRIAL_STEPS_STATISTIC} [-]"
+    assert [float(row[column]) for row in rows] == pytest.approx([1.0] * _N_TSTEPS_FAST)
 
 
 def test_the_outputs_reference_names_a_loop_models_columns_after_its_module() -> None:
