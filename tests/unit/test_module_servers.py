@@ -141,7 +141,7 @@ def test_a_modules_file_gives_each_module_one_way_to_run(tmp_path: Path) -> None
     path.write_text(
         yaml.safe_dump(
             {
-                "raft": {"run": "in_process", "template_dir": "modules/raft/templates"},
+                "my_loop": {"run": "in_process", "template_dir": "my_loop/templates"},
                 "revorc": {
                     "run": "start_server",
                     "template_dir": "templates",
@@ -155,7 +155,7 @@ def test_a_modules_file_gives_each_module_one_way_to_run(tmp_path: Path) -> None
     )
 
     assert ModulesFile.from_file(path).root == {
-        "raft": InProcessModule(run=RunMode.IN_PROCESS, template_dir=Path("modules/raft/templates")),
+        "my_loop": InProcessModule(run=RunMode.IN_PROCESS, template_dir=Path("my_loop/templates")),
         "revorc": ServerToStart(
             run=RunMode.START_SERVER,
             template_dir=Path("templates"),
@@ -169,14 +169,14 @@ def test_a_modules_file_gives_each_module_one_way_to_run(tmp_path: Path) -> None
 @pytest.mark.parametrize(
     "content",
     [
-        {"raft": {"template_dir": "t"}},
-        {"raft": {"run": "carrier_pigeon", "template_dir": "t"}},
-        {"raft": {"run": "in_process"}},
-        {"raft": {"run": "in_process", "template_dir": "t", "url": "http://127.0.0.1:1"}},
-        {"raft": {"run": "start_server", "template_dir": "t", "command": [], "port": 8765}},
-        {"raft": {"run": "start_server", "template_dir": "t", "command": ["serve"], "port": 0}},
-        {"raft": {"run": "running_server"}},
-        ["raft"],
+        {"my_loop": {"template_dir": "t"}},
+        {"my_loop": {"run": "carrier_pigeon", "template_dir": "t"}},
+        {"my_loop": {"run": "in_process"}},
+        {"my_loop": {"run": "in_process", "template_dir": "t", "url": "http://127.0.0.1:1"}},
+        {"my_loop": {"run": "start_server", "template_dir": "t", "command": [], "port": 8765}},
+        {"my_loop": {"run": "start_server", "template_dir": "t", "command": ["serve"], "port": 0}},
+        {"my_loop": {"run": "running_server"}},
+        ["my_loop"],
     ],
     ids=[
         "no-run",
@@ -202,16 +202,6 @@ def test_a_missing_modules_file_is_refused(tmp_path: Path) -> None:
     """A modules file that is not there is a ConfigError naming it."""
     with pytest.raises(ConfigError, match="missing.yml"):
         ModulesFile.from_file(tmp_path / "missing.yml")
-
-
-def test_the_checkouts_modules_file_runs_raft_in_process() -> None:
-    """``modules/modules.yml`` reads, and runs RAFT in TANGO's process on its template folder."""
-    root = Path(__file__).resolve().parents[2]
-
-    run = ModulesFile.from_file(root / "modules" / "modules.yml").run_of("raft")
-
-    assert run == InProcessModule(run=RunMode.IN_PROCESS, template_dir=Path("modules/raft/templates"))
-    assert (root / run.template_dir).is_dir()
 
 
 @pytest.mark.usefixtures("server_packages", "no_run_in_progress")

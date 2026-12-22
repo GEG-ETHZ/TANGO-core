@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 from external_model_examples import example_config
 from profiled_loop import PROFILED_LOOP_NAME, TRIAL_STEPS_STATISTIC, ProfiledLoop
 
@@ -32,12 +31,6 @@ def _run_fast(filename: str) -> Workflow:
     """Run the template ``filename`` for ``_N_TSTEPS_FAST`` timesteps."""
     cfg = Workflow.from_file(_TEMPLATES_DIR / filename).to_dict()
     return _run_config_fast(cfg)
-
-
-def _names_a_module(filename: str) -> bool:
-    """Return whether the template ``filename`` has a component run by a module."""
-    cfg: dict[str, Any] = yaml.safe_load((_TEMPLATES_DIR / filename).read_text(encoding="utf-8"))
-    return any("module" in component for component in cfg["components"].values())
 
 
 def _run_config_fast(cfg: dict[str, Any]) -> Workflow:
@@ -143,11 +136,9 @@ def test_econ_csv_omitted_without_economic_block(tmp_path: Path) -> None:
 def test_every_csv_column_has_a_unit(filename: str, tmp_path: Path) -> None:
     """Every template's CSV headers all end in ``[unit]``; a field missing from FIELD_UNITS raises.
 
-    A template whose loop is a module needs that module installed; the loop module's columns are
-    checked on the tests' own example (``test_every_csv_column_of_a_loop_module_has_a_unit``).
+    A loop module's columns are checked on the tests' own example
+    (``test_every_csv_column_of_a_loop_module_has_a_unit``).
     """
-    if _names_a_module(filename):
-        pytest.skip(f"{filename} runs a loop module, which these tests do not install")
     wf = _run_fast(filename)
     for name, header in _csv_headers(results_export.write_results(wf, tmp_path, "out")).items():
         assert all(re.fullmatch(r".+ \[[^\]]+\]", column) for column in header), name

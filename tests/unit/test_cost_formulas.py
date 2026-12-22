@@ -44,8 +44,6 @@ from tango_core.core.costs import (
 from tango_core.core.economic_constants import PPI_HX, PPI_O_AND_G, X_IC_WELLS, X_PC_WELLS
 from tango_core.core.errors import ConfigError
 from tango_core.core.fluid_state import COOLPROP_BACKEND, FluidState
-from tango_core.external.module_servers import using_modules
-from tango_core.external.modules_file import ModulesFile
 from tango_core.workflows.workflow import Workflow
 
 _TEMPLATES = Path(__file__).resolve().parents[2] / "templates"
@@ -476,10 +474,6 @@ def test_every_template_records_node_detail(template: Path) -> None:
 _SURFACE_COST_PINS: dict[str, tuple[float, float, float]] = {
     "AGS_ORC_electric.yml": (3661293.126234985, 4790623.904229016, 1766720.922807163),
     "AGS_ORC_electric_grouped_subsurface.yml": (1489955.9519678196, 4080173.2473337655, 526748.4987871533),
-    # The RAFT module's loop friction is worked out at the loop's one mass rate, not RAFT's
-    # per-element rates, which stray from it within RAFT's solver tolerance: the plant CAPEX
-    # moved by 2.7e-8 relative when RaftWrapper became the external variant.
-    "AGS_ORC_electric_raft.yml": (2414101.458346433, 4080173.2473337655, 1059701.2471270403),
     "AGS_direct_heat.yml": (15188.746685157843, 4790623.904229016, 0.0),
     "CO2_AGS_ORC_electric.yml": (2440823.721918928, 8384626.710651917, 987314.649341166),
     "CO2_AGS_direct_heat.yml": (1126846.834616096, 6777594.027208533, 0.0),
@@ -504,7 +498,6 @@ it affects here, together with those templates' LCOE goldens in ``tests/regtest/
 _LOOP_FRICTION_PINS: dict[str, float] = {
     "AGS_ORC_electric.yml": 725599.7593719503,
     "AGS_ORC_electric_grouped_subsurface.yml": 78261.92701800863,
-    "AGS_ORC_electric_raft.yml": 79452.19422641737,  # at the loop's one mass rate: 3.9e-6 below RAFT's own
     "AGS_direct_heat.yml": 155690.51128070446,
     "CO2_AGS_ORC_electric.yml": 327839.5240323699,
     "CO2_AGS_direct_heat.yml": 4818392.201954399,
@@ -527,30 +520,18 @@ _LOOP_FRICTION_PINS: dict[str, float] = {
 0 for the templates whose production well has a pump, which starts the flow. The others are
 thermosiphons; for those with numerical wells, each value matches a reconstruction from the first
 step's cell profiles and the plant's connection pressures to within 3e-15."""
-_NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
 
 
-@pytest.mark.parametrize(
-    "template",
-    [
-        pytest.param(name, marks=pytest.mark.slow if name in _NEEDS_RAFT else (), id=name)
-        for name in _SURFACE_COST_PINS
-    ],
-)
-def test_template_surface_costs_are_unchanged(template: str, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("template", list(_SURFACE_COST_PINS))
+def test_template_surface_costs_are_unchanged(template: str) -> None:
     """The surface's cost items give each template the plant and pipe CAPEX and net power it had before.
 
     The run also gives each template's loop friction, the pressure a startup pump must supply.
     """
-    if template in _NEEDS_RAFT:
-        pytest.importorskip("geg_raft")
     cfg = yaml.safe_load((_TEMPLATES / template).read_text(encoding="utf-8"))
     cfg["sim_config"]["num_tsteps"] = 2
-    # The checkout's modules file gives RAFT's template folder relative to the repository root.
-    monkeypatch.chdir(_TEMPLATES.parent)
-    with using_modules(ModulesFile.from_file(_TEMPLATES.parent / "modules" / "modules.yml")):
-        wf = Workflow(cfg)
-        wf.run()
+    wf = Workflow(cfg)
+    wf.run()
     economic = wf._economic
     assert isinstance(economic, DoubletEconomicComponent)
     s = economic.state

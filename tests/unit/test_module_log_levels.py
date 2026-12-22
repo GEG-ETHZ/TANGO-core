@@ -56,9 +56,11 @@ def no_requested_levels(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def installed_raft(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make ``raft`` the only installed module."""
-    installed = EntryPoints([EntryPoint(name="raft", value="somewhere:RAFT", group=MODULE_ENTRY_POINT_GROUP)])
+def installed_my_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make ``my_loop`` the only installed module."""
+    installed = EntryPoints(
+        [EntryPoint(name="my_loop", value="somewhere:MY_LOOP", group=MODULE_ENTRY_POINT_GROUP)],
+    )
     monkeypatch.setattr(module_log_levels, "entry_points", lambda *, group: installed)
 
 
@@ -71,39 +73,39 @@ def evaluate_once(backend: InProcessSurfacePlantBackend, plant: LevelRecordingPl
 
 @pytest.mark.parametrize(
     ("text", "expected"),
-    [("raft=DEBUG", ("raft", LogLevel.DEBUG)), ("revorc=info", ("revorc", LogLevel.INFO))],
+    [("my_loop=DEBUG", ("my_loop", LogLevel.DEBUG)), ("revorc=info", ("revorc", LogLevel.INFO))],
 )
 def test_a_module_log_level_is_a_name_and_a_level(text: str, expected: tuple[str, LogLevel]) -> None:
     """``MODULE=LEVEL`` parses to the name and the level, whatever the level's case."""
     assert module_log_level_argument(text) == expected
 
 
-@pytest.mark.parametrize("text", ["raft", "=DEBUG", "raft=LOUD", "raft="])
+@pytest.mark.parametrize("text", ["my_loop", "=DEBUG", "my_loop=LOUD", "my_loop="])
 def test_a_module_log_level_without_a_name_or_known_level_is_refused(text: str) -> None:
     """A value missing its name, its ``=`` or a known level is an argument error listing the levels."""
     with pytest.raises(argparse.ArgumentTypeError, match="MODULE=LEVEL.*DEBUG"):
         module_log_level_argument(text)
 
 
-@pytest.mark.usefixtures("installed_raft")
+@pytest.mark.usefixtures("installed_my_loop")
 def test_a_requested_level_is_kept_for_its_module() -> None:
     """The level asked for an installed module is what the wrapper reaching it reads; others have none."""
-    request_module_log_levels({"raft": LogLevel.DEBUG})
+    request_module_log_levels({"my_loop": LogLevel.DEBUG})
 
-    assert requested_module_log_level("raft") is LogLevel.DEBUG
+    assert requested_module_log_level("my_loop") is LogLevel.DEBUG
     assert requested_module_log_level("revorc") is None
 
 
-@pytest.mark.usefixtures("installed_raft")
+@pytest.mark.usefixtures("installed_my_loop")
 def test_a_level_for_a_module_not_installed_is_refused() -> None:
     """A misspelt module name is a ConfigError listing the installed modules, and nothing is kept."""
-    with pytest.raises(ConfigError, match=r"'rafts'.*\['raft'\]"):
-        request_module_log_levels({"rafts": LogLevel.DEBUG})
+    with pytest.raises(ConfigError, match=r"'my_loops'.*\['my_loop'\]"):
+        request_module_log_levels({"my_loops": LogLevel.DEBUG})
 
-    assert requested_module_log_level("rafts") is None
+    assert requested_module_log_level("my_loops") is None
 
 
-@pytest.mark.usefixtures("installed_raft")
+@pytest.mark.usefixtures("installed_my_loop")
 def test_a_level_for_a_module_only_on_a_server_is_kept() -> None:
     """A module the modules file runs on a server need not be installed in TANGO's environment."""
     request_module_log_levels({"elsewhere": LogLevel.DEBUG}, in_modules_file={"elsewhere"})
@@ -111,14 +113,14 @@ def test_a_level_for_a_module_only_on_a_server_is_kept() -> None:
     assert requested_module_log_level("elsewhere") is LogLevel.DEBUG
 
 
-@pytest.mark.usefixtures("installed_raft")
+@pytest.mark.usefixtures("installed_my_loop")
 def test_a_refused_name_lists_the_installed_modules_and_those_in_the_modules_file() -> None:
     """The ConfigError names every module a level could have been asked for."""
-    with pytest.raises(ConfigError, match=r"'rafts'.*\['elsewhere', 'raft'\]"):
-        request_module_log_levels({"rafts": LogLevel.DEBUG}, in_modules_file={"elsewhere"})
+    with pytest.raises(ConfigError, match=r"'my_loops'.*\['elsewhere', 'my_loop'\]"):
+        request_module_log_levels({"my_loops": LogLevel.DEBUG}, in_modules_file={"elsewhere"})
 
 
-@pytest.mark.usefixtures("installed_raft")
+@pytest.mark.usefixtures("installed_my_loop")
 def test_the_run_command_accepts_a_level_for_a_module_its_modules_file_runs_on_a_server(
     tmp_path: Path,
 ) -> None:

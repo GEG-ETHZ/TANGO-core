@@ -14,24 +14,20 @@ dependencies = [
 ]
 
 [dependency-groups]
-# The RAFT module with RAFT itself, for the RAFT demo's server.
-raft = ["tango-raft-module[raft]"]
 # Ruff and its configuration come from the repository root.
 dev = [
     "pytest>=8.0,<10.0",
-    # The tests serve models with the SDK's server on a real port, RAFT among them (on a fake RAFT).
+    # The tests serve models with the SDK's server on a real port.
     "tango-module-sdk[server]",
     "uvicorn>=0.30,<1.0",
-    "tango-raft-module",
     "mypy>=2.1,<3",  # the mypy TANGO-core's lock already holds; a lower cap would downgrade it
     "types-pyyaml>=6.0.12.20250915,<7",  # TANGO's test helpers read YAML
 ]
 
 [tool.uv.sources]
-# TANGO-core, the module SDK and the RAFT module from this repository: members of its uv workspace.
+# TANGO-core and the module SDK from this repository: members of its uv workspace.
 tango-core = { workspace = true }
 tango-module-sdk = { workspace = true }
-tango-raft-module = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -54,7 +50,7 @@ addopts = "-q"
 # opened without an encoding fails in the connector, its tests and its demo; the libraries' own are ignored.
 filterwarnings = [
     "ignore::EncodingWarning",
-    "error::EncodingWarning:(tango|test_|conftest|served|live_server|run_raft_demo|run_revorc_demo|processes|compare_results|time_breakdown)",
+    "error::EncodingWarning:(tango|test_|conftest|served|live_server|run_revorc_demo|processes|compare_results)",
 ]
 # TANGO-core's own external-model tests and stand-in loop, from this repository's tests/ (the
 # installed package does not contain them): the tests here run them unchanged against the HTTP path.

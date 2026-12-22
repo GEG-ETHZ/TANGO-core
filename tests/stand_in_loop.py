@@ -6,7 +6,7 @@ The loop exchanges heat with one lumped rock volume. A trial computes the
 outlet from the committed rock temperature; a commit cools the rock by the
 heat the committed trial extracted. Its state therefore carries over from
 one step to the next, so tests can tell a repeated trial from a committed
-one, which ``FakeRaftModel`` cannot.
+one, which a model that only echoes its inputs cannot.
 """
 
 from __future__ import annotations

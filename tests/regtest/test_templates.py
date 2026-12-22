@@ -39,8 +39,6 @@ from typing import Any
 import pytest
 
 from tango_core.components.well.grouped_subsurface import NumericalGroupedSubsurface
-from tango_core.external.module_servers import using_modules
-from tango_core.external.modules_file import ModulesFile
 from tango_core.workflows.workflow import Workflow
 
 TEMPLATES_DIR = Path(__file__).parents[2] / "templates"
@@ -53,7 +51,6 @@ _CONFIGS: list[tuple[str, float]] = [
     ("AGS_direct_heat.yml", 0.7192872279344317),
     ("AGS_ORC_electric.yml", 2.063909496203384),
     ("AGS_ORC_electric_grouped_subsurface.yml", 3.4203995687193487),
-    ("AGS_ORC_electric_raft.yml", 2.1242498414336355),
     ("CO2_AGS_direct_heat.yml", 0.3919058212077556),
     ("CO2_AGS_electric.yml", 1.6637379040849514),
     ("CO2_AGS_ORC_electric.yml", 4.042543604635028),
@@ -100,9 +97,6 @@ def _injection_well(comps: dict[str, Any]) -> Any:
     return entry.injection_well if isinstance(entry, NumericalGroupedSubsurface) else entry
 
 
-# Templates whose subsurface needs the optional RAFT dependency group; skipped without it.
-_NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
-
 # Smallest change, relative to its largest value, that the main output has to
 # show between t=1 and the last timestep. A run that never advances time
 # repeats its values exactly; a healthy run depletes the resource and changes
@@ -112,20 +106,10 @@ _MIN_RELATIVE_SPREAD = 1e-2
 
 @pytest.mark.slow
 @pytest.mark.parametrize(("filename", "reference_lcoe"), _CONFIGS, ids=_IDS)
-def test_template_full_run(
-    filename: str,
-    reference_lcoe: float,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_template_full_run(filename: str, reference_lcoe: float) -> None:
     """Run one templates/*.yml at its own full sim_config.num_tsteps and check it."""
-    if filename in _NEEDS_RAFT:
-        pytest.importorskip("geg_raft")
-    # The checkout's modules file gives RAFT's template folder relative to the repository root.
-    monkeypatch.chdir(TEMPLATES_DIR.parent)
-    path = TEMPLATES_DIR / filename
-    with using_modules(ModulesFile.from_file(TEMPLATES_DIR.parent / "modules" / "modules.yml")):
-        wf = Workflow.from_file(path)
-        wf.run()
+    wf = Workflow.from_file(TEMPLATES_DIR / filename)
+    wf.run()
 
     comps = _components(wf)
     inj = _injection_well(comps)

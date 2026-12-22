@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""``ExternalLoopWrapper`` checks and records any subsurface-loop model the same way, RAFT or not.
+"""``ExternalLoopWrapper`` checks and records any subsurface-loop model the same way, whichever model it is.
 
 The tests wrap ``StandInBackend``, a loop model with no well profile, so they
-also show what TANGO records for a model that reports less than RAFT.
+also show what TANGO records for a model that reports less than ``ProfiledLoop``.
 """
 
 from __future__ import annotations

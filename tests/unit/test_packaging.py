@@ -34,22 +34,9 @@ def _application_left_out(path: str) -> bool:
 
 
 def _template_left_out(path: str) -> bool:
-    """Whether a tracked ``templates/`` file stays out of the wheel: none do.
-
-    The RAFT example's scenario (``AGS_ORC_electric_raft.yml``) ships too; RAFT's
-    own template and mesh are the RAFT module's (``modules/raft/templates/``).
-    """
+    """Whether a tracked ``templates/`` file stays out of the wheel: none do."""
     del path
     return False
-
-
-def _module_file_left_out(path: str) -> bool:
-    """Whether a tracked ``modules/`` file stays out of the wheel: all but the RAFT example's.
-
-    The modules file and RAFT's template and mesh ship, so ``tango_core init`` copies a
-    runnable RAFT case; the modules' code and other files do not.
-    """
-    return not (path == "modules/modules.yml" or path.startswith("modules/raft/templates/"))
 
 
 def _tracked_files(directory: str) -> set[str]:
@@ -69,11 +56,7 @@ def _tracked_files(directory: str) -> set[str]:
 
 @pytest.mark.parametrize(
     ("directory", "left_out"),
-    [
-        ("templates/", _template_left_out),
-        ("applications/", _application_left_out),
-        ("modules/", _module_file_left_out),
-    ],
+    [("templates/", _template_left_out), ("applications/", _application_left_out)],
 )
 def test_force_include_lists_every_file(directory: str, left_out: Callable[[str], bool]) -> None:
     """force-include matches ``git ls-files <directory>`` minus the deliberate exclusions."""

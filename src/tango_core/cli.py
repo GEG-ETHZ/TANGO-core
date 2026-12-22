@@ -184,9 +184,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "every CSV header ends in its unit, e.g. [K]), "
             "and <name>.phase_<fluid>.html per working fluid (interactive "
             "P-h phase diagram with a time slider -- omitted if the config "
-            "has no GraphSurface surface component). A RAFT subsurface also "
-            "keeps its own output (VTKs at its template's output_vtk, flow "
-            "logs) in <name>.raft/. "
+            "has no GraphSurface surface component). "
             "Either this or --no-save is required."
         ),
     )
@@ -204,8 +202,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="MODULE=LEVEL",
         help=(
             "How much the module MODULE logs, apart from --log-level: one of "
-            f"{', '.join(level.value for level in LogLevel)}, e.g. raft=DEBUG for all of RAFT's "
-            "output. MODULE is an installed module or one the modules file names. Repeat for each "
+            f"{', '.join(level.value for level in LogLevel)}, e.g. my_loop=DEBUG for all of that "
+            "module's output. MODULE is an installed module or one the modules file names. Repeat for each "
             "module. It holds in tango's process and on a module's server. "
             f"Default: {DEFAULT_MODULE_LOG_LEVEL.value} in process, the server's own level on a server."
         ),
@@ -250,11 +248,10 @@ def _build_parser() -> argparse.ArgumentParser:
     init_p = sub.add_parser(
         "init",
         allow_abbrev=False,
-        help="Copy the bundled templates, module files and applications into a local directory.",
+        help="Copy the bundled templates and applications into a local directory.",
         description=(
-            "Copy tango's bundled templates/, the RAFT example's module files "
-            "(modules/: the modules file and RAFT's template and mesh) and every "
-            "applications/ pipeline into DEST (created if needed) as a starting point for "
+            "Copy tango's bundled templates/ and every applications/ "
+            "pipeline into DEST (created if needed) as a starting point for "
             "your own analysis. Anything that already exists under DEST is "
             "left as-is (not overwritten, not an error), so re-running init "
             "is always safe -- e.g. to pull down applications/ after an "
@@ -285,7 +282,7 @@ def _build_parser() -> argparse.ArgumentParser:
     init_p.add_argument(
         "--no-apps",
         action="store_true",
-        help="Copy only templates/ and modules/, skipping applications/ entirely.",
+        help="Copy only templates/, skipping applications/ entirely.",
     )
     init_p.add_argument(
         "--list-apps",
@@ -458,15 +455,10 @@ def _cmd_init(args: argparse.Namespace, log_level: str) -> int:
                 return 1
 
     copy_shipped(("templates",), templates_dest)
-    copy_shipped(("modules",), args.dest / "modules")
     for app, app_dest in zip(apps, app_targets, strict=True):
         copy_shipped(("applications", app), app_dest)
 
     print(f"tango_core run {templates_dest / 'hydro_sf_electric.yml'} --save-dir results/")
-    print(
-        "With RAFT and the RAFT module installed, from DEST: "
-        "tango_core run templates/AGS_ORC_electric_raft.yml --save-dir results/ --modules modules/modules.yml",
-    )
     return 0
 
 
@@ -482,7 +474,7 @@ def copy_shipped(parts: tuple[str, ...], dest: Path) -> None:
     # package's MultiplexedPath as a directory (tries to read it as a single
     # file's bytes, raising FileNotFoundError). Resolving it as a subdirectory
     # of the real tango package (which has __init__.py) avoids that path; the
-    # same holds for modules/ and each applications/<app>.
+    # same holds for each applications/<app>.
     src = importlib.resources.files("tango_core").joinpath(*parts)
     with importlib.resources.as_file(src) as src_path:
         shutil.copytree(src_path, dest)
