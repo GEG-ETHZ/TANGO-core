@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""Write each kind's OpenAPI document to packages/tango-module-sdk/openapi/, one JSON file per contract.
+"""Write each contract's OpenAPI document to packages/tango-module-sdk/openapi/, one JSON file each.
 
 Run from the repository root after a contract changes:
 
@@ -19,7 +19,7 @@ from pathlib import Path
 from tango_module_sdk.server import CONTRACT_DOCUMENTS, OpenApiDocument
 
 OPENAPI_DIR = Path(__file__).resolve().parents[1] / "packages" / "tango-module-sdk" / "openapi"
-"""Where the SDK publishes one OpenAPI file per kind."""
+"""Where the SDK publishes one OpenAPI file per contract."""
 JSON_INDENT = 2
 """Indentation of the written files, so a contract change reads as a small diff."""
 
@@ -32,7 +32,7 @@ def as_json(document: OpenApiDocument) -> str:
 
 
 def write_documents(openapi_dir: Path) -> list[Path]:
-    """Write each kind's document to ``openapi_dir`` and return the files that changed."""
+    """Write each contract's document to ``openapi_dir`` and return the files that changed."""
     openapi_dir.mkdir(parents=True, exist_ok=True)
     changed = []
     for document in CONTRACT_DOCUMENTS:

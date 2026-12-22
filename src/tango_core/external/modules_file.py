@@ -49,7 +49,7 @@ class RunMode(StrEnum):
     """How TANGO runs a module."""
 
     IN_PROCESS = "in_process"
-    """In TANGO's process, through the kind's in-process adapter."""
+    """In TANGO's process, through the contract's in-process adapter."""
     START_SERVER = "start_server"
     """On a server TANGO starts for the run, over HTTP."""
     RUNNING_SERVER = "running_server"

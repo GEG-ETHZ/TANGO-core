@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""Finding an installed module by name, and reaching it in TANGO's process through its kind's adapter.
+"""Finding an installed module by name, and reaching it in TANGO's process through its contract's adapter.
 
 The tests register the stand-in modules (``stand_in_modules``) as entry points, the way a module
 package's ``pyproject.toml`` would, so ``load_module`` finds them as it finds an installed package.
@@ -74,7 +74,7 @@ def test_a_module_is_found_by_its_registered_name() -> None:
     assert module.name == "stand-in loop"
 
 
-def test_a_module_of_the_other_kind_is_refused_naming_both_contracts() -> None:
+def test_a_module_of_another_contract_is_refused_naming_both_contracts() -> None:
     """A plant plugged in where a loop belongs is a ConfigError before anything is built."""
     with pytest.raises(ConfigError, match="'surface-plant'.*'subsurface-loop'"):
         load_module("fixed_plant", SubsurfaceLoopModule)
@@ -114,11 +114,11 @@ def test_a_modules_own_error_becomes_the_matching_tango_error(tmp_path: Path) ->
         backend.trial(0.0, ONE_YEAR, example_trial_inputs())
 
 
-def test_a_model_without_its_kinds_interface_is_refused(tmp_path: Path) -> None:
+def test_a_model_without_its_contracts_interface_is_refused(tmp_path: Path) -> None:
     """A loop entry whose model has no trials is a ConfigError when it is built."""
     not_a_loop = SubsurfaceLoopModule(name="plant in disguise", create=FIXED_PLANT.create)  # type: ignore[arg-type]
 
-    with pytest.raises(ConfigError, match="plant in disguise.*RepeatableModel"):
+    with pytest.raises(ConfigError, match="disguise.*RepeatableModel, the interface of its contract"):
         InProcessLoopBackend.from_module(not_a_loop, tmp_path)
 
 

@@ -48,13 +48,13 @@ OFF_PLANT = SurfacePlantModule(name="off plant", create=OffPlant)
 """The stand-in plant's entry, as its package would register it."""
 
 
-def test_each_module_entry_carries_its_kinds_contract() -> None:
+def test_each_module_entry_type_carries_its_contract() -> None:
     """The contract comes with the entry's type, so a module cannot name the wrong one."""
     assert OFF_PLANT.contract is SURFACE_PLANT
     assert SubsurfaceLoopModule.contract is SUBSURFACE_LOOP
 
 
-def test_a_model_is_checked_against_its_kinds_interface_at_run_time(tmp_path: Path) -> None:
+def test_a_model_is_checked_against_its_contracts_interface_at_run_time(tmp_path: Path) -> None:
     """A plant model has the stateless interface, and lacks the repeatable one's trials and commits."""
     model = OFF_PLANT.create(tmp_path)
 

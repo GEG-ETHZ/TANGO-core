@@ -54,7 +54,7 @@ def in_process_loop_backend(module_name: str, template_dir: Path) -> LoopModelBa
     """Return the loop module registered as ``module_name``, in this process, on its template folder ``template_dir``.
 
     Raises:
-        ConfigError: No installed module of the loop's kind has that name, or the module refuses
+        ConfigError: No installed module of the loop's contract has that name, or the module refuses
             ``template_dir``.
     """
     module = load_module(module_name, SubsurfaceLoopModule)

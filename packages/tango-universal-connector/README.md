@@ -38,7 +38,7 @@ out of this repository, not this client: here TANGO calls a module's server.
 4. **The API is TANGO's message models.** Request and answer bodies are `LoopSetup`,
    `LoopSettings`, `LoopTrialInputs` and `LoopTrialResult` inside a small envelope, so the
    OpenAPI document (`/openapi.json`, `/docs`) is generated from them, field docstrings
-   included, and both sides validate with the same rules. The SDK publishes each kind's
+   included, and both sides validate with the same rules. The SDK publishes each contract's
    document as a file (`packages/tango-module-sdk/openapi/`).
 
 5. **A second module type uses the same SDK.** RevORC, served from its own environment
@@ -161,12 +161,12 @@ On the same branch, in `src/tango_core/`:
   `HttpBackend`, imported only then. The `tango_core` package gains no HTTP code;
   without this package installed, the setting is a `ConfigError` when the workflow is built.
 - **`results_export.keep_external_outputs`:** skips a loop model that runs on a server, with a warning.
-- **`tango_core.external.in_process`:** each kind's in-process adapter
+- **`tango_core.external.in_process`:** each contract's in-process adapter
   (`InProcessLoopBackend`, `InProcessSurfacePlantBackend`), with the same operations as this
   package's clients, and `MODEL_ERROR_TYPES`, which both use, so a module's failure raises the
   same TANGO error in process and over HTTP. A loop module in process runs through the loop adapter.
 - **`tango_core.external.modules.load_module`:** finds an installed module by its registered
-  name (the `tango.modules` entry-point group) and checks its kind.
+  name (the `tango.modules` entry-point group) and checks its contract.
 - **`ExternalModelWrapper._record_trial`**, a fifth hook: the wrapper records a trial, the
   model's diagnostics included, before the trial counts as pending, so a failed read leaves nothing to
   accept (design rule D2.5).

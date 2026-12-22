@@ -5,7 +5,7 @@
 A module's package registers its entry (``SubsurfaceLoopModule`` or ``SurfacePlantModule``) under
 the ``tango.modules`` entry-point group (``MODULE_ENTRY_POINT_GROUP``), so installing the package
 is all it takes for TANGO to find it; tango-core names no module. ``load_module`` checks the entry
-is of the kind the config's slot expects before anything is built.
+speaks the contract the config's component expects before anything is built.
 """
 
 from __future__ import annotations
@@ -18,17 +18,17 @@ from tango_module_sdk.modules import MODULE_ENTRY_POINT_GROUP, SubsurfaceLoopMod
 
 ModuleT = TypeVar("ModuleT", SubsurfaceLoopModule, SurfacePlantModule)
 
-MODULE_KINDS = (SubsurfaceLoopModule, SurfacePlantModule)
-"""The kinds of module entry a package can register."""
+MODULE_ENTRY_TYPES = (SubsurfaceLoopModule, SurfacePlantModule)
+"""The types of module entry a package can register, one per contract."""
 
 
-def load_module(name: str, kind: type[ModuleT]) -> ModuleT:
-    """Return the entry of the installed module registered as ``name``, which must be of ``kind``.
+def load_module(name: str, entry_type: type[ModuleT]) -> ModuleT:
+    """Return the entry of the installed module registered as ``name``, which must be an ``entry_type``.
 
     Raises:
         ConfigError: No module, or more than one, is registered as ``name``; its entry point
             names a package or an attribute that cannot be imported, or no module entry; or the
-            module is of another kind. Any other error raised while the module's package is
+            module speaks another contract. Any other error raised while the module's package is
             imported propagates unchanged.
     """
     installed = entry_points(group=MODULE_ENTRY_POINT_GROUP)
@@ -48,14 +48,14 @@ def load_module(name: str, kind: type[ModuleT]) -> ModuleT:
         module: object = entry_point.load()
     except (ImportError, AttributeError) as error:
         raise ConfigError(f"Module {name!r} cannot be loaded from {entry_point.value!r}: {error}") from error
-    if not isinstance(module, MODULE_KINDS):
+    if not isinstance(module, MODULE_ENTRY_TYPES):
         raise ConfigError(
             f"The entry point {name!r} names {entry_point.value!r}, a {type(module).__name__}, not a "
-            f"module entry ({' or '.join(kind.__name__ for kind in MODULE_KINDS)}).",
+            f"module entry ({' or '.join(known.__name__ for known in MODULE_ENTRY_TYPES)}).",
         )
-    if not isinstance(module, kind):
+    if not isinstance(module, entry_type):
         raise ConfigError(
             f"Module {name!r} speaks the {module.contract.name!r} contract, where the "
-            f"{kind.contract.name!r} contract is expected.",
+            f"{entry_type.contract.name!r} contract is expected.",
         )
     return module

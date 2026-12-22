@@ -24,7 +24,7 @@ Ticked items are done on the branch `exp/universal-connector-prototype`.
 ## 4. Modules
 
 - [x] 4.1 Find modules through the `tango.modules` entry-point group (`modules.py`).
-- [x] 4.2 Add the in-process adapters for both kinds, with the error mapping shared with the REST client (`in_process.py`).
+- [x] 4.2 Add the in-process adapters for both contracts, with the error mapping shared with the REST client (`in_process.py`).
 - [x] 4.3 Add the modules file, the three ways to run, and the servers TANGO starts (`modules_file.py`, `module_servers.py`, `loop_connection.py`), with `--modules` on `run` and `validate`.
 - [x] 4.4 Add `--module-log-level` (`module_log_levels.py`).
 - [x] 4.5 Move RAFT into its module, with its template and mesh; remove `raft_wrapper.py` and `templates/raft/`.

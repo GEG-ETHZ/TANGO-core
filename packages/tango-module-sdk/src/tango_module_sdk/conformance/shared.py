@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""What the checks of every kind share: their failure, and calls to the SDK's server in memory."""
+"""What the checks of every contract share: their failure, and calls to the SDK's server in memory."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ MessageT = TypeVar("MessageT", bound=BaseModel)
 
 
 class ConformanceError(AssertionError):
-    """A module breaks its kind's contract; the message names the rule.
+    """A module breaks its contract; the message names the rule.
 
     An ``AssertionError``, so pytest reports a failed check as a failed test.
     """

@@ -1,8 +1,8 @@
 # TANGO module SDK: serve a model to TANGO
 
 An experimental package of TANGO-core, on the branch `exp/universal-connector-prototype`. A
-module's author uses it to serve a model to TANGO over the REST API of the model's kind: the
-SDK holds each kind's contract and the server, and TANGO reaches the server with its side of
+module's author uses it to serve a model to TANGO over the REST API of the model's contract:
+the SDK holds each contract and the server, and TANGO reaches the server with its side of
 the connector, `packages/tango-universal-connector`. It never needs tango-core, so a module's
 server runs in the module's own environment with the module's own versions.
 
@@ -11,7 +11,7 @@ server installs the SDK with its `server` extra: `tango-module-sdk[server]`.
 
 ## What a module's author writes
 
-A class with the methods of its kind's trial mode, and one call that builds the server. A
+A class with the methods of its contract's trial mode, and one call that builds the server. A
 stateless model, such as a plant at the surface, answers `describe` and `evaluate`:
 
 ```python
@@ -56,7 +56,7 @@ repeatable model.
 
 ## Registering a module, so TANGO finds it by name
 
-To run in TANGO's own process as well, a module's package declares one entry: its kind's entry
+To run in TANGO's own process as well, a module's package declares one entry: its contract's entry
 type, its name, and how to build its model on its template folder:
 
 ```python
@@ -74,21 +74,21 @@ my_plant = "my_plant.module:MY_PLANT"
 ```
 
 Once the package is installed, TANGO finds the entry by the name a config gives (`my_plant`),
-checks it is of the kind the config plugs it into, and reaches the model through that kind's
-in-process adapter. The kind is the entry's type (`SurfacePlantModule`, `SubsurfaceLoopModule`),
-never a string. A server can build its sessions from the same entry, as the URSON module's does.
+checks it speaks the contract the config's component expects, and reaches the model through
+that contract's in-process adapter. The entry's type (`SurfacePlantModule`,
+`SubsurfaceLoopModule`) says the contract, never a string. A server can build its sessions from the same entry, as the URSON module's does.
 
 ## The contracts as OpenAPI files
 
-Each kind's contract is published as one OpenAPI 3.1 file, so a module can be written in any
+Each contract is published as one OpenAPI 3.1 file, so a module can be written in any
 language and a client generated from it:
 
-| Kind | File |
+| Contract | File |
 |---|---|
 | Subsurface loop | [`openapi/subsurface-loop.json`](openapi/subsurface-loop.json) |
 | Surface plant | [`openapi/surface-plant.json`](openapi/surface-plant.json) |
 
-Each file is the document every server of that kind serves at `/openapi.json`. Only the title
+Each file is the document every server of that contract serves at `/openapi.json`. Only the title
 differs: the file names the contract, and a server names the model it serves.
 `info.version` is the contract's version. The messages carry the contract's names
 (`LoopTrialRequest`, `PlantEvaluateResponse`, ...) and their field docstrings.
@@ -102,15 +102,15 @@ uv run python tools/gen_openapi.py
 
 `tests/test_openapi_files.py` fails while a file differs from what the SDK builds.
 
-## Kinds and contract versions
+## Contracts and their versions
 
-A kind's contract follows a TANGO component, not a model: the subsurface-loop contract is the
+A contract follows a TANGO component, not a model: the subsurface-loop contract is the
 loop of TANGO's `grouped_subsurface` component (three segments, one diameter and roughness),
 and any model that simulates that loop fits it. A component of another shape, such as a
-doublet or a field of several wells, gets a kind and a contract of its own when it exists. A
+doublet or a field of several wells, gets a contract of its own when it exists. A
 small variation of the same loop stays in its contract: something more the module answers, such
 as the heat each segment takes up, is an optional field in a minor version; something more TANGO
-sends, such as a diameter per segment, is a new major version.
+sends, such as a diameter per segment, is a new major version of the same contract.
 
 A contract's version is `MAJOR.MINOR` (`ContractVersion`), and a server names it at `/v1/info`:
 
@@ -123,9 +123,9 @@ newer minor (`ContractVersion.accepts`). A module built on an older minor keeps 
 TANGO moves on; a module of a newer minor, or of another major, is refused before a session
 opens, with a message that says which.
 
-## Checking a module against its kind's contract
+## Checking a module against its contract
 
-A module's own tests call its kind's check from `tango_module_sdk.conformance`, with the
+A module's own tests call its contract's check from `tango_module_sdk.conformance`, with the
 module's entry, its template folder and a case of the module's choosing:
 
 ```python
@@ -158,17 +158,17 @@ tests call the first.
 | `src/tango_module_sdk/contract/envelope.py` | The envelope every contract shares: sessions, trials, evaluations, errors, trial modes, `ContractSpec` |
 | `src/tango_module_sdk/contract/subsurface_loop.py` | The `subsurface-loop` contract: the loop's geometry, settings, trial inputs and results in SI units, repeatable; `SUBSURFACE_LOOP` |
 | `src/tango_module_sdk/contract/surface_plant.py` | The `surface-plant` contract: operating points and results in SI units, stateless; `SURFACE_PLANT` |
-| `src/tango_module_sdk/conformance/` | `check_subsurface_loop_module` and `check_surface_plant_module`: a module's conformance to its kind's contract, in process and through the SDK's server in memory |
+| `src/tango_module_sdk/conformance/` | `check_subsurface_loop_module` and `check_surface_plant_module`: a module's conformance to its contract, in process and through the SDK's server in memory |
 | `src/tango_module_sdk/module_logging.py` | A module's log level, held on its package's logger for one call: the level TANGO asks for when it opens a session (`LogLevel`, the `log_level` query parameter of `CREATE_SESSION`) |
 | `src/tango_module_sdk/sessions.py` | One model per session, and the order of calls the server enforces; the `RepeatableModel` and `StatelessModel` interfaces |
-| `src/tango_module_sdk/modules.py` | A module's entry of each kind (`SubsurfaceLoopModule`, `SurfacePlantModule`), the entry-point group they register under, and the model interface of each kind |
-| `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types; `CONTRACT_DOCUMENTS`, each kind's OpenAPI document |
-| `openapi/` | Each kind's OpenAPI file, written by `tools/gen_openapi.py` |
+| `src/tango_module_sdk/modules.py` | A module's entry type for each contract (`SubsurfaceLoopModule`, `SurfacePlantModule`), the entry-point group they register under, and the model interface of each contract |
+| `src/tango_module_sdk/server.py` | `create_surface_plant_app` and `create_subsurface_loop_app`: the FastAPI app for any model of that contract, written with its message types; `CONTRACT_DOCUMENTS`, each contract's OpenAPI document |
+| `openapi/` | Each contract's OpenAPI file, written by `tools/gen_openapi.py` |
 | `src/tango_module_sdk/timing.py` | The `Server-Timing` header each answer carries, written and read |
 | `tests/test_conformance_subsurface_loop.py`, `tests/test_conformance_surface_plant.py` | The checks pass a module that keeps its contract and name the rule another breaks |
 | `tests/test_module_logging.py` | A session's log level holds for each of its calls, and for that call alone |
-| `tests/test_modules.py` | Each entry carries its kind's contract, and its model has its kind's interface |
-| `tests/test_openapi_files.py` | Each published OpenAPI file is its kind's document, under the contract's title and names |
+| `tests/test_modules.py` | Each entry type carries its contract, and its model has its contract's interface |
+| `tests/test_openapi_files.py` | Each published OpenAPI file is its contract's document, under the contract's title and names |
 | `tests/test_independence.py` | No SDK file imports tango-core or TANGO's side, and the SDK declares neither; only the server and the conformance checks import a web framework |
 | `tests/test_routes.py` | The published method and path of every route |
 | `tests/test_subsurface_loop.py` | The loop's messages: frozen, finite, and a JSON Schema that names units |

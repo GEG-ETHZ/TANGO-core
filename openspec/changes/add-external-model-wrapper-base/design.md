@@ -29,7 +29,7 @@ Where the pieces of `RaftWrapper` went:
 **Goals:**
 
 - One lifecycle that every wrapper shares, so the orchestrators and the results export need no code per model.
-- One wrapper per kind of model in tango-core, so a second module of a kind needs no code in tango-core.
+- One wrapper per contract in tango-core, so a second module of a contract needs no code in tango-core.
 - The same module reached in tango-core's process or over REST through the same port, so the two can be compared on the same run.
 - A module chosen by name in the scenario and installed as a package, so swapping a module is a config change.
 
@@ -44,12 +44,12 @@ Built on the branch and still to be reviewed with the TANGO Lead. Where a decisi
 ### D1: Five levels, each with one job
 
 - **Component** (a registered type and variant, `ExternalLoopSubsurface`): the place in the circuit. It chooses the boundary conditions (the loop's outlet pressure is `target_extraction_pressure`), turns the wrapper's result into its outlet `Stream` and its own state, and hands the wrapper's lifecycle to the orchestrator.
-- **Wrapper** (`ExternalLoopWrapper`, a subclass of `ExternalModelWrapper`): TANGO's side of one kind of model. It converts between TANGO's terms and the kind's messages, checks those values, and records them as `LockedState`. The base class gives it the lifecycle.
+- **Wrapper** (`ExternalLoopWrapper`, a subclass of `ExternalModelWrapper`): TANGO's side of one contract. It converts between TANGO's terms and the contract's messages, checks those values, and records them as `LockedState`. The base class gives it the lifecycle.
 - **Port** (`ModelBackend`, and `LoopModelBackend`, which adds `diagnostics`): what the wrapper calls. Four operations: `describe` (the model's settings, when the workflow is built), `start` (on the first trial), `trial`, and `commit`.
 - **Adapter**: one way of reaching a module that implements the port. `InProcessLoopBackend` calls a module in tango-core's process; the REST client of `tango-universal-connector` (`HttpBackend`) calls a module's server.
-- **Module**: the model behind its kind's contract, in its own package and repository (the URSON module, in URSON's repository, for RAFT). tango-core never imports it by name and ships none.
+- **Module**: the model behind its contract, in its own package and repository (the URSON module, in URSON's repository, for RAFT). tango-core never imports it by name and ships none.
 
-Why: the core depends on one port and on nothing model- or transport-specific. A new module of a kind adds a package and no code in tango-core. A new transport adds one adapter. Neither changes the wrapper or the orchestrators.
+Why: the core depends on one port and on nothing model- or transport-specific. A new module of a contract adds a package and no code in tango-core. A new transport adds one adapter. Neither changes the wrapper or the orchestrators.
 
 This answers open question 5 of the first version: the process boundary is one more adapter behind the port.
 
@@ -67,9 +67,9 @@ Every wrapper follows these rules, and `ExternalModelWrapper` enforces 2 to 6:
 
 A wrapper writes its own `prepare` and `solve` in TANGO's terms on top of the base class's `_open` and `_trial`, and implements five hooks: `_backend`, `_check_settings`, `_check_result`, `_record_trial` and `_record_accepted_trial`. The first version had three; recording became two hooks so that a trial whose record fails also leaves nothing pending.
 
-### D3: Messages from the kind's contract
+### D3: Messages from the contract
 
-The messages between the wrapper and the adapter are the kind's contract, frozen pydantic models defined in `tango_module_sdk.contract` (the change for geg-ops#605). For a subsurface loop:
+The messages between the wrapper and the adapter are the contract's, frozen pydantic models defined in `tango_module_sdk.contract` (the change for geg-ops#605). For a subsurface loop:
 
 | Message | What it carries |
 |---|---|
@@ -126,7 +126,7 @@ TANGO's checks of what crosses belong to the loop, so they live in `loop_checks.
 
 The module runs the checks that need its own reports (RAFT: the condition each end held, steps accepted at `timestep_min`) and raises its contract's errors.
 
-### D7: One wrapper per kind of model
+### D7: One wrapper per contract
 
 `ExternalLoopWrapper` serves every subsurface-loop module. It names no model: the component connects it to a module (`connect`) with the module's registered name and the adapter that reaches it. The name appears in error messages and in TANGO's outputs.
 
@@ -134,7 +134,7 @@ This answers open question 3 of the first version (one wrapper per physics contr
 
 ### D8: Finding a module
 
-A module's package registers a typed entry (`SubsurfaceLoopModule` or `SurfacePlantModule`) under the entry-point group `tango.modules`. `load_module(name, kind)` returns the entry registered as `name`, and raises `ConfigError` when no package registers that name, when two do, when the entry point names nothing that loads or no module entry, and when the module is of another kind than the slot expects. The kind is compared as a typed class, never as a string.
+A module's package registers a typed entry (`SubsurfaceLoopModule` or `SurfacePlantModule`) under the entry-point group `tango.modules`. `load_module(name, entry_type)` returns the entry registered as `name`, and raises `ConfigError` when no package registers that name, when two do, when the entry point names nothing that loads or no module entry, and when the module speaks another contract than the component expects. The contract is compared through the entry's typed class, never as a string.
 
 Why: entry points are Python's standard plugin mechanism. Installing the package is all it takes for tango-core to find the module, and tango-core's repository names no module.
 
@@ -152,7 +152,7 @@ grouped_subsurface:
 
 How the module runs is chosen per run, in the modules file passed as `--modules`. Per module name, `run` is one of:
 
-- `in_process`: tango-core builds the module in its own process on `template_dir`, through the kind's in-process adapter.
+- `in_process`: tango-core builds the module in its own process on `template_dir`, through the contract's in-process adapter.
 - `start_server`: tango-core starts the module's server with `command` on `port`, on this machine only, waits until its info route answers, shares it between the components that use the module, and stops it when the run ends, however the run ends. In `command`, `{template_dir}` and `{port}` are replaced and nothing else is expanded. The server's output goes to a log file, and a server that stops before it answers is reported with the end of its log.
 - `running_server`: tango-core uses the server at `url`, which reads templates from the folder it was started on, and leaves it running.
 
@@ -188,18 +188,18 @@ The REST side of the same port is tested with the connector, in the change for g
 
 ## How a module plugs in
 
-A second module of an existing kind needs no change in tango-core:
+A second module of an existing contract needs no change in tango-core:
 
 1. Agree the coupling and the readiness items with the model's authors (`add-external-model-integration`).
-2. Write the module with `tango-module-sdk`: implement its kind's interface, keep its templates in its own template folder, and register it under `tango.modules`.
-3. Run the SDK's conformance helper for its kind from the module's own tests.
+2. Write the module with `tango-module-sdk`: implement its contract's interface, keep its templates in its own template folder, and register it under `tango.modules`.
+3. Run the SDK's conformance helper for its contract from the module's own tests.
 4. Install the package, add the module to the modules file, and name it with a template in the scenario.
 
-A new kind of model needs a contract in the SDK, a wrapper subclass of `ExternalModelWrapper` with its five hooks, a component with the five duties of D11, and an in-process adapter.
+A new contract needs its messages in the SDK, a wrapper subclass of `ExternalModelWrapper` with its five hooks, a component with the five duties of D11, and an in-process adapter.
 
 ## Risks / Trade-offs
 
-- **One module per kind.** The loop wrapper and its contract were drawn from RAFT and checked against a stand-in. GOLEM or MOOSE may show what they miss. The surface-plant kind has RevORC, and no component yet.
+- **One module per contract.** The loop wrapper and its contract were drawn from RAFT and checked against a stand-in. GOLEM or MOOSE may show what they miss. The surface-plant contract has RevORC, and no component yet.
 - **tango-core depends on an unpublished package.** `tango-module-sdk` is a workspace member and is not on PyPI, so tango-core cannot be released to PyPI until it is published.
 - **The config changes.** `variant: raft` and the `raft:` block go, and with them the RAFT example; a config with an external module needs `--modules`. Every config and guide that uses RAFT changes with this change.
 - **Results change shape.** The model's records move under `loop_model:`, and RAFT's values per element and internal timestep sizes are dropped. Before main's costs (#157) were merged in, three years of the RAFT example on RAFT v0.2.1 gave 2,589 equal values on `main` and on the branch, and the same over REST. After the merge every value matches but the loop's friction, which the loop now works out at its one mass rate rather than RAFT's per-element rates (at most 1.2e-5 relative), and the plant CAPEX that follows from it (3e-8 relative); see `tasks.md` 5.5.

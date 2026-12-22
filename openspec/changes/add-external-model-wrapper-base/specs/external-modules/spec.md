@@ -22,14 +22,14 @@ A `grouped_subsurface` component with variant `external` SHALL name its module b
 
 ### Requirement: Modules are found by their registered name
 
-tango-core SHALL find a module through the `tango.modules` entry-point group, by the name its package registers, and SHALL check that the module is of the kind the config's slot expects before anything is built. A name no installed package registers, a name two packages register, an entry point that names no module entry, and a module of another kind SHALL each raise `ConfigError`.
+tango-core SHALL find a module through the `tango.modules` entry-point group, by the name its package registers, and SHALL check that the module speaks the contract the config's component expects before anything is built. A name no installed package registers, a name two packages register, an entry point that names no module entry, and a module of another contract SHALL each raise `ConfigError`.
 
 #### Scenario: Unknown name
 
 - **WHEN** a scenario names a module no installed package registers
 - **THEN** building the workflow raises `ConfigError` listing the installed modules
 
-#### Scenario: Module of another kind
+#### Scenario: Module of another contract
 
 - **WHEN** a scenario plugs a surface-plant module into a subsurface loop
 - **THEN** `ConfigError` names both contracts
@@ -54,7 +54,7 @@ The modules file SHALL give, for each module name, one way to run: `in_process` 
 
 ### Requirement: Both ways of running reach the module through the same port
 
-A module run in process SHALL be reached through its kind's in-process adapter, and a module on a server through the REST client of `tango-universal-connector`. Both SHALL implement the same port, so the wrapper does not depend on how the module runs. Reaching a module on a server without the connector installed SHALL raise `ConfigError`.
+A module run in process SHALL be reached through its contract's in-process adapter, and a module on a server through the REST client of `tango-universal-connector`. Both SHALL implement the same port, so the wrapper does not depend on how the module runs. Reaching a module on a server without the connector installed SHALL raise `ConfigError`.
 
 #### Scenario: Connector missing
 

@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""In-process adapters: TANGO's side of each kind's contract, for a module running in TANGO's own process.
+"""In-process adapters: TANGO's side of each contract, for a module running in TANGO's own process.
 
-Each adapter offers the operations its kind's REST client offers (``HttpBackend`` for a
+Each adapter offers the operations its contract's REST client offers (``HttpBackend`` for a
 subsurface loop, ``HttpSurfacePlantBackend`` for a surface plant), so a wrapper reaches a module
 the same way in process and over REST, and the two can be compared on the same run:
 
@@ -73,7 +73,7 @@ MODEL_ERROR_TYPES: dict[ErrorKind, type[TangoError]] = {
 
 
 class ModuleContractError(RuntimeError):
-    """A module in TANGO's process answered with something its kind's contract does not allow."""
+    """A module in TANGO's process answered with something its contract does not allow."""
 
 
 @contextmanager
@@ -118,10 +118,10 @@ def expect_message(answer: object, message_type: type[MessageT], model_name: str
 
 
 def refuse_model(module_name: str, model: object, interface: type) -> ConfigError:
-    """Return the error for a module whose model lacks its kind's ``interface``."""
+    """Return the error for a module whose model lacks its contract's ``interface``."""
     return ConfigError(
         f"Module {module_name!r} builds a {type(model).__name__}, which does not implement "
-        f"{interface.__name__}, the interface of its kind's contract.",
+        f"{interface.__name__}, the interface of its contract.",
     )
 
 

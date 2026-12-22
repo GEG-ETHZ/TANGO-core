@@ -81,7 +81,7 @@ class StatelessModel(Protocol[SetupT_contra, SettingsT_co, InputsT_contra, Resul
 
 
 AnyModel = RepeatableModel[Any, Any, Any, Any] | StatelessModel[Any, Any, Any, Any]
-"""A model of either kind; the contract's trial mode says which."""
+"""A model of either contract; the contract's trial mode says which."""
 ModelFactory = Callable[[], AnyModel]
 """Builds the model for one new session."""
 

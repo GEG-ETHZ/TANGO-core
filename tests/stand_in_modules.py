@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""Stand-in modules of both kinds, registered by the tests as a module package would register them.
+"""Stand-in modules of both contracts, registered by the tests as a module package would register them.
 
 ``STAND_IN_LOOP`` builds the stand-in loop (``stand_in_loop.StandInBackend``) and reports no
 diagnostics; ``PROFILED_LOOP`` builds the stand-in loop that reports its well profile and a

@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2025 ETH Zurich
 # SPDX-License-Identifier: Apache-2.0
-"""Check that a module keeps its kind's contract, in process and over the REST API: one check per kind.
+"""Check that a module keeps its contract, in process and over the REST API: one check per contract.
 
-A module's own tests call its kind's check with the module's entry, its template folder and a
+A module's own tests call its contract's check with the module's entry, its template folder and a
 case of the module's choosing::
 
     from tango_module_sdk.conformance import PlantCase, check_surface_plant_module

@@ -33,7 +33,7 @@ def write_template(folder: Path, name: str) -> Path:
 
 
 @pytest.mark.parametrize("name", ["raft.yaml", "designs/two_stage.yaml"])
-def test_a_name_in_the_template_folder_is_accepted_by_both_kinds(name: str) -> None:
+def test_a_name_in_the_template_folder_is_accepted_by_both_contracts(name: str) -> None:
     """A file name, or a path inside the folder with ``/``, is a template name."""
     assert LoopSetup(template=name, geometry=GEOMETRY).template == name
     assert PlantSetup(template=name, fluid="H2O").template == name

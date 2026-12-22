@@ -7,7 +7,7 @@ Each contract has its own app function, written with the contract's message type
 ``create_subsurface_loop_app`` for a loop model, which answers trials and commits. FastAPI reads
 those types to validate every request and to write the OpenAPI document (``/openapi.json``,
 ``/docs``), so the document describes the contract's own messages, field docstrings included,
-and a type checker checks a module's class against its kind's interface. Every error answers
+and a type checker checks a module's class against its contract's interface. Every error answers
 with an ``ErrorResponse``. Nothing here imports tango-core: a server for TANGO's own backends
 passes ``tango_universal_connector.errors.tango_error_kind`` as ``classify_error``.
 """
@@ -332,12 +332,12 @@ def surface_plant_document() -> OpenApiDocument:
 
 @dataclass(frozen=True)
 class ContractDocument:
-    """One kind's published OpenAPI document: its contract, and how the SDK builds it."""
+    """One contract's published OpenAPI document: the contract, and how the SDK builds it."""
 
     contract: ContractSpec
-    """The kind's contract."""
+    """The contract the document publishes."""
     build: Callable[[], OpenApiDocument]
-    """Build the document from the kind's server."""
+    """Build the document from the contract's server."""
 
     @property
     def file_name(self) -> str:
@@ -349,4 +349,4 @@ CONTRACT_DOCUMENTS = (
     ContractDocument(SUBSURFACE_LOOP, subsurface_loop_document),
     ContractDocument(SURFACE_PLANT, surface_plant_document),
 )
-"""Each kind's OpenAPI document, which the SDK publishes as a file (``packages/tango-module-sdk/openapi/``)."""
+"""Each contract's OpenAPI document, which the SDK publishes as a file (``packages/tango-module-sdk/openapi/``)."""

@@ -29,9 +29,9 @@ A wrapper SHALL reach its model only through a backend implementing `ModelBacken
 - **WHEN** `src/tango_core/` is searched for `geg_raft` or `tango_raft_module`
 - **THEN** neither is found
 
-### Requirement: Messages are the kind's contract
+### Requirement: Messages come from the contract
 
-The messages a wrapper exchanges with its backend SHALL be the messages of its kind's contract in `tango_module_sdk.contract`. An in-process adapter SHALL raise `ModuleContractError` when a module answers with anything else.
+The messages a wrapper exchanges with its backend SHALL be the messages of its contract in `tango_module_sdk.contract`. An in-process adapter SHALL raise `ModuleContractError` when a module answers with anything else.
 
 #### Scenario: A plant answers too few results
 
