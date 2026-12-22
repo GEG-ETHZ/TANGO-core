@@ -108,4 +108,4 @@ Run every command from the repository root.
 |---|---|
 | `Permission denied (publickey)` during `uv add` or `git clone` | Your SSH key is not registered on GitHub, or your account lacks access to `GEG-ETHZ/TANGO-core`. Follow the SSH guide linked above, then ask a maintainer for access. |
 | `requires-python` / no matching Python | TANGO needs Python 3.11, 3.12, or 3.13. Install one, or let uv fetch it: `uv python install 3.13`. |
-| `tango_core init` leaves `templates/` or `modules/` unchanged | Intended: it never overwrites an existing folder. Choose another destination, or move the existing folder to get fresh copies. |
+| `tango_core init` leaves `templates/` or `applications/` unchanged | Intended: it never overwrites an existing folder. Choose another destination, or move the existing folder to get fresh copies. |

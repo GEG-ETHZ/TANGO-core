@@ -42,8 +42,8 @@ Ticked items are done on the branch `exp/universal-connector-prototype`.
 
 - [x] 6.1 Update `docs/components/grouped-subsurface.md`, the generated config and output references, and the install guide for the external variant.
 - [x] 6.2 Clarify in `docs/architecture/index.md` that the rule on services does not cover the modules' REST contract (open question 1).
-- [ ] 6.3 Add to the docs site how a module plugs in (`design.md`, "How a module plugs in"), linking the module SDK's README.
-- [ ] 6.4 Run `just docs-build`.
+- [x] 6.3 Add to the docs site how a module plugs in (`design.md`, "How a module plugs in"), linking the module SDK's README.
+- [x] 6.4 Run `just docs-build`.
 
 ## 7. Archive
 

@@ -226,7 +226,7 @@ From the repository root:
 uv sync --all-packages     # TANGO-core, the module SDK and this package
 just typecheck-sdk         # the module SDK: mypy strict on sources and tests; ty on sources
 just test-sdk              # the module SDK's own tests
-just typecheck-connector   # mypy strict on sources, tests and demo; ty on sources
+just typecheck-connector   # mypy strict on sources and tests; ty on sources
 just test-connector        # the tests, on TANGO's stand-in modules
 ```
 

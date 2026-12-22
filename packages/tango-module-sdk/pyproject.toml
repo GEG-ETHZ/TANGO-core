@@ -14,7 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# A module's server installs `tango-module-sdk[server]` to use create_app.
+# A module's server installs `tango-module-sdk[server]` to use create_subsurface_loop_app or
+# create_surface_plant_app.
 server = [
     "fastapi>=0.115,<1.0",
 ]

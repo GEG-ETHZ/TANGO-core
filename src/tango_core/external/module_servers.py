@@ -215,6 +215,6 @@ def modules_in_use(module_name: str) -> ModulesInUse:
     if current_modules is None:
         raise ConfigError(
             f"The config uses module {module_name!r}; say how it runs in a modules file, given with "
-            "--modules (modules/modules.yml in a source checkout).",
+            "--modules.",
         )
     return current_modules

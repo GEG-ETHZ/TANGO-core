@@ -111,7 +111,7 @@ jobs:
         working-directory: packages/tango-module-sdk
         run: uv run python -X warn_default_encoding -m pytest -v
       - run: uv run ty check packages/tango-universal-connector/src/
-      - name: mypy, universal connector (sources, tests and demo)
+      - name: mypy, universal connector (sources and tests)
         working-directory: packages/tango-universal-connector
         run: uv run mypy
       - name: tests, universal connector

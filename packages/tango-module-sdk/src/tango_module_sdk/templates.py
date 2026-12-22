@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """A module's template folder: where the files TANGO names (``LoopSetup.template``, ``PlantSetup.template``) are.
 
-A module is built with its template folder (``modules/<module>/templates/`` in TANGO's
-repository; a server gets it with ``--template-dir``), and each session names one file in it.
+A module is built with its template folder (a server gets it with ``--template-dir``), and
+each session names one file in it.
 The contract already refuses absolute names and ``..``; ``template_file`` also refuses a name
 that leads out of the folder through a link, and one that is not there. Its messages reach
 the client, so they name the template but never the server's folder.
