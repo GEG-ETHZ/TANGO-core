@@ -234,8 +234,9 @@ class LoopTrialDiagnostics(BaseModel):
     model_config = MESSAGE_CONFIG
 
     well_profile: LoopWellProfile | None = None
-    """The fluid along the well; ``None`` if the model has no profile, and TANGO then draws no
-    subsurface phase diagram."""
+    """The fluid along the well; ``None`` if the model has no profile. TANGO then draws the loop
+    in the phase diagram as one line from its inlet to its outlet, and cannot size the startup
+    pump, which needs the loop's friction along the well."""
     statistics: dict[StatisticName, ModelStatistic] = Field(default_factory=dict)
     """The model's own numbers about the trial, by the model's own names (RAFT: its timestep
     statistics); TANGO records and exports them as given."""

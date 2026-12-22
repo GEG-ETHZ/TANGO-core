@@ -897,7 +897,7 @@
                 "type": "null"
               }
             ],
-            "description": "The fluid along the well; ``None`` if the model has no profile, and TANGO then draws no\nsubsurface phase diagram."
+            "description": "The fluid along the well; ``None`` if the model has no profile. TANGO then draws the loop\nin the phase diagram as one line from its inlet to its outlet, and cannot size the startup\npump, which needs the loop's friction along the well."
           },
           "statistics": {
             "patternProperties": {
