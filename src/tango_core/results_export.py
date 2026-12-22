@@ -26,24 +26,28 @@ didn't have before:
 Every CSV column header ends in its unit, e.g. ``production_well_T_outlet
 [K]`` (``[-]`` for a dimensionless quantity), from ``FIELD_UNITS``.
 
-An external simulator's own output files go next to these, in
-``<stem>.raft/`` for a RAFT subsurface; ``keep_external_outputs`` sets that
-up before the run.
+An external loop model's own output files go next to these, in
+``<stem>.<output_name>/``;
+``keep_external_outputs`` sets that up before the run.
 """
 
 from __future__ import annotations
 
 import csv
 import dataclasses
+import logging
 from pathlib import Path
 from typing import Any
 
 from tango_core.components.well.grouped_subsurface import (
     SEGMENT_NAMES,
+    ExternalLoopSubsurface,
     NumericalGroupedSubsurface,
-    RaftGroupedSubsurface,
 )
+from tango_core.external.loop_wrapper import ModelStatisticsHistory
 from tango_core.workflows.workflow import Workflow
+
+logger = logging.getLogger(__name__)
 
 _TIME_DECIMALS: int = 6
 """Decimal places (of a second) to which step end times are rounded before
@@ -91,12 +95,6 @@ FIELD_UNITS: dict[str, str] = {
     "mass_rate_outlet": "kg/s",
     "trial_solves": "-",
     "solve_seconds": "s",
-    "accepted_steps": "-",
-    "attempts": "-",
-    "cut_extrapolation": "-",
-    "cut_newton": "-",
-    "constraint_switches": "-",
-    "dt_min_proceeds": "-",
     "ever_solved": "bool",
     # Power
     "pump_power_watts": "W",
@@ -128,23 +126,35 @@ def _with_unit(column: str, field_name: str) -> str:
 
 
 def keep_external_outputs(wf: Workflow, save_dir: Path, stem: str) -> list[Path]:
-    """Have each RAFT subsurface keep its own output files (VTKs, flow logs) in ``save_dir``.
+    """Have each external loop model keep its own output files (VTKs, logs) in ``save_dir``.
 
-    Call before ``wf.run()``. With one RAFT component the directory is
-    ``<stem>.raft/``; with several, ``<stem>.<component>.raft/``.
+    Call before ``wf.run()``. With one external loop the directory is
+    ``<stem>.<output_name>/``; with several, ``<stem>.<component>.<output_name>/``.
+    A model on a server keeps its files there instead.
 
     Returns:
-        The directories RAFT will write into.
+        The directories the models will write into.
     """
-    rafts = [
-        (name, component)
+    loops = [
+        (name, component.loop_model)
         for name, component in wf._orchestrator.components.items()
-        if isinstance(component, RaftGroupedSubsurface)
+        if isinstance(component, ExternalLoopSubsurface)
     ]
     directories = []
-    for name, component in rafts:
-        directory = save_dir / (f"{stem}.raft" if len(rafts) == 1 else f"{stem}.{name}.raft")
-        component.raft.set_output_dir(directory)
+    for name, model in loops:
+        remote_url = model.remote_url()
+        if remote_url is not None:
+            logger.warning(
+                "%s: %s runs on the server at %s and keeps its own output files there; none are saved in %s.",
+                name,
+                model.model_name,
+                remote_url,
+                save_dir,
+            )
+            continue
+        folder = f"{stem}.{model.output_name}" if len(loops) == 1 else f"{stem}.{name}.{model.output_name}"
+        directory = save_dir / folder
+        model.set_output_dir(directory)
         directories.append(directory)
     return directories
 
@@ -182,10 +192,11 @@ def write_results(wf: Workflow, save_dir: Path, stem: str) -> list[Path]:
 
 
 def _named_histories(wf: Workflow) -> list[tuple[str, Any, list[float]]]:
-    """``(name, history, step end times)`` for every component, plus a ``grouped_subsurface``'s segments or RAFT.
+    """``(name, history, step end times)`` for every component, plus a ``grouped_subsurface``'s segments or model.
 
-    A segment or RAFT is named ``"<name>.<part>"`` and shares its
-    component's step end times, since it records whenever the component does.
+    A segment or an external loop model is named ``"<name>.<part>"`` (the
+    model's ``output_name``) and shares its component's step end times,
+    since it records whenever the component does.
     """
     named: list[tuple[str, Any, list[float]]] = []
     for name, component in wf._orchestrator.components.items():
@@ -196,9 +207,36 @@ def _named_histories(wf: Workflow) -> list[tuple[str, Any, list[float]]]:
                 (f"{name}.{segment_name}", segment.history, t_end)
                 for segment_name, segment in zip(SEGMENT_NAMES, component.segments(), strict=True)
             ]
-        elif isinstance(component, RaftGroupedSubsurface):
-            named.append((f"{name}.raft", component.raft.history, t_end))
+        elif isinstance(component, ExternalLoopSubsurface):
+            model = component.loop_model
+            named.append((f"{name}.{model.output_name}", model.history, t_end))
     return named
+
+
+def _scalar_columns(name: str, history: Any) -> dict[str, list[Any]]:
+    """``history``'s plain per-timestep series, keyed by column name with unit.
+
+    A loop model's own statistics (a ``ModelStatisticsHistory`` field) give
+    one column each, with the name and unit the model reported.
+    """
+    columns: dict[str, list[Any]] = {}
+    for f in dataclasses.fields(history):
+        values = getattr(history, f.name)
+        if isinstance(values, ModelStatisticsHistory):
+            for statistic, series in values.values.items():
+                columns[f"{name}_{statistic} [{values.units[statistic]}]"] = series
+            continue
+        if not isinstance(values, list) or not values or isinstance(values[0], (list, tuple)):
+            # Not a plain per-timestep list at all (e.g. GraphSurfaceHistory's
+            # node_history, a dict[node][quantity] -> list[value] snapshot --
+            # see that class's own docstring for why), empty, or
+            # spatially-resolved (e.g. NumericalWellHistory.T_cells, one list
+            # per timestep), or a whole series per timestep (e.g.
+            # GringartenReservoirHistory.injection_step_starts) -- none of
+            # these fit a flat per-timestep table.
+            continue
+        columns[_with_unit(f"{name}_{f.name}", f.name)] = values
+    return columns
 
 
 def _write_timestep_summary_csv(wf: Workflow, path: Path) -> None:
@@ -213,18 +251,8 @@ def _write_timestep_summary_csv(wf: Workflow, path: Path) -> None:
     for name, history, t_end in _named_histories(wf):
         if history is None:
             continue
-        for f in dataclasses.fields(history):
-            values = getattr(history, f.name)
-            if not isinstance(values, list) or not values or isinstance(values[0], (list, tuple)):
-                # Not a plain per-timestep list at all (e.g. GraphSurfaceHistory's
-                # node_history, a dict[node][quantity] -> list[value] snapshot --
-                # see that class's own docstring for why), empty, or
-                # spatially-resolved (e.g. NumericalWellHistory.T_cells, one list
-                # per timestep), or a whole series per timestep (e.g.
-                # GringartenReservoirHistory.injection_step_starts) -- none of
-                # these fit a flat per-timestep table.
-                continue
-            columns[_with_unit(f"{name}_{f.name}", f.name)] = {
+        for column, values in _scalar_columns(name, history).items():
+            columns[column] = {
                 round(time, _TIME_DECIMALS): value for time, value in zip(t_end, values, strict=True)
             }
 

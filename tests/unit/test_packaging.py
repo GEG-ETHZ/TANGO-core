@@ -34,12 +34,7 @@ def _application_left_out(path: str) -> bool:
 
 
 def _template_left_out(path: str) -> bool:
-    """Whether a tracked ``templates/`` file stays out of the wheel: none do.
-
-    The RAFT example (``AGS_ORC_electric_raft.yml``, ``templates/raft/``) ships
-    too, so ``tango_core init`` copies a runnable RAFT case; RAFT itself is
-    installed separately.
-    """
+    """Whether a tracked ``templates/`` file stays out of the wheel: none do."""
     del path
     return False
 
@@ -74,3 +69,16 @@ def test_force_include_lists_every_file(directory: str, left_out: Callable[[str]
     assert sorted(listed.keys() - expected) == [], "remove these from force-include, or track them in git"
     misplaced = sorted(source for source, target in listed.items() if target != f"tango_core/{source}")
     assert misplaced == [], "each target should be tango_core/<source path>"
+
+
+def test_the_sdist_holds_every_file_the_wheel_force_includes() -> None:
+    """``uv build`` makes the wheel from the sdist, so each force-include source must be in the sdist's include."""
+    with (REPO_ROOT / "pyproject.toml").open("rb") as file:
+        targets = tomllib.load(file)["tool"]["hatch"]["build"]["targets"]
+    included = targets["sdist"]["include"]
+    missing = sorted(
+        source
+        for source in targets["wheel"]["force-include"]
+        if not any(f"/{source}" == entry or f"/{source}".startswith(f"{entry}/") for entry in included)
+    )
+    assert missing == [], "add these to [tool.hatch.build.targets.sdist] include in pyproject.toml"

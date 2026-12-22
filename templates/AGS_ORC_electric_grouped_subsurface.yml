@@ -7,8 +7,9 @@
 # A hypothetical site, not a real one. Its rock properties and surface
 # temperature are those of RAFT's coupled AGS example
 # (config/config_example_AGS_coupled_single.yaml, RAFT v0.2.0), so the
-# numerical and raft variants of grouped_subsurface simulate the same
-# site and can be compared directly.
+# numerical variant and the external one with the URSON module (RAFT
+# renamed, in URSON's repository) simulate the same site and can be
+# compared directly.
 #
 # Geometry: 8000 m vertical wells and a 3000 m horizontal loop, deep enough
 # for the produced water (~100 degC) to drive a binary cycle; RAFT's AGS

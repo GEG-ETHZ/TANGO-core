@@ -38,6 +38,9 @@ dependencies = [
     "pymoo==0.6.1.3",
     "plotly>=5.24,<6.0", # interactive parallel-coordinates plots for parameter sweeps;
                           # interactive P-h phase diagrams from `tango_core run --save-dir`
+    # The modules' contracts (packages/tango-module-sdk, a workspace member; pydantic only, without
+    # its server extra). Not on PyPI yet: it has to be published before tango-core's next release.
+    "tango-module-sdk",
 ]
 
 [project.urls]
@@ -69,12 +72,6 @@ dev = [
     "snakeviz>=2.2,<3.0", # cProfile visualisation (tools/run_tango_profile.py --profile)
     "ty>=1.0.0,<2", # type checker and language server, run alongside mypy (`just typecheck-ty`)
 ]
-# RAFT (GEG-ETHZ/RAFT): FEM wellbore + rock heat simulator behind the
-# `grouped_subsurface` component's `raft` variant, installed with
-# `uv sync --group raft`. A dependency group rather than an extra, so it stays
-# out of the published package until RAFT's PyPI name is settled. The source
-# is pinned in [tool.uv.sources] below.
-raft = ["geg-raft"]
 docs = [
     "zensical==0.0.68", # docs site generator (reads mkdocs.yml); `uv run --group docs zensical serve`
     "mkdocstrings-python==2.0.9", # API reference pages from the Google-style docstrings
@@ -137,14 +134,11 @@ packages = ["src/tango_core"]
 # the wheel at tango_core/templates/ (see tango_core init) without moving or
 # duplicating it, so nothing referencing the top-level path needs to change.
 # Files are listed individually, as for applications/ below. Every template
-# ships, the RAFT example (AGS_ORC_electric_raft.yml and templates/raft/)
-# included, so `tango_core init` copies a runnable RAFT case; RAFT itself is
-# installed separately (docs/guides/install.md). tests/unit/test_packaging.py
-# fails until this list matches `git ls-files templates/`.
+# ships. tests/unit/test_packaging.py fails until this list matches
+# `git ls-files templates/`.
 "templates/.gitignore" = "tango_core/templates/.gitignore"
 "templates/AGS_ORC_electric.yml" = "tango_core/templates/AGS_ORC_electric.yml"
 "templates/AGS_ORC_electric_grouped_subsurface.yml" = "tango_core/templates/AGS_ORC_electric_grouped_subsurface.yml"
-"templates/AGS_ORC_electric_raft.yml" = "tango_core/templates/AGS_ORC_electric_raft.yml"
 "templates/AGS_direct_heat.yml" = "tango_core/templates/AGS_direct_heat.yml"
 "templates/CO2_AGS_ORC_electric.yml" = "tango_core/templates/CO2_AGS_ORC_electric.yml"
 "templates/CO2_AGS_direct_heat.yml" = "tango_core/templates/CO2_AGS_direct_heat.yml"
@@ -162,9 +156,6 @@ packages = ["src/tango_core"]
 "templates/hydro_direct_heat.yml" = "tango_core/templates/hydro_direct_heat.yml"
 "templates/hydro_sf_electric.yml" = "tango_core/templates/hydro_sf_electric.yml"
 "templates/hydro_sf_electric_5spot.yml" = "tango_core/templates/hydro_sf_electric_5spot.yml"
-"templates/raft/AGS_single.geo" = "tango_core/templates/raft/AGS_single.geo"
-"templates/raft/AGS_single.msh" = "tango_core/templates/raft/AGS_single.msh"
-"templates/raft/config_example_AGS_coupled_single.yaml" = "tango_core/templates/raft/config_example_AGS_coupled_single.yaml"
 
 # User-facing docs from docs/. Files are listed individually, not the whole
 # directory: docs/ also holds the developer docs (task log, roadmap, design
@@ -296,11 +287,17 @@ style = { depends-on = ["fmt", "lint"] }
 [tool.pixi.dependencies]
 
 [tool.uv.sources]
-# Pinned to a release tag (uv.lock records its commit); bump deliberately.
-# RAFT is public on GitHub but not on PyPI, so it is a git source here and
-# can't be a dependency of the published package. `uv sync --locked` without
-# the `raft` group never fetches it.
-geg-raft = { git = "https://github.com/GEG-ETHZ/RAFT.git", tag = "v0.2.1" }
+tango-module-sdk = { workspace = true }
+
+[tool.uv.workspace]
+# Packages that live in this repository besides tango_core, each in packages/<name>/ with its own
+# dependencies; they share uv.lock. Modules live in their own repositories. A plain `uv sync`
+# installs tango-core with the one member it depends on, tango-module-sdk (pydantic only);
+# `uv sync --all-packages` installs the others too.
+members = ["packages/*"]
+# A local copy of a module in modules/ (never in this repository; git ignores the folder) keeps its
+# own environment and lock, so its pins never reach TANGO's lock, which every workspace member shares.
+exclude = ["modules/*"]
 
 [tool.uv]
 # Common uv commands:
@@ -322,7 +319,8 @@ exclude = [
 ]
 
 [tool.ruff.lint.isort]
-known-first-party = ["tango_core"]
+# The packages of this repository: tango_core in src/ and those in packages/.
+known-first-party = ["tango_core", "tango_module_sdk", "tango_universal_connector"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
 [tool.ruff.format]
@@ -436,7 +434,7 @@ module = [
     "scipy.stats",
     "sklearn.*",
     "plotly.*",
-    "geg_raft.*",  # optional `raft` group; absent in a plain `uv sync`
+    "tango_universal_connector.*",  # packages/tango-universal-connector (a module on a server); not in a plain uv sync
 ]
 ignore_missing_imports = true
 
@@ -470,7 +468,9 @@ replace-imports-with-any = [
     "scipy.stats.**",
     "sklearn.**",
     "plotly.**",
-    "geg_raft.**",
+    # The connector (packages/tango-universal-connector, for a module on a server), which a plain
+    # `uv sync` leaves out; mypy ignores it through ignore_missing_imports.
+    "tango_universal_connector.**",
 ]
 
 [tool.ty.rules]

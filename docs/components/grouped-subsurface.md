@@ -5,8 +5,9 @@
 
 An AGS loop's whole subsurface (injection well, horizontal well and
 production well) as one circuit component, so the same config shape can be
-simulated by different models: tango's own numerical wells, or RAFT, which
-also models the surrounding rock.
+simulated by different models: tango's own numerical wells, or a
+subsurface-loop module, a model in its own package that also models the
+surrounding rock.
 
 Both variants set the loop's mass flow and temperature at the injection
 wellhead and its pressure at the production wellhead
@@ -15,15 +16,13 @@ pressure, which the surface plant then delivers. The configured surface
 `injection_pressure` is only the first timestep's starting guess. Why, and
 how the numerical variant does it, is under "Boundary conditions" below.
 
-![The RAFT template's loop and ORC plant. Purple ① and ② mark where tango and RAFT exchange boundary conditions each pass; the grey box shows how each timestep's passes converge.](../diagrams/AGS_ORC_electric_raft_topology.svg)
-
 | Variant | Use it when | Model |
 |---|---|---|
 | `numerical` | The standard AGS loop with tango's own wells | Three numerical wells marched in sequence, from the injection pressure that delivers the production pressure (found by shooting; the same physics as three separate well components, solved the other way round) |
-| `raft` | The rock's heat exchange should come from a 3D finite-element model | RAFT simulates the wells and the rock; needs the optional RAFT install ([Install](../guides/install.md#optional-raft-subsurface-simulator)) |
+| `external` | The rock's heat exchange should come from a model of its own, such as URSON's 3D finite elements | A subsurface-loop module (`module: <name>`) simulates the wells and the rock from its `template`; the modules file (`--modules`) says how it runs. TANGO-core ships no module; the URSON module comes from URSON's repository ([Install](../guides/install.md#optional-a-subsurface-loop-module)) |
 
-Example: `templates/AGS_ORC_electric_grouped_subsurface.yml` (`numerical`) and
-`templates/AGS_ORC_electric_raft.yml` (`raft`), the same site and plant.
+Example: `templates/AGS_ORC_electric_grouped_subsurface.yml` (`numerical`). An example
+of the `external` variant comes with the URSON module, in URSON's repository.
 
 ## How the models work
 
@@ -35,9 +34,17 @@ Example: `templates/AGS_ORC_electric_grouped_subsurface.yml` (`numerical`) and
       show_root_heading: false
       show_root_toc_entry: false
 
-### RAFT coupling
+### How a module runs: the modules file
 
-::: tango_core.external.raft_wrapper
+::: tango_core.external.modules_file
+    options:
+      members: false
+      show_root_heading: false
+      show_root_toc_entry: false
+
+### Reaching a loop module
+
+::: tango_core.external.loop_connection
     options:
       members: false
       show_root_heading: false
@@ -50,12 +57,11 @@ Example: `templates/AGS_ORC_electric_grouped_subsurface.yml` (`numerical`) and
 ## Outputs per timestep
 
 Columns in `<name>.smry.csv`, where `<name>` is the component's key in the config.
-RAFT's step sizes and its profile along the well are lists per timestep, so
-they are in `<stem>.results.yml`, not the CSV.
+The model's profile along the well is a list per timestep, so it is in
+`<stem>.results.yml`, not the CSV.
 
-With `--save-dir`, RAFT also keeps its own output in `<stem>.raft/`: the
-matrix and well VTKs (at the template's `output_vtk` and `output_frequency`,
-once per tango timestep, plus the initial state) and its flow log. Without
-`--save-dir`, RAFT writes no VTKs and keeps nothing.
+With `--save-dir`, a module that runs in tango's process also keeps its own
+output files in `<stem>.<output_name>/` (see `tango_core.results_export`).
+A module on a server keeps them there.
 
 --8<-- "docs/reference/generated/outputs-grouped_subsurface.md"

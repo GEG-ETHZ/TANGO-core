@@ -18,7 +18,8 @@ import numpy as np
 import pytest
 import yaml
 from CoolProp import CoolProp as CP
-from fake_raft_model import FakeRaftModel
+from external_model_examples import example_config
+from profiled_loop import ProfiledLoop
 
 from tango_core import phase_diagrams
 from tango_core.components.surface.graph import GraphSurface
@@ -356,21 +357,16 @@ def test_wells_are_drawn_as_their_marched_profiles() -> None:
         assert list(trace.y) == pytest.approx([p * phase_diagrams.PA_TO_BAR for p in well.history.P_cells[t]])
 
 
-def test_raft_loop_is_drawn_as_its_three_segments(
-    fake_raft: type[FakeRaftModel],
-    raft_template: Path,
-) -> None:
-    """The raft variant's recorded profile is split at the segment boundaries into three joined lines."""
-    cfg: dict[str, Any] = yaml.safe_load(
-        Path("templates/AGS_ORC_electric_raft.yml").read_text(encoding="utf-8"),
-    )
-    cfg["components"]["grouped_subsurface"]["raft"]["template"] = str(raft_template)
+def test_a_loop_modules_profile_is_drawn_as_its_three_segments(profiled_loop: type[ProfiledLoop]) -> None:
+    """A loop module's recorded profile is split at the segment boundaries into three joined lines."""
+    del profiled_loop
+    cfg = example_config()
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)
     wf.run()
     surface = wf._orchestrator.components["surface"]
     assert isinstance(surface, GraphSurface)
-    raft = wf._orchestrator.components["grouped_subsurface"].raft.history  # type: ignore[attr-defined]
+    profile = wf._orchestrator.components["grouped_subsurface"].loop_model.history  # type: ignore[attr-defined]
     fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
     fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
     edges = [
@@ -379,13 +375,34 @@ def test_raft_loop_is_drawn_as_its_three_segments(
         ("horizontal_well", "production_well"),
     ]
     for t, frame in enumerate(fig.frames):
-        # FakeRaftModel puts one node at each segment boundary: segment k runs from node k to node k + 1.
+        # The profiled loop puts one node at each segment boundary: segment k runs from node k to node k + 1.
         for k, (source, target) in enumerate(edges):
             trace = next(tr for tr in frame.data if tr.name == f"{source} -> {target}")
-            assert list(trace.x) == pytest.approx([h / 1000 for h in raft.h_nodes[t][k : k + 2]])
+            assert list(trace.x) == pytest.approx([h / 1000 for h in profile.h_nodes[t][k : k + 2]])
             assert list(trace.y) == pytest.approx(
-                [p * phase_diagrams.PA_TO_BAR for p in raft.P_nodes[t][k : k + 2]],
+                [p * phase_diagrams.PA_TO_BAR for p in profile.P_nodes[t][k : k + 2]],
             )
+
+
+def test_a_loop_model_without_a_well_profile_is_drawn_as_one_edge(profiled_loop: type[ProfiledLoop]) -> None:
+    """A loop model that reports no profile is drawn from the surface plant's outlet straight to the loop's outlet."""
+    profiled_loop.reports_profile = False
+    cfg = example_config()
+    cfg["sim_config"]["num_tsteps"] = 2
+    cfg["economic"]["startup_pump_sizing"] = "none"  # without a profile the loop's friction is unknown
+    wf = Workflow(cfg)
+    wf.run()
+    surface = wf._orchestrator.components["surface"]
+    assert isinstance(surface, GraphSurface)
+    loop = wf._orchestrator.components["grouped_subsurface"].history  # type: ignore[attr-defined]
+    fluid_name, node_names = next(iter(phase_diagrams._fluid_groups(surface).items()))
+    fig = phase_diagrams._build_figure(wf, surface, fluid_name, node_names)
+    for t, frame in enumerate(fig.frames):
+        names = {trace.name for trace in frame.data}
+        assert "outlet -> injection_well" not in names
+        trace = next(tr for tr in frame.data if tr.name == "outlet -> grouped_subsurface")
+        assert trace.x[-1] == pytest.approx(loop.h_outlet[t] / 1000)
+        assert trace.y[-1] == pytest.approx(loop.P_outlet[t] * phase_diagrams.PA_TO_BAR)
 
 
 def test_numerical_grouped_loop_is_drawn_as_its_three_segments(tmp_path: Path) -> None:

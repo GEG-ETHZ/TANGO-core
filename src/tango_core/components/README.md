@@ -20,7 +20,7 @@
 
 The base class raises `NotImplementedError` for the first three, so a new component is never costed at 0 by omission. The reservoir reports nothing. The economic component prices the drilling, adds permitting and exploration, and computes OPEX and LCOE from the surface's `net_output`. Heat exchangers are costed at 0 until the economic config's `hx_*` prices are set, so a pure direct-heat plant still reports a surface-plant CAPEX of 0. To cost a new component, see [`components/AGENTS.md`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/components/AGENTS.md).
 
-External simulators (CMG, MOOSE and others) would enter as new `ReservoirComponent` or `WellComponent` implementations. None exists yet.
+External simulators enter as modules, not as components: `grouped_subsurface`'s `external` variant runs any subsurface-loop module by the name its package registers, RAFT's first (see `tango_core.external`).
 
 ## Read these first
 

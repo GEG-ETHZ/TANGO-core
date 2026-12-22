@@ -13,10 +13,12 @@ Read before any change:
 | Item | Value |
 |---|---|
 | Package | `tango_core` (distribution `tango-core`), Python 3.11 to 3.13 (developed on 3.11), in `src/tango_core/` |
+| Other packages | In `packages/<name>/`, members of the uv workspace with their own dependencies (experimental, on this branch): `tango_module_sdk`, the contracts and server a module's server installs, without tango-core (tango-core depends on its contracts); `tango_universal_connector`, TANGO's side; see their READMEs |
+| Modules | Not in this repository (experimental, on this branch): a module is a model behind its contract, in its own package and repository, registered under the `tango.modules` entry-point group and served with the module SDK; never imported by tango-core. The URSON module is in URSON's repository; git ignores `modules/`, where local copies of modules under development keep their own environments, outside the uv workspace. A scenario names the module and its template only; a modules file says how each module runs (in process, on a server TANGO starts, or on a running server), and a config with an external module needs one (`tango_core run --modules <file>`). tango-core's own tests run on stand-in modules (`tests/stand_in_modules.py`) |
 | Entry points | `tango_core` (`run`, `validate`, `init`), `tango_core.workflows.workflow.Workflow` |
 | Environment | `uv sync`; tasks in `justfile` |
-| Checks | `just check` = ruff format, ruff lint, mypy strict, ty, pytest |
-| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, ty, `tools/gen_reference.py --check`, and `tests/unit/` only, on macOS, Linux, and Windows |
+| Checks | `just check` = ruff format, ruff lint, mypy strict, ty, pytest, then the module SDK's and the universal connector's mypy, ty and tests |
+| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, ty, `tools/gen_reference.py --check`, and `tests/unit/` only, on macOS, Linux, and Windows; a separate job checks the module SDK and the universal connector |
 | Docs site | Zensical (`mkdocs.yml`); `just docs` serves it at <http://127.0.0.1:8000>, `just docs-build` writes `site/`, `just docs-internal` adds the internal pages; built on GitHub by `.github/workflows/docs.yml` |
 | Issue tracker | GitHub issues on `GEG-ETHZ/TANGO-core` |
 
@@ -61,8 +63,9 @@ Read before any change:
 3. Every shipped example sets `sim_config.injection_mode`, so every example runs `SystemBCIteration`. `SystemDirect` runs only when the key is absent.
 4. The docs site is public and deploys only the public build (`mkdocs.yml`). Internal pages (task log, roadmap, archive) stay in the repository but must stay on the `exclude` list in `mkdocs.yml`; `mkdocs.internal.yml` adds them back for `just docs-internal --open`, the only place they are rendered. A page that names people, partners, or business plans goes on that list, not in the public nav.
 5. Links in `src/tango_core/**/README.md` are absolute GitHub URLs, because the site includes those files from a different path.
-6. A new or renamed config field, or a changed field docstring, changes the generated docs: run `just docs-gen` and commit the result, or the CI check `tools/gen_reference.py --check` fails.
+6. A new or renamed config field, or a changed field docstring, changes the generated docs: run `just docs-gen` and commit the result, or the CI check `tools/gen_reference.py --check` fails. Likewise a change to a module contract's messages changes its published OpenAPI file: run `uv run python tools/gen_openapi.py` and commit the result, or the module SDK's `tests/test_openapi_files.py` fails.
 7. Two type checkers gate `src/`: mypy strict and ty (`[tool.ty]` in `pyproject.toml`). A suppressed line needs both `# type: ignore[code]` and `# ty: ignore[rule]`, because each checker reports its own unused ignores. Both stay until ty has caught real errors and the team decides whether to drop mypy.
+8. A plain `uv sync` installs `tango-core` with its dev group and removes what it does not list. `uv sync --all-packages` adds the packages in `packages/` and their dependencies; `uv run` inside a package's folder installs that package. The workspace members share `uv.lock`, so a dependency of one changes the lock for all.
 
 ### Definition of done
 

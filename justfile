@@ -1,30 +1,9 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
 # One-time (idempotent) setup after cloning: install deps, approve .envrc (macOS/Linux), and install git hooks
-setup: _setup-direnv && _setup-raft-hint _setup-openspec
+setup: _setup-direnv && _setup-openspec
     uv sync
     uv run prek install --hook-type pre-commit --hook-type pre-push --hook-type post-checkout --overwrite
-
-# Add the optional RAFT subsurface simulator (needed only for `grouped_subsurface` variant `raft`),
-# and keep it installed across direnv's exact `uv sync` via the git-ignored .envrc.local.
-# GEG-ETHZ/RAFT is private for now: this needs GitHub read access to it (see README).
-[unix]
-setup-raft:
-    uv sync --group raft
-    grep -qs 'TANGO_UV_SYNC_ARGS' .envrc.local || echo 'export TANGO_UV_SYNC_ARGS="--group raft"' >> .envrc.local
-    command -v direnv >/dev/null 2>&1 && direnv allow . || true
-
-[windows]
-setup-raft:
-    uv sync --group raft
-
-[unix]
-_setup-raft-hint:
-    @grep -qs 'TANGO_UV_SYNC_ARGS' .envrc.local || echo "For the optional RAFT simulator, also run 'just setup-raft' (once per clone or worktree)."
-
-[windows]
-_setup-raft-hint:
-    @echo "For the optional RAFT simulator, also run 'just setup-raft'."
 
 # Install the OpenSpec skills for Claude Code into this clone (.claude/skills and
 # .agents/skills, both git-ignored), once the repository has an openspec/ folder.
@@ -148,8 +127,32 @@ test *args:
 hash-src:
     uv run python tools/hash_tango.py --stage
 
-# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test
-check: fmt lint typecheck typecheck-ty test
+# TANGO's module SDK, packages/tango-module-sdk/ (experimental): what a module's server installs, without
+# tango-core. A workspace package with its own dependencies, which `uv run` there installs. fmt and lint above cover it.
+
+# Type-check the module SDK: mypy strict on its sources and tests, ty on its sources
+typecheck-sdk:
+    cd packages/tango-module-sdk && uv run mypy
+    uv run --package tango-module-sdk ty check packages/tango-module-sdk/src/
+
+# Run the module SDK's tests
+test-sdk:
+    cd packages/tango-module-sdk && uv run python -X warn_default_encoding -m pytest
+
+# The universal connector, packages/tango-universal-connector/ (experimental): TANGO's side, built on the
+# module SDK. A workspace package with its own dependencies, which `uv run` there installs. fmt and lint above cover it.
+
+# Type-check the universal connector: mypy strict on its sources and tests, ty on its sources
+typecheck-connector:
+    cd packages/tango-universal-connector && uv run mypy
+    uv run --package tango-universal-connector ty check packages/tango-universal-connector/src/
+
+# Run the universal connector's tests, which include TANGO-core's backend-contract and lifecycle tests over HTTP
+test-connector:
+    cd packages/tango-universal-connector && uv run python -X warn_default_encoding -m pytest
+
+# Run all quality checks in CI order: format → lint → typecheck (mypy, ty) → test, then the module SDK's and the universal connector's
+check: fmt lint typecheck typecheck-ty test typecheck-sdk test-sdk typecheck-connector test-connector
 
 # The gitleaks hook only checks each commit's staged changes; run this to scan the whole history, e.g. before pushing rewritten history.
 # prek builds the gitleaks version pinned in .pre-commit-config.yaml, so nothing else needs installing.
@@ -278,7 +281,7 @@ slurm *args:
     # Compute nodes have no internet, so jobs can't install or rebuild anything
     # (e.g. after a `git pull` that changed pyproject.toml); catch that here,
     # before queueing jobs that would each fail the same way.
-    # --inexact: optional groups such as `raft` (from `just setup-raft`) are
+    # --inexact: optional groups such as `docs` (from `uv run --group docs`) are
     # installed on purpose, so extra packages must not count as out of date.
     uv sync --check --offline --inexact >/dev/null 2>&1 || { echo "The uv environment is out of date: run \`just setup\` (or \`uv sync\`) first, then resubmit."; exit 1; }
     if [ -n "$apps" ]; then set -- $apps; else set -- $(ls applications/*/*_job.sh | xargs -n1 dirname | xargs -n1 basename); fi

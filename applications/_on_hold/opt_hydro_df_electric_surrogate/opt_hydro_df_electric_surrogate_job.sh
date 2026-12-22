@@ -81,7 +81,7 @@ cd "$REPO_ROOT"
 # Compute nodes have no internet, so a job can't install or rebuild anything
 # (e.g. after a `git pull` that changed pyproject.toml). Stop right away with
 # instructions instead of failing partway through `uv run`.
-# --inexact: optional groups such as `raft` (from `just setup-raft`) are
+# --inexact: optional groups such as `docs` (from `uv run --group docs`) are
 # installed on purpose, so extra packages must not count as out of date.
 if ! uv sync --check --offline --inexact --project "$REPO_ROOT" >/dev/null 2>&1; then
   echo "The uv environment is out of date for $REPO_ROOT." >&2

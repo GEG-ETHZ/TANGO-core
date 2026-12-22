@@ -71,7 +71,7 @@ In a doublet, `production_well_upper` is a `production_well_with_pump` in the Hâ
 | `production_well` | `lumped`, `numerical` | `LumpedProductionWell`, `NumericalProductionWell` |
 | `production_well_with_pump` | `lumped`, `numerical` | `LumpedProductionWellWithPump`, `NumericalProductionWellWithPump` |
 | `horizontal_well` | `numerical` | `NumericalWell` |
-| `grouped_subsurface` | `numerical`, `raft` | `NumericalGroupedSubsurface`, `RaftGroupedSubsurface` |
+| `grouped_subsurface` | `numerical`, `external` | `NumericalGroupedSubsurface`, `ExternalLoopSubsurface` |
 | `reservoir` | `lumped`, `gringarten` | `LumpedReservoir` (Adams et al. 2015 depletion fit), `GringartenReservoir` (parallel fractures, Gringarten et al. 1975) |
 | `surface` | `graph` | `GraphSurface` |
 | `economic` | `doublet` | `DoubletEconomicComponent` |

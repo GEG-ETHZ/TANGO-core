@@ -1,0 +1,926 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "TANGO surface-plant contract",
+    "version": "1.0"
+  },
+  "paths": {
+    "/v1/info": {
+      "get": {
+        "summary": "Service Info",
+        "description": "Name the contract, its version, and the model behind this server.",
+        "operationId": "service_info_v1_info_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}": {
+      "delete": {
+        "summary": "Delete Session",
+        "description": "Release the session, with its model and run directory; an unknown session changes nothing.",
+        "operationId": "delete_session_v1_sessions__session_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions": {
+      "post": {
+        "summary": "Create Session",
+        "description": "Open a session and report the model's effective settings; nothing is started.",
+        "operationId": "create_session_v1_sessions_post",
+        "parameters": [
+          {
+            "name": "log_level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/LogLevel"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How much the module logs during this session's calls; without it, the server's own level.",
+              "title": "Log Level"
+            },
+            "description": "How much the module logs during this session's calls; without it, the server's own level."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlantSetup"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlantSessionCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions/{session_id}/evaluate": {
+      "post": {
+        "summary": "Evaluate",
+        "description": "Evaluate the inputs with the session's model; the same request always gets the same answer.",
+        "operationId": "evaluate_v1_sessions__session_id__evaluate_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlantEvaluateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlantEvaluateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is out of order for the session (protocol).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The model failed: configuration, convergence or physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The server or the model failed outside its physics.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ErrorBody": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ErrorKind",
+            "description": "What failed."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "What happened, in words a user can act on."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "title": "ErrorBody",
+        "description": "One error."
+      },
+      "ErrorKind": {
+        "type": "string",
+        "enum": [
+          "configuration",
+          "convergence",
+          "physics",
+          "protocol",
+          "infrastructure"
+        ],
+        "title": "ErrorKind",
+        "description": "What failed, so the client can raise the matching error in TANGO."
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody",
+            "description": "The error."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorResponse",
+        "description": "The body of every error the server answers with."
+      },
+      "InputRange": {
+        "properties": {
+          "input": {
+            "$ref": "#/components/schemas/PlantInput",
+            "description": "The input the range bounds."
+          },
+          "minimum": {
+            "type": "number",
+            "title": "Minimum",
+            "description": "Lower end, in the input's SI unit."
+          },
+          "maximum": {
+            "type": "number",
+            "title": "Maximum",
+            "description": "Upper end, in the input's SI unit."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "input",
+          "minimum",
+          "maximum"
+        ],
+        "title": "InputRange",
+        "description": "The range of one input within which a module's results are valid; endpoints included."
+      },
+      "LogLevel": {
+        "type": "string",
+        "enum": [
+          "DEBUG",
+          "INFO",
+          "WARNING",
+          "ERROR"
+        ],
+        "title": "LogLevel",
+        "description": "How much a module logs, which TANGO sets when it opens a session (``LOG_LEVEL_PARAMETER``).\n\nThe names are Python's logging levels; the module decides what each means for its model,\nfor example RAFT's console verbosity."
+      },
+      "OperatingPoint": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/PlantMode",
+            "description": "What the unit is asked to do."
+          },
+          "brine_inlet_temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brine Inlet Temperature",
+            "description": "Temperature of the brine reaching the unit (K)."
+          },
+          "brine_inlet_pressure": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brine Inlet Pressure",
+            "description": "Absolute pressure of the brine reaching the unit (Pa)."
+          },
+          "brine_available_mass_rate": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brine Available Mass Rate",
+            "description": "Brine flow available to this unit (kg/s); the unit may use less."
+          },
+          "brine_min_outlet_temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brine Min Outlet Temperature",
+            "description": "Lowest temperature the brine may leave the unit at (K), for example to avoid scaling."
+          },
+          "ambient_temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ambient Temperature",
+            "description": "Ambient air temperature, the heat rejection's limit (K)."
+          },
+          "heat_demand": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat Demand",
+            "description": "Heat the sink asks for (W); in other modes optional, to track the heat left unmet."
+          },
+          "sink_supply_temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sink Supply Temperature",
+            "description": "Temperature at which the heat sink is supplied (K)."
+          },
+          "sink_return_temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sink Return Temperature",
+            "description": "Temperature at which the heat sink returns (K), below the supply temperature."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "OperatingPoint",
+        "description": "One operating point of one plant unit; a field a mode does not need stays ``None``."
+      },
+      "OperatingPoints": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/OperatingPoint"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "The points, for example the representative hours of one step."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "points"
+        ],
+        "title": "OperatingPoints",
+        "description": "A batch of operating points, evaluated in order: the inputs of one evaluation."
+      },
+      "PlantEvaluateRequest": {
+        "properties": {
+          "inputs": {
+            "$ref": "#/components/schemas/OperatingPoints",
+            "description": "What the model evaluates."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputs"
+        ],
+        "title": "PlantEvaluateRequest",
+        "description": "One evaluation of a batch of operating points."
+      },
+      "PlantEvaluateResponse": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/PlantResults",
+            "description": "What the model answers."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "title": "PlantEvaluateResponse",
+        "description": "The results of one evaluation."
+      },
+      "PlantInput": {
+        "type": "string",
+        "enum": [
+          "brine_inlet_temperature",
+          "brine_inlet_pressure",
+          "brine_available_mass_rate",
+          "brine_min_outlet_temperature",
+          "ambient_temperature",
+          "heat_demand",
+          "sink_supply_temperature",
+          "sink_return_temperature"
+        ],
+        "title": "PlantInput",
+        "description": "An input of an operating point, by its ``OperatingPoint`` field: what a module's settings name.\n\nEvery field of ``OperatingPoint`` but ``mode`` is one, so a module names an input by type\nand a misspelled name is refused where it enters."
+      },
+      "PlantMode": {
+        "type": "string",
+        "enum": [
+          "power",
+          "heat",
+          "off"
+        ],
+        "title": "PlantMode",
+        "description": "What TANGO asks a plant unit to do at one operating point."
+      },
+      "PlantResults": {
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointResult"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "The results."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "points"
+        ],
+        "title": "PlantResults",
+        "description": "One result per operating point, in the order of the points: the answer to one evaluation."
+      },
+      "PlantSessionCreated": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id",
+            "description": "The session's id, in the path of every later request."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/PlantSettings",
+            "description": "What the model is set up for, as its in-process ``describe`` reports it."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id",
+          "settings"
+        ],
+        "title": "PlantSessionCreated",
+        "description": "A new session and the plant module's settings."
+      },
+      "PlantSettings": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model, for example ``\"RevORCHP-SM\"``."
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version",
+            "description": "Its version, as installed on the server."
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "description": "What one unit of the plant is, in words, for example one nominal module of a given size."
+          },
+          "modes": {
+            "items": {
+              "$ref": "#/components/schemas/PlantMode"
+            },
+            "type": "array",
+            "title": "Modes",
+            "description": "The modes the module supports; ``off`` is always among them."
+          },
+          "required_inputs": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/PlantInput"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/PlantMode"
+            },
+            "type": "object",
+            "title": "Required Inputs",
+            "description": "For each supported mode, the inputs a point in that mode must give."
+          },
+          "validity": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/InputRange"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/PlantMode"
+            },
+            "type": "object",
+            "title": "Validity",
+            "description": "For each supported mode, the declared range of each bounded input, in SI units."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "model_version",
+          "unit",
+          "modes",
+          "required_inputs",
+          "validity"
+        ],
+        "title": "PlantSettings",
+        "description": "What a plant module reports when a session opens: what it is, what it needs, where it is valid."
+      },
+      "PlantSetup": {
+        "properties": {
+          "template": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Template",
+            "description": "The module's template, a file in its template folder; TANGO names it, the module reads it."
+          },
+          "fluid": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Fluid",
+            "description": "The brine, by TANGO's fluid name (``common.fluid_name``), for example ``\"H2O\"``."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "template",
+          "fluid"
+        ],
+        "title": "PlantSetup",
+        "description": "What TANGO tells a plant module when a session opens."
+      },
+      "PointResult": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/PlantMode",
+            "description": "The mode the point asked for."
+          },
+          "net_electric_power": {
+            "type": "number",
+            "title": "Net Electric Power",
+            "description": "Net electric power (W): positive when the unit exports, negative when it consumes (a heat pump)."
+          },
+          "delivered_heat": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Delivered Heat",
+            "description": "Heat delivered to the sink (W)."
+          },
+          "unmet_heat": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unmet Heat",
+            "description": "Heat demand left unmet (W); ``None`` when the point gave no demand."
+          },
+          "brine_outlet_temperature": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brine Outlet Temperature",
+            "description": "Temperature of the brine leaving the unit (K); ``None`` when the unit did not run."
+          },
+          "brine_used_mass_rate": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Brine Used Mass Rate",
+            "description": "Brine flow the unit used (kg/s)."
+          },
+          "operating_status": {
+            "type": "string",
+            "title": "Operating Status",
+            "description": "How the unit ran, in the module's words, for example ``\"active\"``, ``\"partial_delivery\"`` or ``\"off\"``."
+          },
+          "within_validity": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Validity",
+            "description": "Whether the inputs lie in the module's declared ranges; ``None`` when nothing was evaluated."
+          },
+          "extrapolated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extrapolated",
+            "description": "Whether the model extrapolated beyond what it was fitted on; ``None`` when nothing was evaluated."
+          },
+          "violations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Violations",
+            "description": "Each input outside a range, in the module's words."
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "The model's own warnings, as it words them; TANGO records them without judging them."
+          },
+          "flags": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Flags",
+            "description": "The module's own status flags, by its names; their meaning is the module's."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "net_electric_power",
+          "delivered_heat",
+          "unmet_heat",
+          "brine_outlet_temperature",
+          "brine_used_mass_rate",
+          "operating_status",
+          "within_validity",
+          "extrapolated",
+          "violations",
+          "warnings",
+          "flags"
+        ],
+        "title": "PointResult",
+        "description": "What one plant unit does at one operating point."
+      },
+      "ServiceInfo": {
+        "properties": {
+          "contract": {
+            "type": "string",
+            "title": "Contract",
+            "description": "The contract the server speaks, for example ``\"subsurface-loop\"``."
+          },
+          "contract_version": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+            "title": "Contract Version",
+            "description": "The version of that contract, ``MAJOR.MINOR``."
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "The model behind the server, in error messages, for example ``\"RAFT\"``."
+          },
+          "trial_mode": {
+            "$ref": "#/components/schemas/TrialMode",
+            "description": "How the model's calls relate to its state."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "contract",
+          "contract_version",
+          "model",
+          "trial_mode"
+        ],
+        "title": "ServiceInfo",
+        "description": "What a server serves: ``GET /v1/info``."
+      },
+      "TrialMode": {
+        "type": "string",
+        "enum": [
+          "repeatable",
+          "stateless"
+        ],
+        "title": "TrialMode",
+        "description": "How a model's calls relate to its state; the names of TANGO-core's design (PR #165)."
+      }
+    }
+  }
+}

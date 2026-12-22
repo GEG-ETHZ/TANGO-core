@@ -474,7 +474,6 @@ def test_every_template_records_node_detail(template: Path) -> None:
 _SURFACE_COST_PINS: dict[str, tuple[float, float, float]] = {
     "AGS_ORC_electric.yml": (3661293.126234985, 4790623.904229016, 1766720.922807163),
     "AGS_ORC_electric_grouped_subsurface.yml": (1489955.9519678196, 4080173.2473337655, 526748.4987871533),
-    "AGS_ORC_electric_raft.yml": (2414101.5244015916, 4080173.2473337655, 1059701.2471069673),
     "AGS_direct_heat.yml": (15188.746685157843, 4790623.904229016, 0.0),
     "CO2_AGS_ORC_electric.yml": (2440823.721918928, 8384626.710651917, 987314.649341166),
     "CO2_AGS_direct_heat.yml": (1126846.834616096, 6777594.027208533, 0.0),
@@ -499,7 +498,6 @@ it affects here, together with those templates' LCOE goldens in ``tests/regtest/
 _LOOP_FRICTION_PINS: dict[str, float] = {
     "AGS_ORC_electric.yml": 725599.7593719503,
     "AGS_ORC_electric_grouped_subsurface.yml": 78261.92701800863,
-    "AGS_ORC_electric_raft.yml": 79452.50360635416,
     "AGS_direct_heat.yml": 155690.51128070446,
     "CO2_AGS_ORC_electric.yml": 327839.5240323699,
     "CO2_AGS_direct_heat.yml": 4818392.201954399,
@@ -522,23 +520,14 @@ _LOOP_FRICTION_PINS: dict[str, float] = {
 0 for the templates whose production well has a pump, which starts the flow. The others are
 thermosiphons; for those with numerical wells, each value matches a reconstruction from the first
 step's cell profiles and the plant's connection pressures to within 3e-15."""
-_NEEDS_RAFT = {"AGS_ORC_electric_raft.yml"}
 
 
-@pytest.mark.parametrize(
-    "template",
-    [
-        pytest.param(name, marks=pytest.mark.slow if name in _NEEDS_RAFT else (), id=name)
-        for name in _SURFACE_COST_PINS
-    ],
-)
+@pytest.mark.parametrize("template", list(_SURFACE_COST_PINS))
 def test_template_surface_costs_are_unchanged(template: str) -> None:
     """The surface's cost items give each template the plant and pipe CAPEX and net power it had before.
 
     The run also gives each template's loop friction, the pressure a startup pump must supply.
     """
-    if template in _NEEDS_RAFT:
-        pytest.importorskip("geg_raft")
     cfg = yaml.safe_load((_TEMPLATES / template).read_text(encoding="utf-8"))
     cfg["sim_config"]["num_tsteps"] = 2
     wf = Workflow(cfg)

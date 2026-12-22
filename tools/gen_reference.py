@@ -50,6 +50,7 @@ from tango_core.components.registry import COMPONENT_REGISTRY
 from tango_core.components.surface import graph as surface_graph
 from tango_core.core.policies import ComponentRole
 from tango_core.core.specs import Common, Description, Layout, SimConfig
+from tango_core.external.loop_wrapper import ModelStatisticsHistory
 from tango_core.workflows.workflow import _PROTECTED_COMPONENT_KEYS
 
 OUT_DIR = Path(__file__).parents[1] / "docs" / "reference" / "generated"
@@ -85,6 +86,11 @@ def attribute_docstrings(cls: type) -> dict[str, str]:
     docs: dict[str, str] = {}
     for klass in reversed(cls.__mro__):
         if not klass.__module__.startswith("tango_core."):
+            continue
+        # A parametrized pydantic generic (``Base[A, B]``) is created at runtime and has no
+        # source; its attributes are those of its origin, which the MRO also holds.
+        generic_metadata = getattr(klass, "__pydantic_generic_metadata__", None)
+        if generic_metadata and generic_metadata.get("origin") is not None:
             continue
         tree = ast.parse(textwrap.dedent(inspect.getsource(klass)))
         body = tree.body[0].body if tree.body and isinstance(tree.body[0], ast.ClassDef) else []
@@ -181,12 +187,17 @@ def history_rows(history_cls: type, prefix: str, state_cls: type | None = None) 
             history field of the same name, a CONTRIBUTING rule).
 
     Returns:
-        Markdown table rows; non-scalar series are skipped, as in the CSV.
+        Markdown table rows; non-scalar series are skipped, as in the CSV. A
+        loop model's own statistics (``ModelStatisticsHistory``) get one row
+        for all of them, since the model names them.
     """
     docs = {**(attribute_docstrings(state_cls) if state_cls else {}), **attribute_docstrings(history_cls)}
     hints = typing.get_type_hints(history_cls)
     rows = []
     for field in dataclasses.fields(history_cls):
+        if hints.get(field.name) is ModelStatisticsHistory:
+            rows.append(f"| `{prefix}<statistic>` | {describe(docs.get(field.name))} |")
+            continue
         args = typing.get_args(hints.get(field.name))
         if typing.get_origin(hints.get(field.name)) is not list or not args or typing.get_origin(args[0]):
             continue
@@ -271,9 +282,14 @@ def block_outputs_text(cls: type[BaseModel]) -> str:
         history_cls = model.model_fields["history"].annotation
         state_cls = model.model_fields["state"].annotation if "state" in model.model_fields else None
         state_cls = state_cls if isinstance(state_cls, type) else None
-        rows = (
-            history_rows(history_cls, f"<name>.{name}_", state_cls) if isinstance(history_cls, type) else []
+        # A wrapper whose records are named after the module it reaches (its ``output_name``, as
+        # results_export writes them) gets ``<module>`` in its columns, not its field's name.
+        prefix = (
+            "<name>.<module>_"
+            if isinstance(getattr(model, "output_name", None), property)
+            else f"<name>.{name}_"
         )
+        rows = history_rows(history_cls, prefix, state_cls) if isinstance(history_cls, type) else []
         if rows:
             text += (
                 f"`{name}:` block (`{model.__name__}`):\n\n| Column | Meaning |\n|---|---|\n"

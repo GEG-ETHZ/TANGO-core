@@ -113,3 +113,7 @@ scratch_output/
 
 # Study runs that never go through DVC, e.g. tools/n_max_gen_study_job.sh
 studies/
+
+# Local copies of modules, kept next to a checkout while working on them; modules never live
+# in this repository
+/modules/

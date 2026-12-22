@@ -325,6 +325,11 @@ class LockedState(Generic[T]):
         This means that in any YAML/JSON save file, a ``LockedState[float]``
         field appears as a bare float with no ``value``/``status`` keys — the
         ``LockedState`` wrapper is invisible to the serialized format.
+
+        The inner type's schema stays part of the enclosing model's schema
+        (a wrap validator around it), so an inner type that holds pydantic
+        models, e.g. ``LockedState[dict[str, SomeModel]]``, resolves them with
+        the rest of the model.
         """
         import pydantic_core
 
@@ -332,17 +337,15 @@ class LockedState(Generic[T]):
         inner_type: Any = args[0] if args else Any
         inner_schema = handler(inner_type)
 
-        inner_validator = pydantic_core.SchemaValidator(inner_schema)
-
-        def _validate(v: object) -> LockedState[Any]:
+        def _validate(v: object, validate_inner: pydantic.ValidatorFunctionWrapHandler) -> LockedState[Any]:
             if isinstance(v, LockedState):
                 return v
             # Plain value from YAML/JSON/msgpack → validate inner type then wrap.
-            validated = inner_validator.validate_python(v)
-            return cls(validated)
+            return cls(validate_inner(v))
 
-        return pydantic_core.core_schema.no_info_plain_validator_function(
+        return pydantic_core.core_schema.no_info_wrap_validator_function(
             _validate,
+            inner_schema,
             serialization=pydantic_core.core_schema.plain_serializer_function_ser_schema(
                 # Access via mangled name — intentional, documented bypass.
                 lambda ls: ls._LockedState__value,
