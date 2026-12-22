@@ -105,6 +105,7 @@ nav:
       - Templates: guides/templates.md
       - Applications: guides/applications.md
       - Optimization: guides/optimization.md
+      - Write a module: guides/write-a-module.md
       - Glossary: guides/glossary.md
   - Components:
       - components/index.md
