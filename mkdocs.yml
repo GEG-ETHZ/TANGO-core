@@ -37,6 +37,10 @@ theme:
   font:
     text: Roboto
     code: Roboto Mono
+  icon:
+    admonition:
+      # Notes carry information a reader must know; the theme's default paperclip does not say so
+      note: material/information
 
 extra_css:
   - stylesheets/tango.css

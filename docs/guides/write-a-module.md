@@ -10,14 +10,107 @@ in your own repository, with its own dependencies, and TANGO reaches it in one o
 Either way the TANGO config is the same. Only the modules file, which the person running
 TANGO writes, says how the module runs.
 
+!!! note "A module is not a component"
+    A component is a part of TANGO's circuit, written in TANGO-core and listed under
+    `components:` in a config: a well, the reservoir, `grouped_subsurface`, the surface plant. A
+    module is a model outside TANGO-core that a component hands its work to. For example,
+    `grouped_subsurface` with `variant: external` asks a module to simulate its wells and the
+    rock. The component stays in TANGO's circuit and exchanges the fluid with its neighbours; the
+    module only answers the component's calls.
+
 !!! warning "Experimental"
     Modules exist only on the branch `exp/universal-connector-prototype` of TANGO-core,
     in PR #207. The module SDK is not published on PyPI yet, so a Python module installs it
     from that branch (step 1 below).
 
+## How TANGO reaches a module
+
+TANGO-core holds no module. It holds the module SDK, which defines the contracts, and the
+two ways TANGO reaches a module through its contract. The modules file, which the person
+running TANGO writes, picks the way for each run. In both diagrams, the names in
+**<span style="color:#E37400">orange</span>** are yours to choose: the module's name, `my_loop`;
+its template file, `loop.yaml`; and its template folder, `my_templates`. The rest of this guide
+uses the same names. The pages in yellow are the files the person running TANGO
+writes; white boxes are TANGO-core, purple boxes are your module, and the stacked pages are
+your model's own files.
+
+**In TANGO's process**, for a module written in Python. TANGO finds the module by the name its
+package registers, builds the model on its template folder, and calls the model's methods
+directly. Model and TANGO share one Python environment, so the module's dependencies must fit
+TANGO's.
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFFFFF","primaryTextColor":"#202124","primaryBorderColor":"#DADCE0","lineColor":"#5F6368","secondaryColor":"#F8F9FA","tertiaryColor":"#F8F9FA","clusterBkg":"#F8F9FA","clusterBorder":"#DADCE0","edgeLabelBackground":"#FFFFFF"},"flowchart":{"curve":"basis","nodeSpacing":40,"rankSpacing":64,"useMaxWidth":true}} }%%
+flowchart TB
+  subgraph P["TANGO and your Python model in one process"]
+    direction TB
+    cfg@{ shape: doc, label: "<b>TANGO config</b><br/>my_study.yml<br/>module: <b style='color:#E37400'>my_loop</b><br/>template: <b style='color:#E37400'>loop.yaml</b>" }
+    mods@{ shape: doc, label: "<b>Modules file</b><br/>modules.yml<br/><b style='color:#E37400'>my_loop</b>: run: in_process<br/>template_dir: <b style='color:#E37400'>my_templates</b>" }
+    var("<b>Component</b><br/>grouped_subsurface<br/>variant: external")
+    ada("<b>In-process adapter</b><br/>tango-core")
+    mod("<b>Your module</b><br/>model class registered as <b style='color:#E37400'>my_loop</b>")
+    tpl@{ shape: docs, label: "<b>Template folder</b><br/><b style='color:#E37400'>my_templates</b><br/><b style='color:#E37400'>loop.yaml</b>, meshes, ..." }
+    cfg --> var
+    mods --> var
+    var --> ada
+    ada -- "Python calls with the contract's messages:<br/>describe, start, trial, commit, diagnostics" --> mod
+    mod -- "reads the file TANGO names" --> tpl
+  end
+
+  class cfg,mods config
+  class var,ada tango
+  class mod module
+  class tpl file
+  classDef config fill:#FEF7E0,stroke:#F9AB00,color:#202124,font-size:15px
+  classDef tango  fill:#FFFFFF,stroke:#DADCE0,color:#202124,font-size:15px
+  classDef module fill:#F3EDF9,stroke:#7D4FB0,color:#7D4FB0,font-size:15px
+  classDef file   fill:#FFFFFF,stroke:#9AA0A6,color:#5F6368,stroke-dasharray:4 3,font-size:15px
+```
+
+**Over the REST API**, for a module written in any language. The module runs as a server, in its
+own process and environment, on the same machine or another one. TANGO sends the contract's
+messages as JSON over HTTP. A Python module gets its server from the SDK; a module in another
+language implements the same contract from its OpenAPI file. TANGO cannot tell the two apart.
+
+```mermaid
+%%{init: {"theme":"base","themeVariables":{"primaryColor":"#FFFFFF","primaryTextColor":"#202124","primaryBorderColor":"#DADCE0","lineColor":"#5F6368","secondaryColor":"#F8F9FA","tertiaryColor":"#F8F9FA","clusterBkg":"#F8F9FA","clusterBorder":"#DADCE0","edgeLabelBackground":"#FFFFFF"},"flowchart":{"curve":"basis","nodeSpacing":40,"rankSpacing":64,"useMaxWidth":true}} }%%
+flowchart TB
+  subgraph T["TANGO's process"]
+    direction TB
+    cfg@{ shape: doc, label: "<b>TANGO config</b><br/>my_study.yml<br/>module: <b style='color:#E37400'>my_loop</b><br/>template: <b style='color:#E37400'>loop.yaml</b>" }
+    mods@{ shape: doc, label: "<b>Modules file</b><br/>modules.yml<br/><b style='color:#E37400'>my_loop</b>: run: start_server<br/>or running_server" }
+    var("<b>Component</b><br/>grouped_subsurface<br/>variant: external")
+    cli("<b>REST client</b><br/>tango-universal-connector")
+    cfg --> var
+    mods --> var
+    var --> cli
+  end
+  subgraph S["Your module's server: its own process and environment"]
+    direction TB
+    srv("<b>Server of the contract</b><br/>Python: the SDK's server<br/>(create_subsurface_loop_app)<br/><i>or</i><br/>any other language:<br/>your server, built<br/>from the OpenAPI file")
+    mod("<b>Your model</b>")
+    tpl@{ shape: docs, label: "<b>Template folder</b><br/><b style='color:#E37400'>my_templates</b><br/><b style='color:#E37400'>loop.yaml</b>, meshes, ..." }
+    srv --> mod
+    mod -- "reads the file TANGO names" --> tpl
+  end
+  cli -- "HTTP and JSON:<br/>/v1/info, /v1/sessions,<br/>trial, commit, diagnostics" --> srv
+
+  class cfg,mods config
+  class var,cli tango
+  class srv,mod module
+  class tpl file
+  classDef config fill:#FEF7E0,stroke:#F9AB00,color:#202124,font-size:15px
+  classDef tango  fill:#FFFFFF,stroke:#DADCE0,color:#202124,font-size:15px
+  classDef module fill:#F3EDF9,stroke:#7D4FB0,color:#7D4FB0,font-size:15px
+  classDef file   fill:#FFFFFF,stroke:#9AA0A6,color:#5F6368,stroke-dasharray:4 3,font-size:15px
+```
+
+With `run: start_server`, TANGO starts the server when the run begins and stops it at the end.
+With `run: running_server`, someone else runs it, and TANGO only sends it requests.
+
 ## Where the files in this guide are
 
-Three kinds of paths appear below. Each table row says where the file is and what a relative
+Three sorts of paths appear below. Each table row says where the file is and what a relative
 path is relative to.
 
 **In TANGO-core's repository.** These paths are relative to the root of a checkout of
@@ -32,10 +125,24 @@ TANGO-core on the branch `exp/universal-connector-prototype`
 | `packages/tango-module-sdk/openapi/surface-plant.json` | The surface-plant contract as an OpenAPI 3.1 file |
 | `packages/tango-module-sdk/src/tango_module_sdk/contract/` | The contracts' messages in Python, with a docstring and SI unit for every field |
 
-**In URSON's repository.** The worked example is the URSON module: the finite-element simulator
-URSON (formerly RAFT) as a subsurface-loop module, registered as `urson`. It lives in URSON's own
-repository (`https://github.com/GEG-ETHZ/URSON`), in the folder `tango-module/`, as a package of
-its own (`tango-urson-module`). These paths are relative to the root of URSON's repository:
+**In URSON's repository.** The worked example is the URSON module, which runs URSON as a
+subsurface-loop module under the name `urson`. It is in URSON's repository
+(`https://github.com/GEG-ETHZ/URSON`), in the folder `tango-module/` at the top of that
+repository, next to URSON's own code in `src/`. The folder is a Python package of its own,
+`tango-urson-module`:
+
+```text
+URSON/                        the root of URSON's repository
+├── src/urson/                URSON itself
+└── tango-module/             the URSON module
+    ├── pyproject.toml
+    ├── src/tango_urson_module/
+    ├── templates/
+    ├── examples/
+    └── tests/
+```
+
+These paths are relative to the root of URSON's repository:
 
 | Path | What it is |
 |---|---|
@@ -53,7 +160,7 @@ its own (`tango-urson-module`). These paths are relative to the root of URSON's 
 | Path | What it is |
 |---|---|
 | `pyproject.toml` (Python only) | Your package, where you register the module |
-| Your template folder, for example `templates/` | Your model's own input files: configs, meshes, tables. TANGO never reads them; it names one of them per session and your model reads it |
+| Your template folder, for example `my_templates/` | Your model's own input files: configs, meshes, tables. TANGO never reads them; it names one of them per session and your model reads it |
 
 **Where TANGO runs.** The person running TANGO writes these files:
 
@@ -64,25 +171,27 @@ its own (`tango-urson-module`). These paths are relative to the root of URSON's 
 | `template_dir` inside the modules file | **The working directory of `tango_core run`, not the modules file's folder**, or absolute |
 | `template:` inside the TANGO config | **Your module's template folder.** A relative name with `/` between folders, such as `site_a/loop.yaml`; an absolute path or `..` is refused |
 
-## Before you start: pick the kind
+## Before you start: pick the contract
 
-A kind is a TANGO component that a module can take the place of. Each kind has one contract:
-the messages TANGO and the module exchange, in SI units. Your model has to fit an existing
-kind:
+A contract is the work a TANGO component can hand to a module; the component itself stays in
+TANGO's circuit. Each contract belongs to one component and sets the messages TANGO and the
+module exchange, in SI units. Your model has to fit an existing contract:
 
-| Kind | Contract | What the model does | TANGO component that uses it |
+| Contract | Version | What the model does | TANGO component that hands it the work |
 |---|---|---|---|
-| Subsurface loop | `subsurface-loop` 2.0 | Simulates a closed loop of injection, horizontal and production well in the rock; step by step, and each step can be tried several times before it is kept | `grouped_subsurface` with `variant: external` |
-| Surface plant | `surface-plant` 3.0 | Answers operating points with the plant's results; no state between calls | None yet |
+| Subsurface loop, `subsurface-loop` | 1.0 | Simulates a closed loop of injection, horizontal and production well in the rock; step by step, and each step can be tried several times before it is kept | `grouped_subsurface` with `variant: external` |
+| Surface plant, `surface-plant` | 1.0 | Answers operating points with the plant's results; no state between calls | None yet |
 
 - A **subsurface loop** module runs in TANGO end to end today.
 - A **surface plant** module can be written and checked, but no TANGO config can use it yet.
-- If **no kind fits** your model (storage, dispatch, a doublet, a field of several wells), a
+- If **no contract fits** your model (storage, dispatch, a doublet, a field of several wells), a
   new contract and a TANGO component are needed first. That is work on TANGO-core: open an
   issue there before writing the module.
-- If your model **fits a kind but needs a little more**:
+- If your model **fits a contract but needs a little more**:
     - something more your model answers can be an optional field in a minor version of the contract;
     - something more TANGO has to send is a new major version.
+
+    A new major version is still the same contract: your module keeps its entry type and its name.
 
     Either way, ask in an issue on TANGO-core.
 
@@ -189,7 +298,7 @@ Any other exception counts as a failure outside the model's physics.
 
 ### 3. Register the module
 
-Declare one entry for the module: its kind's entry type, a display name, and the class that
+Declare one entry for the module: its contract's entry type, a display name, and the class that
 builds the model on a template folder:
 
 ```python
@@ -210,7 +319,7 @@ my_loop = "my_loop.module:MY_LOOP"
 
 The key, `my_loop`, is the module's name. A TANGO config names the module by it
 (`module: my_loop`), and so does the modules file. TANGO checks the entry's type to make sure
-the module is of the kind the config plugs it into.
+the module speaks the contract the config's component expects.
 
 ### 4. Add a server command
 
@@ -230,7 +339,7 @@ from my_loop.module import MY_LOOP
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="my-loop-serve")
-    parser.add_argument("--template-dir", type=Path, default=Path("templates"))
+    parser.add_argument("--template-dir", type=Path, default=Path("my_templates"))
     parser.add_argument("--port", type=int, default=8765)
     arguments = parser.parse_args()
     template_dir = arguments.template_dir.resolve()  # relative to where the server starts
@@ -265,7 +374,7 @@ from tango_module_sdk.contract.subsurface_loop import LoopSetup, LoopTrialInputs
 
 from my_loop.module import MY_LOOP
 
-TEMPLATE_DIR = Path(__file__).parent / "templates"  # a test template folder, next to this file
+TEMPLATE_DIR = Path(__file__).parent / "my_templates"  # a test template folder, next to this file
 
 
 def test_my_loop_keeps_the_subsurface_loop_contract() -> None:
@@ -286,21 +395,26 @@ full example.
 
 ## A module written in another language
 
-A module in any other language is a server that implements the contract's REST API. TANGO
-reaches it only over HTTP, so there is no entry point, no in-process mode and no SDK to
-install. Use the OpenAPI file of your kind, from TANGO-core's repository:
+A module in any other language is a server that implements its contract over the REST
+API. TANGO reaches it only over HTTP, so there is no entry point, no in-process mode and no
+SDK to install. The steps below use the subsurface loop.
+
+### 1. Take your contract
+
+Each contract is published as one OpenAPI 3.1 file. The paths are relative to the root
+of TANGO-core's repository:
 
 - `packages/tango-module-sdk/openapi/subsurface-loop.json`
 - `packages/tango-module-sdk/openapi/surface-plant.json`
 
-It holds every route, every message and the SI unit of every field. Most languages can
+The file holds every route, every message and the SI unit of every field. Most languages can
 generate a server stub from it.
 
-### The calls TANGO makes, in order (subsurface loop)
+### 2. Answer TANGO's calls, in order
 
 | Step | Request | Answer | Rule |
 |---|---|---|---|
-| 1 | `GET /v1/info` | `200` with `contract`, `contract_version`, `model`, `trial_mode` | `contract` must be `subsurface-loop` and `contract_version` `2.0` (the same major and no newer minor than TANGO's), `trial_mode` `repeatable`. TANGO refuses any other contract or version before it opens a session |
+| 1 | `GET /v1/info` | `200` with `contract`, `contract_version`, `model`, `trial_mode` | `contract` must be `subsurface-loop` and `contract_version` `1.0` (the same major and no newer minor than TANGO's), `trial_mode` `repeatable`. TANGO refuses any other contract or version before it opens a session |
 | 2 | `POST /v1/sessions`, body: the setup (`template`, `geometry`) | `201` with `session_id` and `settings` | Optional query parameter `log_level` (`DEBUG`, `INFO`, `WARNING`, `ERROR`): how much the model logs in this session. `template` is a file name relative to your server's template folder; refuse one that leads outside it |
 | 3 | `POST /v1/sessions/{session_id}/trial`, body: `trial_id`, `t_start`, `t_end`, `inputs` | `200` with `trial_id`, `t_end`, `result` | Start the model on the first trial. `trial_id` must be larger than any used in the session. `t_start` must be the last committed time (0 at first), within a relative 1e-12. A new trial replaces the pending one and runs from the committed state |
 | 4 | `GET /v1/sessions/{session_id}/diagnostics` | `200` with the pending trial's diagnostics, both parts optional | `409` if no trial is pending |
@@ -310,7 +424,7 @@ generate a server stub from it.
 
 Steps 3 to 5 repeat for every step of the simulation.
 
-### Errors
+### 3. Answer errors in the contract's form
 
 Every error answer has the body `{"error": {"kind": ..., "message": ...}}`, with this status:
 
@@ -324,7 +438,7 @@ Every error answer has the body `{"error": {"kind": ..., "message": ...}}`, with
 
 TANGO shows the `message` to its user. Don't put your server's folders or secrets in it.
 
-### What else the server must keep to
+### 4. Keep to the contract's rules
 
 - **No fields beyond the contract.** TANGO refuses an answer with a field the contract
   version does not have.
@@ -333,10 +447,22 @@ TANGO shows the `message` to its user. Don't put your server's folders or secret
   in milliseconds), TANGO reports how much of each call was your server's time.
 - **Listen on `127.0.0.1` by default.** The API has no authentication.
 
-### Checking it
+### 5. Read templates from your own folder, and take a port
+
+Your server reads its model's files from a template folder of its own, given when it starts.
+`template` in each session's setup is a file name relative to that folder; refuse a name that
+is absolute or leads out of it with `..`.
+
+Take the folder and the port as command-line arguments, as the SDK's servers do
+(`--template-dir`, `--port`). TANGO then can start your server for a run with
+`run: start_server`: it puts the modules file's `template_dir` in place of `{template_dir}` in
+your command, and the port in place of `{port}`. A relative `--template-dir` is relative to the
+folder the server is started in.
+
+### 6. Check it with TANGO
 
 The Python conformance check doesn't apply directly to a server in another language. Run your
-server and point TANGO at it with `run: running_server` (below), on a short simulation.
+server, point TANGO at it with `run: running_server` (below), and run a short simulation.
 
 ## Use the module in TANGO
 
@@ -369,12 +495,12 @@ The modules file is a YAML file with one entry per module name. `run` picks one 
 # A Python module installed in TANGO's environment, run in TANGO's process:
 my_loop:
   run: in_process
-  template_dir: ../my-loop-module/templates
+  template_dir: ../my-loop-module/my_templates
 
 # A server TANGO starts for the run and stops at the end:
 # my_loop:
 #   run: start_server
-#   template_dir: ../my-loop-module/templates
+#   template_dir: ../my-loop-module/my_templates
 #   command: [uv, run, --project, ../my-loop-module, my-loop-serve, --template-dir, "{template_dir}", --port, "{port}"]
 #   port: 8765
 
@@ -400,9 +526,9 @@ TANGO-core checkout, for example:
 uv pip install -e ../my-loop-module   # path relative to the checkout's root; a later `uv sync` removes it again
 ```
 
-Installing a module from another repository this way has not been tried yet. The URSON module
-has run in process only as a member of TANGO-core's own workspace, while it was still the RAFT
-module in TANGO-core's repository.
+Installing a module into a TANGO-core checkout this way has not been tried yet. The URSON module
+runs in process the other way round: its own environment installs TANGO (see
+`tango-module/README.md` in URSON's repository).
 
 ### 3. Run
 
