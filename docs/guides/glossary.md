@@ -31,7 +31,7 @@ Terms used across the TANGO documentation and code. Code names are given where a
 | Component | One part of the system (a well, the reservoir, the surface plant, the economics) that turns an inlet into an outlet | `core/component.py` · `Component` |
 | Type, variant | The config key pair that selects a component class, for example `reservoir` / `lumped` | `components/registry.py` |
 | Lumped, numerical | Variants of a well: one closed-form calculation, or a march over many cells | `components/well/` |
-| Connector | TANGO's adapter class through which an external simulator ([RAFT](https://github.com/GEG-ETHZ/RAFT), CMG, MOOSE, Aspen, …) would stand in for a component; the base classes define the interface, no simulator connector ships today | `components/*/base.py` |
+| Connector | TANGO's adapter class through which an external simulator ([RAFT](https://github.com/GEG-ETHZ/RAFT), CMG, MOOSE, Aspen, …) stands in for a component; the base classes define the interface, and `grouped_subsurface` `variant: raft` couples RAFT today | `components/*/base.py`, `external/raft_wrapper.py` |
 | Stream | The temperature, pressure and mass flow rate passed between components | `core/stream.py` |
 | Circuit | The components wired as a loop by `component_idx`, `prev` and `next` | config `components:` |
 | Timestep | One step of a subsystem's time grid; see [time stepping](../runtime/time-stepping.md) | `SystemDirect.run` |
@@ -39,7 +39,7 @@ Terms used across the TANGO documentation and code. Code names are given where a
 | BC iteration | Boundary-condition iteration: repeating a timestep until the circuit closes | `SystemBCIteration` |
 | `injection_mode` | How a timestep is converged: `manual`, or `manual-fracking-check`, which also checks the fracking limit | `core/policies.py` · `InjectionPolicy` |
 | Fracking limit | The highest allowed injection pressure: hydrostatic pressure plus the configured overpressure percentage | `SystemBCIteration._check_fracking` |
-| Aitken relaxation | A correction that speeds up the injection-temperature iteration | `core/accelerators.py` · `aitken_relax` |
+| Aitken relaxation | A correction that speeds up the injection-enthalpy iteration | `core/accelerators.py` · `aitken_relax` |
 | `LockedState` | A value that may be written once per solve; reading it stale raises an error | `core/locked_state.py` |
 | History | The per-timestep record of a component's state | `*History` classes |
 

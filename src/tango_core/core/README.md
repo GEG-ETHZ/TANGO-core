@@ -4,9 +4,9 @@
 
 ## The ideas you need
 
-**A component is a pydantic model with a `solve`.** `Component` is both a pydantic `BaseModel` and an abstract class. Its fields are the YAML keys, so a component is built straight from its config block (`from_dict`) and can be written back out unchanged. A subclass declares its config fields, computes derived values in `init()`, and implements `solve(inlet)`, which must set `self.outlet`. Unknown YAML keys are rejected (`extra="forbid"`).
+**A component is a pydantic model with a `solve`.** `Component` is both a pydantic `BaseModel` and an abstract class. Its fields are the YAML keys, so a component is built straight from its config block (`from_dict`) and can be written back out unchanged. A subclass declares its config fields, computes derived values in `init()`, and implements `solve(inlet, step)`, which must set `self.outlet`. Unknown YAML keys are rejected (`extra="forbid"`).
 
-**A `Stream` is the only thing that crosses a boundary.** It carries temperature (K), pressure (Pa) and mass flow rate (kg/s), nothing else. Components never call each other. An orchestrator passes one component's `outlet` to the next one's `solve(inlet)`.
+**A `Stream` is the only thing that crosses a boundary.** It carries temperature (K), pressure (Pa) and mass flow rate (kg/s), nothing else. Components never call each other. An orchestrator passes one component's `outlet` to the next one's `solve(inlet, step)`.
 
 **Mutable values are guarded.** Every value that changes during a run is a `LockedState`. It must be written exactly once per solve. Reading it before that write, or writing it twice, raises a `LockedStateError` (`StaleAccessError`, `FreshAccessError`, `DoubleWriteError`). The orchestrator calls `mark_all_stale()` before every solve to open the next write. These values live in the component's `state` dataclass. After each timestep, `record()` appends them to a matching `*History`, so the whole time series is kept.
 
@@ -29,6 +29,8 @@
 | `state_methods.py` | `StateMethods`: `mark_all_stale`, `record` |
 | `orchestrator.py` | `Orchestrator`, the interface the orchestrators implement |
 | `specs.py` | `Common`, `Layout`, `SimConfig`, `Description` |
+| `time_stepping.py` | `TimeStep`, `SyncInterval`, `TimeStepping`, `SyncRule`, `GridScheme`, `time_weighted_mean` |
+| `costs.py` | `SizingBasis`, `CostItem`, `DrillingQuantity`, `SizingAccumulators`, `CostCategory`, `OmBasis`, `StartupPumpSizing` |
 | `policies.py` | `InjectionPolicy`, `MainProduct`, `ProjectMaturity`, `ComponentRole` |
 | `errors.py` | `TangoError` and its subclasses, such as `ConvergenceError`, `ConfigError`, `FrackingViolationError`, `CoolPropError` |
 | `fluid_state.py`, `fluid_utils.py` | `FluidState` over CoolProp; friction, hydrostatics, `fracking_flow` |

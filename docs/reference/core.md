@@ -14,6 +14,10 @@ Base classes, state guards, streams, specs and numerics every component builds o
 
 ::: tango_core.core.specs
 
+::: tango_core.core.time_stepping
+
+::: tango_core.core.costs
+
 ::: tango_core.core.policies
 
 ::: tango_core.core.fluid_state
