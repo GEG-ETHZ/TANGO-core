@@ -109,7 +109,7 @@ The documentation is published at <https://geg-ethz.github.io/TANGO-core/>, buil
 src/tango_core/        the package: core, components, orchestrators, workflows, CLI, optimization
 templates/        maintained configs, one or more per system type; back the tests and applications
 applications/     optimizations and demos; each optimization is a DVC pipeline with a SLURM script
-tests/            unit/ (fast, run in CI) and regtest/ (full simulations; the fast subset runs before push)
+tests/            unit/ and regtest/ (the fast subset runs before push and in CI; slow and perf before a release tag)
 docs/             the documentation site: guides, architecture, runtime, deep dives, API reference
 tools/            maintenance scripts, the diagram generators and git-hook helpers
 ```

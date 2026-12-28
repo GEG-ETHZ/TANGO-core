@@ -54,6 +54,7 @@ flowchart TB
 | | `src/tango_core/pymoo_api.py` | NSGA-II optimization over full runs |
 | | `src/tango_core/results_export.py` | `write_results`: YAML plus CSV files |
 | Workflow | `src/tango_core/workflows/` | `Workflow`: config in, orchestrator out |
+| Config tools | `src/tango_core/config/` | Solver-free config logic (`resolve_linked_quantities`, `expunge_linked_quantities`) |
 | Orchestration | `src/tango_core/orchestrators/` | `SystemDirect`, `SystemBCIteration` |
 | Components | `src/tango_core/components/` | wells, reservoir, surface plant, economics, `COMPONENT_REGISTRY` |
 | Core | `src/tango_core/core/` | `Component`, `Stream`, `LockedState`, specs, policies, errors, numerics |

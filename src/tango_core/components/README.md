@@ -4,7 +4,7 @@
 
 ## The ideas you need
 
-**What a component must do.** Subclass the base for its kind (`WellComponent`, `ReservoirComponent`, `SurfaceComponent` or `EconomicComponent`). Then implement `solve(inlet)`: read the inlet `Stream` and write `self.outlet` and `self.state`. The base classes hold the fields every component of that kind shares. One example is `injection_pressure` on the surface plant, which the `auto-pressure` loop adjusts.
+**What a component must do.** Subclass the base for its kind (`WellComponent`, `ReservoirComponent`, `SurfaceComponent` or `EconomicComponent`). Then implement `solve(inlet, step)`: read the inlet `Stream` and write `self.outlet` and `self.state`. The base classes hold the fields every component of that kind shares. One example is `injection_pressure` on the surface plant, which `SystemBCIteration` updates on each pass for `grouped_subsurface` circuits.
 
 **Inlet and outlet are `Stream`s.** A component never calls its neighbor. It sees one inlet `Stream` (T, P, ṁ) and produces one outlet `Stream`. The orchestrator wires each outlet to the component named by `next`.
 
@@ -20,7 +20,7 @@
 
 The base class raises `NotImplementedError` for the first three, so a new component is never costed at 0 by omission. The reservoir reports nothing. The economic component prices the drilling, adds permitting and exploration, and computes OPEX and LCOE from the surface's `net_output`. Heat exchangers are costed at 0 until the economic config's `hx_*` prices are set, so a pure direct-heat plant still reports a surface-plant CAPEX of 0. To cost a new component, see [`components/AGENTS.md`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/src/tango_core/components/AGENTS.md).
 
-External simulators (CMG, MOOSE and others) would enter as new `ReservoirComponent` or `WellComponent` implementations. None exists yet.
+External simulators (RAFT, CMG, MOOSE, and others) enter as component implementations; `grouped_subsurface` `variant: raft` (`RaftGroupedSubsurface`, backed by `external/raft_wrapper.py`) couples RAFT today.
 
 ## Read these first
 
@@ -33,7 +33,7 @@ External simulators (CMG, MOOSE and others) would enter as new `ReservoirCompone
 
 | Subpackage | Base class | Implementations |
 |---|---|---|
-| `well/` | `WellComponent` (`base.py`) | `lumped.py`: `LumpedInjectionWell`, `LumpedProductionWell`, `LumpedProductionWellWithPump`. `numerical.py`: `NumericalWell`, `NumericalInjectionWell`, `NumericalProductionWell`, `NumericalProductionWellWithPump` |
+| `well/` | `WellComponent` (`base.py`) | `lumped.py`: `LumpedInjectionWell`, `LumpedProductionWell`, `LumpedProductionWellWithPump`. `numerical.py`: `NumericalWell`, `NumericalInjectionWell`, `NumericalProductionWell`, `NumericalProductionWellWithPump`. `grouped_subsurface.py`: `NumericalGroupedSubsurface`, `RaftGroupedSubsurface` |
 | `reservoir/` | `ReservoirComponent` (`base.py`) | `lumped.py`: `LumpedReservoir`. `gringarten.py`: `GringartenReservoir`, heat extraction from parallel fractures (EGS). `wellpattern_impedance.py`: `WellPattern` |
 | `surface/` | `SurfaceComponent` (`base.py`) | `graph.py`: `GraphSurface` |
 | `economic/` | `EconomicComponent` (`base.py`) | `doublet.py`: `DoubletEconomicComponent` |

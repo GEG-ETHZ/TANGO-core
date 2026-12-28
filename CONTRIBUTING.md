@@ -45,9 +45,9 @@ Binding for every change; each exists because its absence caused a real problem.
 | `dev/<feature>`, `fix/<issue>` | One change | `develop` or `main` | `develop`, as a squash merge; `main` only with the lead developer's sign-off |
 | `exp/<name>` | Experiments | anywhere | usually abandoned |
 
-Every merge into `main` or `develop` is a pull request with one approval and green CI (format, lint, mypy, ty, generated-docs check, `tests/unit/`, and docs build), on a branch that is up to date with its target. Changes users will notice get a changelog entry. Branch protection and merge strategies are repository settings, set once by an admin.
+Every merge into `main` or `develop` is a pull request with one approval and green CI (format, lint, mypy, ty, generated-docs check, the fast test subset, and docs build), on a branch that is up to date with its target. Changes users will notice get a changelog entry. Branch protection and merge strategies are repository settings, set once by an admin.
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org/), without emoji, `fix(orchestrators): reset Aitken state between timesteps`; the types and rules are in [`.agent/rules/commit-permissions.md`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/.agent/rules/commit-permissions.md).
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/), without emoji, `fix(orchestrators): reset Aitken state between timesteps`; the types and rules are in [`.agent/rules/commit.md`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/.agent/rules/commit.md).
 
 ## Testing
 
@@ -59,7 +59,7 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/), wit
 | `just test --templates` | Every `templates/*.yml` against its golden LCOE | When a config or a model changes |
 | `just apps` | A smoke run of every script in `applications/` | When an application changes |
 
-CI runs `tests/unit/` only; the regression tier exceeds the runner's time limit. A new feature or fix comes with a test that fails without it.
+CI runs the same fast subset as `just test` (`-m "not slow and not perf"` across `tests/`); the `slow` and `perf` tests run at the release-tag gate. A new feature or fix comes with a test that fails without it.
 
 ## Documentation
 

@@ -63,4 +63,4 @@ uv run pytest tests/unit -x   # unit tests, stop at the first failure
 
 ## Known limitation
 
-The regression tier does not run in CI. The options are to speed it up until it fits the runner's time limit, or to add a manually triggered CI job for it. See "CI test subset" in [`docs/TANGO_vision_and_roadmap/README.md`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/docs/TANGO_vision_and_roadmap/README.md).
+The `slow` and `perf` regression tests do not run in CI. The options are to speed it up until it fits the runner's time limit, or to add a manually triggered CI job for it. See "CI test subset" in [`docs/TANGO_vision_and_roadmap/README.md`](https://github.com/GEG-ETHZ/TANGO-core/blob/main/docs/TANGO_vision_and_roadmap/README.md).

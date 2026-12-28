@@ -16,7 +16,7 @@ Read before any change:
 | Entry points | `tango_core` (`run`, `validate`, `init`), `tango_core.workflows.workflow.Workflow` |
 | Environment | `uv sync`; tasks in `justfile` |
 | Checks | `just check` = ruff format, ruff lint, mypy strict, ty, pytest |
-| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, ty, `tools/gen_reference.py --check`, and `tests/unit/` only, on macOS, Linux, and Windows |
+| Code CI | GitHub Actions (`.github/workflows/tests.yml`): format check, lint, mypy, ty, `tools/gen_reference.py --check`, and the fast test subset (`tests/` with `-m "not slow and not perf"`), on macOS, Linux, and Windows |
 | Docs site | Zensical (`mkdocs.yml`); `just docs` serves it at <http://127.0.0.1:8000>, `just docs-build` writes `site/`, `just docs-internal` adds the internal pages; built on GitHub by `.github/workflows/docs.yml` |
 | Issue tracker | GitHub issues on `GEG-ETHZ/TANGO-core` |
 
@@ -46,7 +46,7 @@ Read before any change:
 
 ### How a change moves
 
-1. Branch off `main`. Never commit to `main` or `develop`; a hook blocks it. Agents do not commit unless the person asks ([`commit-permissions.md`](.agent/rules/commit-permissions.md)).
+1. Branch off `main`. Never commit to `main` or `develop`; a hook blocks it. Agents do not commit unless the person asks ([`commit.md`](.agent/rules/commit.md)).
 2. Make one logical change, with a test that fails without it.
 3. Run `just check` before handing back.
 4. A behavior change updates the documents that describe it in the same change: the package README and the `docs/architecture/` or `docs/runtime/` page.
@@ -56,7 +56,7 @@ Read before any change:
 
 ### Things that will bite you
 
-1. `tests/regtest/` takes over an hour. CI runs only `tests/unit/`; the pre-push hook runs the fast subset (`not slow and not perf`), and `just test --all` runs everything before a release tag.
+1. `tests/regtest/` takes over an hour. CI and the pre-push hook run the fast subset (`not slow and not perf`), and `just test --all` runs everything before a release tag.
 2. A hook regenerates `src/tango_core.hash` on every `src/tango_core/` change. The DVC stages in `applications/` depend on it.
 3. Every shipped example sets `sim_config.injection_mode`, so every example runs `SystemBCIteration`. `SystemDirect` runs only when the key is absent.
 4. The docs site is public and deploys only the public build (`mkdocs.yml`). Internal pages (task log, roadmap, archive) stay in the repository but must stay on the `exclude` list in `mkdocs.yml`; `mkdocs.internal.yml` adds them back for `just docs-internal --open`, the only place they are rendered. A page that names people, partners, or business plans goes on that list, not in the public nav.
